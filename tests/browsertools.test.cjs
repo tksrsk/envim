@@ -190,7 +190,7 @@ test('show_mock opens a shared tab on the served page and updates it in place wi
   assert.equal((await next.call('browser_tabs', { action: 'list' })).isError, true);
 });
 
-test('the native picker clears highlights and reports confirmed elements', () => {
+test('shared picking highlights and marks the element at the current pointer position', () => {
   const { JSDOM } = require('jsdom');
   const { window } = new JSDOM('<button id="first"><svg><path></path></svg></button><button id="second"></button><svg id="standalone"><path></path></svg>', { runScripts: 'outside-only' });
   const filename = 'main/browser/tabs.ts';
@@ -203,28 +203,35 @@ test('the native picker clears highlights and reports confirmed elements', () =>
     const first = window.document.querySelector('#first');
     const second = window.document.querySelector('#second');
     const standalone = window.document.querySelector('#standalone path');
-    const messages = [];
-    window.console.info = message => messages.push(message);
-    const pick = token => window.eval(pickScript(token));
-    const dispatch = (type, element) => element.dispatchEvent(new window.MouseEvent(type, { bubbles: true, composed: true, cancelable: true }));
-    pick('first-pick');
-    dispatch('pointermove', first.querySelector('path'));
-    assert.equal(first.getAttribute('data-envim-picking'), 'first-pick');
+    const point = { x: 10, y: 10 };
+    let hit = first.querySelector('path');
+    window.document.elementFromPoint = () => hit;
+    const pick = (point, token) => window.eval(pickScript(point, token));
+
+    assert.equal(pick(point), false);
+    assert.equal(first.hasAttribute('data-envim-picking'), true);
+
+    hit = second;
+    assert.equal(pick(point, 'first-pick'), true);
+    assert.equal(first.hasAttribute('data-envim-picking'), false);
+    assert.equal(first.hasAttribute('data-envim-picked'), false);
+    assert.equal(pick(point, 'second-pick'), true);
+    assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
+
+    hit = window.document.body;
+    assert.equal(pick(point, 'background'), false);
+    hit = standalone;
+    assert.equal(pick(point, 'svg-pick'), true);
+    assert.equal(window.document.querySelector('[data-envim-picked~="svg-pick"]'), standalone);
     pick(null);
     assert.equal(window.document.querySelectorAll('[data-envim-picking]').length, 0);
-
-    for (const token of ['first-pick', 'second-pick']) {
-      pick(token);
-      dispatch('pointermove', first);
-      assert.equal(dispatch('click', second), false);
-      assert.equal(first.hasAttribute('data-envim-picking'), false);
-      assert.equal(window.document.querySelector(`[data-envim-picked~="${token}"]`), second);
-    }
-    pick('svg-pick');
-    dispatch('click', window.document.body);
-    dispatch('click', standalone);
-    assert.equal(window.document.querySelector('[data-envim-picked~="svg-pick"]'), standalone);
-    assert.deepEqual(messages, ['envim-picked:first-pick', 'envim-picked:second-pick', 'envim-picked:svg-pick']);
+    assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
+    assert.match(window.getComputedStyle(standalone).outline, /\bsolid\b/);
+    assert.doesNotMatch(window.getComputedStyle(second).outline, /\bsolid\b/);
+    window.eval(pickScript(null, undefined, true));
+    assert.equal(window.document.querySelector('style'), null);
+    assert.equal(standalone.hasAttribute('data-envim-pick-current'), false);
+    assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
   } finally {
     window.close();
   }
@@ -237,6 +244,8 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
     id: 7,
     isFocused: () => false,
     getZoomLevel: () => 0,
+    getZoomFactor: () => 1,
+    executeJavaScriptInIsolatedWorld: async () => {},
     close() { this.emit('destroyed'); },
   });
   const { BrowserTabs } = loadModule('main/browser/tabs.ts', {
@@ -262,6 +271,12 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
   tabs.setShared(guest.id, true);
   assert.equal(getTabs().tabs[0].shared, true);
   assert.deepEqual(updates.at(-1), getTabs());
+  const navigate = () => handlers.get('browser:tab:command')(guest.id, 'navigate', 'https://example.test/manual');
+  navigate();
+  assert.equal(guest.getURL(), 'https://example.test/');
+  tabs.setShared(guest.id, false);
+  navigate();
+  assert.equal(guest.getURL(), 'https://example.test/manual');
   handlers.get('browser:tabs:close')(guest.id);
   assert.deepEqual(getTabs().tabs, []);
   assert.deepEqual(updates.at(-1), getTabs());

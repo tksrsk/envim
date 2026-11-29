@@ -188,5 +188,4 @@ export type BrowserTabCommand =
   | [action: "cursor-element", movement: { direction: "next" | "previous"; point: BrowserRectangle }]
   | [action: "cursor-click", position: BrowserRectangle]
   | [action: "scroll", scroll: { direction: "h" | "j" | "k" | "l" | "u" | "d"; point: BrowserRectangle }]
-  | [action: "scroll-edge", edge: "top" | "bottom"]
-  | [action: "pick", token: string | null];
+  | [action: "scroll-edge", edge: "top" | "bottom"];

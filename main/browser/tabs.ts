@@ -1,4 +1,5 @@
 import * as Electron from "electron";
+import { randomUUID } from "node:crypto";
 
 import type { BrowserTabCommand, IWorkspaceBrowserTab, IWorkspaceBrowserState } from "common/interface";
 import { Bootstrap } from "main/bootstrap";
@@ -13,7 +14,6 @@ interface Tab {
   page: BrowserPage;
   favicon?: string;
   shared?: boolean;
-  selecting?: string;
   selection?: Electron.Rectangle;
   selectionQueue?: Promise<void>;
   selectionPaintPending?: boolean;
@@ -23,6 +23,7 @@ export class BrowserTabs {
   private readonly tabs = new Map<number, Tab>();
   private selected?: number;
   private visible?: Tab;
+  private inputShield?: Electron.WebContentsView;
   private bounds?: Electron.Rectangle;
   private active = false;
 
@@ -59,6 +60,11 @@ export class BrowserTabs {
     if (!tab || tab.shared === shared) return;
 
     tab.shared = shared;
+    if (!shared) this.pickAt(tab, undefined, true);
+    if (this.visible === tab) {
+      if (shared && tab.view.webContents.isFocused()) Bootstrap.win?.webContents.focus();
+      this.updateVisibility();
+    }
     this.publish();
   }
 
@@ -91,8 +97,10 @@ export class BrowserTabs {
   private updateVisibility(): void {
     const window = Bootstrap.win;
     const tab = this.active && this.bounds && this.selected !== undefined ? this.tabs.get(this.selected) : undefined;
+    if (this.inputShield && !tab?.shared) this.inputShield.setVisible(false);
     if (this.visible && this.visible !== tab) {
       if (this.visible.selection) void this.showSelection(this.visible, null).catch(() => {});
+      if (this.visible.shared) this.pickAt(this.visible);
       this.visible.view.setVisible(false);
     }
     this.visible = tab;
@@ -105,6 +113,39 @@ export class BrowserTabs {
       width: Math.max(1, Math.round(width * zoom)), height: Math.max(1, Math.round(height * zoom)),
     });
     tab.view.setVisible(true);
+    if (tab.shared) {
+      if (!this.inputShield) {
+        this.inputShield = new Electron.WebContentsView();
+        this.inputShield.setBackgroundColor("#00000000");
+        this.inputShield.webContents.on("will-navigate", event => event.preventDefault());
+        this.inputShield.webContents.on("before-mouse-event", (event, input) => {
+          const tab = this.visible;
+          if (!tab?.shared) return;
+          if (input.type === "mouseMove" || input.type === "mouseLeave") return this.pickAt(tab, input);
+          if (input.type !== "mouseDown" || input.button !== "left") return;
+          event.preventDefault();
+          this.pickAt(tab, input);
+          window.webContents.focus();
+          this.emit.send(`browser:mode:command:${tab.view.webContents.id}`);
+        });
+        void this.inputShield.webContents.loadURL("about:blank").catch(() => {});
+      }
+      const shield = this.inputShield;
+      shield.setBounds(tab.view.getBounds());
+      window.contentView.addChildView(shield);
+      shield.setVisible(true);
+    }
+  }
+
+  private pickAt(tab: Tab, input?: Electron.MouseInputEvent, clearStyle = false): void {
+    const page = tab.view.webContents;
+    if (page.isDestroyed()) return;
+    const zoom = page.getZoomFactor();
+    const point = input && input.type !== "mouseLeave" ? { x: input.x / zoom, y: input.y / zoom } : null;
+    const token = input?.type === "mouseDown" ? randomUUID() : undefined;
+    void page.executeJavaScriptInIsolatedWorld(1001, [{ code: pickScript(point, token, clearStyle) }]).then(picked => {
+      if (token && picked === true) this.emit.send(`browser:element-picked:${page.id}`, token);
+    }).catch(() => {});
   }
 
   private create(options?: Electron.BrowserWindowConstructorOptions): Tab {
@@ -124,6 +165,9 @@ export class BrowserTabs {
     const { id } = page;
     const tab = { view } as Tab;
     this.tabs.set(id, tab);
+    page.on("before-input-event", event => {
+      if (tab.shared) event.preventDefault();
+    });
     registerBrowserOwner(page, this.workspace);
     tab.page = new BrowserPage(page, url => void this.open(url).catch(() => {}), details => {
       if (!/^(https?:\/\/|about:blank$)/i.test(details.url)) return { action: "deny" };
@@ -159,17 +203,12 @@ export class BrowserTabs {
       tab.favicon = favicon;
       publish();
     });
-    page.on("console-message", event => {
-      if (!tab.selecting || event.message !== `envim-picked:${tab.selecting}`) return;
-      this.emit.send(`browser:element-picked:${id}`, tab.selecting);
-      tab.selecting = undefined;
-    });
     page.on("found-in-page", (_event, { finalUpdate, selectionArea }) => {
       if (!finalUpdate || !selectionArea || !Bootstrap.win) return;
       const zoom = Bootstrap.win.webContents.getZoomFactor();
       this.emit.send(`browser:found:${id}`, { x: selectionArea.x / zoom, y: selectionArea.y / zoom });
     });
-    page.on("did-navigate", () => { tab.selecting = undefined; publish(); });
+    page.on("did-navigate", publish);
     page.once("destroyed", () => {
       if (!window.isDestroyed()) {
         window.contentView.removeChildView(view);
@@ -304,6 +343,8 @@ export class BrowserTabs {
   private onBrowserTabCommand = (id: number, ...[action, arg, forward = true]: BrowserTabCommand) => {
     const tab = this.tabs.get(id);
     if (!tab) return;
+    if (tab.shared && action !== "selection" && action !== "capture" && action !== "cursor" &&
+      action !== "cursor-element") return;
     const page = tab.view.webContents;
     switch (action) {
       case "navigate": if (typeof arg === "string") { void page.loadURL(this.destination(arg)).catch(() => {}); } break;
@@ -322,7 +363,7 @@ export class BrowserTabs {
       case "cursor": {
         if (this.visible !== tab || !arg || typeof arg !== "object") break;
         const { point, selection } = arg as { point?: unknown; selection?: unknown };
-        const bounds = this.pageRect(tab, point);
+        const bounds = tab.shared ? undefined : this.pageRect(tab, point);
         if (bounds) page.sendInputEvent({ type: "mouseMove", x: bounds.x, y: bounds.y });
         return this.showSelection(tab, selection);
       }
@@ -355,58 +396,59 @@ export class BrowserTabs {
         break;
       case "focus": if (this.visible === tab) page.focus(); break;
       case "devtools": tab.page.openDevtools(); break;
-      case "pick":
-        if (arg === null || (typeof arg === "string" && /^[0-9a-f-]{36}$/.test(arg))) {
-          tab.selecting = arg ?? undefined;
-          void page.executeJavaScript(pickScript(arg)).catch(() => { tab.selecting = undefined; });
-        }
-        break;
     }
     return undefined;
   };
 
   dispose(): void {
     this.activate(false);
+    if (this.inputShield) {
+      const window = Bootstrap.win;
+      if (window && !window.isDestroyed()) window.contentView.removeChildView(this.inputShield);
+      this.inputShield.webContents.close();
+      this.inputShield = undefined;
+    }
     for (const { view } of this.tabs.values()) if (!view.webContents.isDestroyed()) view.webContents.close();
     this.tabs.clear();
   }
 }
 
-function pickScript(token: string | null): string {
+function pickScript(point: { x: number; y: number } | null, token?: string, clearStyle = false): string {
   return `(() => {
-    window.__envimPicker?.abort();
-    document.querySelectorAll('[data-envim-picking]').forEach(node => node.removeAttribute('data-envim-picking'));
+    const point = ${JSON.stringify(point)};
     const token = ${JSON.stringify(token)};
-    if (!token) return;
-    const controller = new AbortController();
-    window.__envimPicker = controller;
-    const style = document.createElement('style');
-    style.textContent = '[data-envim-picking]{outline:2px dotted #9968cc!important;cursor:crosshair!important}';
-    document.documentElement.append(style);
-    let target;
-    const options = { capture:true, signal:controller.signal };
-    controller.signal.addEventListener('abort', () => { target?.removeAttribute('data-envim-picking'); style.remove(); }, {once:true});
-    const targetFrom = event => {
-      const hit = event.composedPath()[0];
-      const roots = [document.body, document.documentElement];
-      if (!(hit instanceof Element) || roots.includes(hit)) return;
-      let element = hit;
-      while (element.parentElement && !(element instanceof HTMLElement)) element = element.parentElement;
-      return roots.includes(element) ? hit : element;
-    };
-    addEventListener('pointermove', event => {
-      target?.removeAttribute('data-envim-picking');
-      target = targetFrom(event);
-      if (target) target.setAttribute('data-envim-picking',token);
-    }, options);
-    addEventListener('pointerdown', event => { event.preventDefault(); event.stopImmediatePropagation(); }, options);
-    addEventListener('click', event => {
-      event.preventDefault();event.stopImmediatePropagation();
-      const element = targetFrom(event);
-      if (!element) return;
-      element.setAttribute('data-envim-picked',[element.getAttribute('data-envim-picked'),token].filter(Boolean).join(' '));
-      console.info('envim-picked:'+token);
-      controller.abort();
-    }, options);
+    const hit = point && document.elementFromPoint(point.x, point.y);
+    let target = hit instanceof Element && hit !== document.body && hit !== document.documentElement ? hit : null;
+    while (target?.parentElement && !(target instanceof HTMLElement)) {
+      target = target.parentElement;
+    }
+    if (target === document.body || target === document.documentElement) target = hit;
+    const previous = globalThis.envimPickHighlight;
+    if (previous !== target) {
+      previous?.removeAttribute('data-envim-picking');
+      target?.setAttribute('data-envim-picking', '');
+      globalThis.envimPickHighlight = target;
+    }
+    if (target && !globalThis.envimPickStyle?.isConnected) {
+      const style = document.createElement('style');
+      style.textContent = [
+        '[data-envim-pick-current]{outline:2px solid #9968cc!important}',
+        '[data-envim-picking]:not([data-envim-pick-current]){outline:2px dotted #9968cc!important}',
+      ].join(' ');
+      document.documentElement.append(style);
+      globalThis.envimPickStyle = style;
+    }
+    if (${clearStyle}) {
+      globalThis.envimCurrentPick?.removeAttribute('data-envim-pick-current');
+      delete globalThis.envimCurrentPick;
+      globalThis.envimPickStyle?.remove();
+      delete globalThis.envimPickStyle;
+    }
+    if (!target || !token) return false;
+    globalThis.envimCurrentPick?.removeAttribute('data-envim-pick-current');
+    target.setAttribute('data-envim-pick-current', '');
+    globalThis.envimCurrentPick = target;
+    target.setAttribute('data-envim-picked', [target.getAttribute('data-envim-picked'), token].filter(Boolean).join(' '));
+    return true;
   })()`;
 }

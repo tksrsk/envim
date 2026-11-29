@@ -14,11 +14,9 @@ interface Options {
   searchInput: InputRef;
   search: string;
   command: <T = unknown>(...command: BrowserTabCommand) => Promise<T>;
-  picking: () => boolean;
-  togglePicker: () => void;
 }
 
-export function useCommandMode({ tab, area, commandInput, address, searchInput, search, command, picking, togglePicker }: Options) {
+export function useCommandMode({ tab, area, commandInput, address, searchInput, search, command }: Options) {
   const { emit } = useWorkspace();
   const { grid } = useApp();
   const cursor = React.useRef({ x: 0, y: 0 });
@@ -137,7 +135,6 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
       case "/": return searchInput.current?.focus();
       case "Escape":
         cursorRevision.current++;
-        if (picking()) togglePicker();
         if (mode === "command") void command("send-escape");
         anchor.current = undefined;
         setMode("command");
