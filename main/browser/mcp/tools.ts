@@ -7,9 +7,10 @@ import { Dialogs, type ActionOutcome } from "main/browser/mcp/dialogs";
 import { Downloads, downloadsTool } from "main/browser/mcp/downloads";
 import { runInPage } from "main/browser/mcp/inject";
 import { PlaywrightWorkspace } from "main/browser/mcp/playwright";
-import { isFileTool, listPlaywrightTools, playwrightToolNames } from "main/browser/mcp/playwright-tools";
+import { defaultFindMaxResults, isFileTool, listPlaywrightTools, playwrightToolNames, snapshotModes } from "main/browser/mcp/playwright-tools";
 import { EMPTY_TAB_PATH, MockPreview, showMockTool } from "main/browser/mcp/preview";
 import { SharedBrowser, webOrigin } from "main/browser/mcp/sharedbrowser";
+import { snapshotWithinViewport, type SnapshotViewport } from "main/browser/mcp/snapshot-viewport";
 import { BrowserViewports, browserViewportTool } from "main/browser/mcp/viewport";
 import { waitForLoadOrThrow } from "main/browser/mcp/wait";
 import type { Workspace } from "main/envim/workspace";
@@ -189,6 +190,14 @@ export class BrowserTools {
     if (Object.hasOwn(args, "tab")) throw new Error("Use browser_tabs to select the target tab.");
     if (Object.hasOwn(args, "filename")) throw new Error("This tool returns its output in the response.");
     if (name === "browser_navigate") args = { ...args, url: BrowserTools.navigationUrl(args.url) };
+    if (name === "browser_find" && args.maxResults === undefined) args = { ...args, maxResults: defaultFindMaxResults };
+    let snapshotMode: (typeof snapshotModes)[number] = "full";
+    if (name === "browser_snapshot") {
+      const { mode, full: _full, overview: _overview, viewportOnly: _viewportOnly, ...snapshotArgs } = args;
+      const requestedMode = snapshotModes.find(value => value === mode);
+      snapshotMode = requestedMode ?? (snapshotArgs.target === undefined ? "viewport" : "full");
+      args = snapshotArgs;
+    }
     const connection = await this.playwright(signal);
     if (name === "browser_stop_video") {
       const result = await connection.callTool(name, args);
@@ -226,6 +235,15 @@ export class BrowserTools {
         if (args.doubleClick === true) await locator.dblclick(options);
         else await locator.click(options);
         return "Clicked the selected element.";
+      }
+      if (snapshotMode === "viewport") {
+        const viewport = await runInPage<SnapshotViewport>(guest, `(() => {
+          const view = window.visualViewport;
+          return { x: view?.offsetLeft ?? 0, y: view?.offsetTop ?? 0,
+            width: view?.width ?? window.innerWidth, height: view?.height ?? window.innerHeight };
+        })()`);
+        const result = await connection.callTool(name, { ...args, boxes: true, _meta: { json: true } });
+        return snapshotWithinViewport(result, viewport, args.boxes === true);
       }
       return connection.callTool(name, args);
     });

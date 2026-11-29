@@ -23,6 +23,8 @@ export const playwrightToolNames = new Set([
 
 const outputDirs = new WeakMap<Client, string>();
 const maxUploadBytes = 10 * 1024 * 1024;
+export const defaultFindMaxResults = 3;
+export const snapshotModes = ["viewport", "full"] as const;
 
 export function isFileTool(name: string): boolean {
   return name === "browser_file_upload" || name === "browser_drop";
@@ -143,6 +145,39 @@ async function listTools() {
           inputSchema: {
             ...tool.inputSchema,
             properties: { ...tabProperties, action: { type: "string", enum: ["list", "new", "select"] } },
+          },
+        };
+      }
+      if (tool.name === "browser_snapshot") {
+        return {
+          ...tool,
+          description: "Inspect the accessibility tree of the current viewport. Use full mode to inspect across scroll positions, or target or depth to scope the tree.",
+          inputSchema: {
+            ...tool.inputSchema,
+            properties: {
+              ...properties,
+              mode: {
+                type: "string",
+                enum: [...snapshotModes],
+                description: "viewport keeps elements intersecting the current viewport and their ancestors. full includes off-screen elements. With no valid mode, defaults to viewport, or full if target is specified. depth works in either mode.",
+              },
+            },
+          },
+        };
+      }
+      if (tool.name === "browser_find") {
+        return {
+          ...tool,
+          inputSchema: {
+            ...tool.inputSchema,
+            properties: {
+              ...properties,
+              maxResults: {
+                type: "number",
+                default: defaultFindMaxResults,
+                description: `Maximum number of matching items to return. Defaults to ${defaultFindMaxResults}. Increase it if more matches are needed.`,
+              },
+            },
           },
         };
       }

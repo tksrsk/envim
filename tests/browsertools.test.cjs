@@ -98,7 +98,9 @@ class FakePlaywrightWorkspace {
     if (this.selected === guest) this.selected = this.guests[Math.min(index, this.guests.length - 1)];
   }
   close() {}
-  async callTool(name, { action, index, url } = {}) {
+  async callTool(name, args = {}) {
+    const { action, index, url, maxResults } = args;
+    if (name === 'browser_find') return { content: [{ type: 'text', text: String(maxResults) }] };
     if (name !== 'browser_tabs') return { content: [{ type: 'text', text: this.selected.getURL() }] };
     if (action === 'new' || (action === 'list' && !this.guests.length)) {
       const guest = await this.open();
@@ -406,6 +408,10 @@ test('the workspace browser server serves the tools over MCP to the gateway only
       assert.equal(Object.hasOwn(tool.inputSchema.properties, 'tab'), false);
     }
     assert.ok(tools.find(tool => tool.name === 'browser_wait_for').inputSchema.properties.textGone);
+    assert.equal(tools.find(tool => tool.name === 'browser_find').inputSchema.properties.maxResults.default, 3);
+    const snapshotProperties = tools.find(tool => tool.name === 'browser_snapshot').inputSchema.properties;
+    assert.deepEqual(snapshotProperties.mode.enum, ['viewport', 'full']);
+    for (const flag of ['full', 'overview', 'viewportOnly']) assert.equal(Object.hasOwn(snapshotProperties, flag), false);
     for (const name of ['browser_file_upload', 'browser_drop']) {
       const { properties } = tools.find(tool => tool.name === name).inputSchema;
       assert.ok(properties.files);
@@ -651,7 +657,7 @@ test('browser_tabs selects the shared tab for official operations', async () => 
   const share = (tab, value) => listeners['browser:share:toggle'](tab, value);
   for (const tab of [0, 1, 2, 3]) share(tab, true);
   const list = async () => (await call('browser_tabs', { action: 'list' })).content;
-  const snapshot = async () => (await call('browser_snapshot')).content[0].text;
+  const snapshot = async () => (await call('browser_snapshot', { mode: 'full' })).content[0].text;
   assert.equal((await list())[1].text, 'Envim tab IDs by index: 0: 0, 1: 1, 2: 3');
   assert.doesNotMatch((await list())[0].text, /private/);
   assert.equal(await snapshot(), 'https://example.test/one');
@@ -665,9 +671,67 @@ test('browser_tabs selects the shared tab for official operations', async () => 
   assert.match((await list())[0].text, /1: \(current\).*four/);
   assert.equal(await snapshot(), 'https://example.test/four');
   const next = connect();
-  assert.equal((await next.call('browser_snapshot')).content[0].text, 'https://example.test/four');
+  assert.equal((await next.call('browser_snapshot', { mode: 'full' })).content[0].text, 'https://example.test/four');
   share(3, false);
   assert.equal(await snapshot(), 'https://example.test/two');
+});
+
+test('browser_snapshot can scope the tree to the current viewport', async () => {
+  const { service, tabs, connect } = setup();
+  const { call } = connect();
+  await call('browser_tabs', { action: 'new', url: 'https://example.test/' });
+  tabs[0].executeJavaScriptInIsolatedWorld = async () => ({
+    ok: true, value: { x: 0, y: 0, width: 800, height: 600 },
+  });
+  const workspace = await service.playwright(new AbortController().signal);
+  const snapshotCalls = [];
+  workspace.callTool = async (name, args) => {
+    assert.equal(name, 'browser_snapshot');
+    snapshotCalls.push(args);
+    if (!args.boxes) return { content: [{ type: 'text', text: JSON.stringify(args) }] };
+    assert.equal(args.boxes, true);
+    assert.deepEqual(args._meta, { json: true });
+    const box = (y, height = 45) => ({ x: 10, y, width: 200, height });
+    const snapshot = [{ role: 'list', name: 'Products', ref: 'e1', children: [
+      { role: 'listitem', ref: 'e2', box: box(-20), children: [
+        { role: 'link', name: 'Partly visible', ref: 'e3', box: box(0, 20), url: '/product' },
+        { role: 'button', name: 'Details: "A" [box=1,2,3,4]', ref: 'e6', box: box(4, 20), cursor: 'pointer' },
+      ] },
+      { role: 'listitem', ref: 'e4', box: box(600), children: [
+        { role: 'button', name: 'Below the viewport', ref: 'e5', box: box(610, 20) },
+      ] },
+    ] }];
+    const response = { page: '- Page Title: Catalog', snapshot, events: '- New console entries: console.log' };
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  };
+  const snapshot = (await call('browser_snapshot')).content[0].text;
+  assert.equal((await call('browser_snapshot', { mode: 'viewport' })).content[0].text, snapshot);
+  assert.equal((await call('browser_snapshot', { mode: 'full' })).content[0].text, '{}');
+  assert.equal((await call('browser_snapshot', { target: 'main' })).content[0].text, '{"target":"main"}');
+  assert.equal((await call('browser_snapshot', { mode: 'full', depth: 4 })).content[0].text, '{"depth":4}');
+  assert.match(snapshot, /Viewport snapshot/);
+  assert.match(snapshot, /### Page\n- Page Title: Catalog/);
+  assert.match(snapshot, /### Events\n- New console entries: console.log/);
+  assert.match(snapshot, /```yaml\n- list/);
+  assert.match(snapshot, /list "Products" \[ref=e1\]/);
+  assert.match(snapshot, /link "Partly visible" \[ref=e3\]/);
+  assert.match(snapshot, /\/url: \/product/);
+  assert.match(snapshot, /Details: .*\[box=1,2,3,4\].*\[ref=e6\] \[cursor=pointer\]/);
+  assert.doesNotMatch(snapshot, /Below the viewport|\[box=10,/);
+  assert.match((await call('browser_snapshot', { mode: 'viewport', boxes: true })).content[0].text, /\[box=10,0,200,20\]/);
+  assert.equal((await call('browser_snapshot', { mode: 'overview' })).content[0].text, snapshot);
+  for (const args of [{ depth: 4 }, { mode: 'viewport', depth: 4 }]) {
+    assert.equal((await call('browser_snapshot', args)).content[0].text, snapshot);
+    assert.deepEqual(snapshotCalls.at(-1), { depth: 4, boxes: true, _meta: { json: true } });
+  }
+  assert.equal((await call('browser_snapshot', { full: true })).content[0].text, snapshot);
+});
+
+test('browser_find limits omitted match counts and preserves explicit counts', async () => {
+  const { call } = setup().connect();
+  await call('browser_tabs', { action: 'new', url: 'https://example.test/' });
+  assert.equal((await call('browser_find', { text: 'match' })).content[0].text, '3');
+  assert.equal((await call('browser_find', { text: 'match', maxResults: 20 })).content[0].text, '20');
 });
 
 test('browser_tabs new opens and selects a shared HTTP tab', async () => {
