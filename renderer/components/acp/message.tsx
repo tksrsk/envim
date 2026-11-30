@@ -326,20 +326,14 @@ function SubagentMessage({ session, messages, sessions, open }: Pick<MessageProp
   const child = session.subagent!;
   const workState = child.state?.state;
   const stopReason = workState === "idle" && child.state && "stopReason" in child.state ? child.state.stopReason : undefined;
-  const [label, color, icon] = workState === "running" ? ["Running", "dimmed", getStatusIcon("in_progress")]
-    : workState === "requires_action" ? ["Awaiting action", "yellow", <Box component="i" c="yellow">{uiIcons.pending}</Box>]
-    : workState === "idle" && stopReason === "error" ? ["Failed", "red", getStatusIcon("failed")]
-    : workState === "idle" && stopReason === "cancelled" ? ["Cancelled", "dimmed", <i>{uiIcons.stop}</i>]
-    : workState === "idle" && stopReason === "end_turn" ? ["Completed", "green", getStatusIcon("completed")]
-    : workState === "idle" ? ["Idle", "dimmed", null]
-    : [null, "dimmed", null];
+  const color = workState === "requires_action" ? "yellow" : stopReason === "error" ? "red" : stopReason === "cancelled" ? "gray" : undefined;
   return (
-    <CollapseComponent variant="row" label={session.name} icon={<AgentIcon />} open={open}
-      badge={label ? () => <Group gap={4} wrap="nowrap" c={color}>{icon}<Text size="xs" c={color}>{label}</Text></Group> : undefined}
+    <CollapseComponent variant="row" label={session.name} open={open}
+      icon={workState === "running" ? <Loader size="1em" /> : <Box component="span" c={color}><AgentIcon /></Box>}
     >
       <Stack gap={4} pl="xs">
         {child.description && <Text size="xs">{child.description}</Text>}
-        {child.capabilities?.cancel && (
+        {child.capabilities?.cancel && (workState === "running" || workState === "requires_action") && (
           <Button size="compact-xs" variant="subtle" color="red" onClick={() => emit.send("acp:prompt:cancel", session.id)}>
             Cancel work
           </Button>
@@ -359,9 +353,8 @@ interface MessageProps {
 
 export const MessageComponent = React.memo(({ messages, sessionId, sessions }: MessageProps) => {
   type Entry = { message: AcpSDK.SessionNotification; index: number; subagent?: IAcpSession };
-  type Group = { entries: Entry[]; toolCount: number; subagentCount: number; failedCount: number };
+  type Group = { entries: Entry[]; toolCount: number; subagentCount: number; failedCount: number; groupable: boolean };
   const groups: Group[] = [];
-  let pendingThoughts: Entry[] = [];
 
   function hasPendingRequest(update: AcpSDK.SessionUpdate) {
     return (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
@@ -379,11 +372,6 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
     return true;
   }
 
-  function flushThoughts() {
-    for (const thought of pendingThoughts) groups.push({ entries: [thought], toolCount: 0, subagentCount: 0, failedCount: 0 });
-    pendingThoughts = [];
-  }
-
   messages.forEach((message, index) => {
     if (message.sessionId !== sessionId) return;
 
@@ -392,12 +380,6 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
     if (update.sessionUpdate === "subagent_update" && !subagent?.subagent) return;
     const entry = { message, index, subagent };
     const last = groups.at(-1);
-    const continuesGroup = last && (last.toolCount || last.subagentCount);
-    if (update.sessionUpdate === "agent_thought_chunk" && continuesGroup) {
-      pendingThoughts.push(entry);
-      return;
-    }
-
     const finishedTool = (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
       && (update.status === "completed" || update.status === "failed")
       && !hasPendingRequest(update);
@@ -407,18 +389,17 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
     const failedSubagent = subagentCount && workState?.state === "idle" && "stopReason" in workState && workState.stopReason === "error";
     const failedCount = (finishedTool && update.status === "failed") || failedSubagent ? 1 : 0;
 
-    if ((toolCount || subagentCount) && continuesGroup) {
-      last.entries.push(...pendingThoughts, entry);
+    const groupable = update.sessionUpdate === "agent_thought_chunk" || !!toolCount || !!subagentCount;
+
+    if (groupable && last?.groupable) {
+      last.entries.push(entry);
       last.toolCount += toolCount;
       last.subagentCount += subagentCount;
       last.failedCount += failedCount;
-      pendingThoughts = [];
     } else {
-      flushThoughts();
-      groups.push({ entries: [entry], toolCount, subagentCount, failedCount });
+      groups.push({ entries: [entry], toolCount, subagentCount, failedCount, groupable });
     }
   });
-  flushThoughts();
 
   function renderMessage({ message, index, subagent }: Entry, grouped = false) {
     return (
@@ -430,15 +411,16 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
     );
   }
 
-  return groups.map(group => {
-    if (group.toolCount + group.subagentCount < 2) return renderMessage(group.entries[0]);
+  return groups.flatMap(group => {
+    if (group.toolCount + group.subagentCount < 2) return group.entries.map(entry => renderMessage(entry));
 
     const counts = [
       group.toolCount && `${group.toolCount} tool call${group.toolCount === 1 ? "" : "s"}`,
       group.subagentCount && `${group.subagentCount} subagent${group.subagentCount === 1 ? "" : "s"}`
     ].filter(Boolean).join(", ");
     const unconfirmed = group.entries.some(({ subagent }) => subagent && subagent.subagent?.state?.state !== "idle");
-    const outcome = group.failedCount ? `${group.failedCount} failed`
+    const thinking = group === groups.at(-1) && group.entries.at(-1)?.message.update.sessionUpdate === "agent_thought_chunk";
+    const outcome = thinking ? "Thinking…" : group.failedCount ? `${group.failedCount} failed`
       : unconfirmed ? undefined : group.subagentCount ? "Finished" : "Completed";
     return (
       <Stack key={group.entries[0].index} gap={0} px={2} className="acp-message">
