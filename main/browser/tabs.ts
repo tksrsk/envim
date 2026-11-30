@@ -45,12 +45,13 @@ export class BrowserTabs {
   private onBrowserTabsGet = (): IWorkspaceBrowserState => {
     return {
       selected: this.selected,
-      tabs: [...this.tabs].map(([id, tab]): IWorkspaceBrowserTab => {
-        const page = tab.view.webContents;
-        return {
+      tabs: [...this.tabs].flatMap(([id, tab]): IWorkspaceBrowserTab[] => {
+        const page = tab.view.webContents as Electron.WebContents | undefined;
+        if (!page || page.isDestroyed()) return [];
+        return [{
           id, url: page.getURL(), title: page.getTitle(), favicon: tab.favicon, shared: tab.shared ?? false,
           focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomLevel(),
-        };
+        }];
       }),
     };
   };

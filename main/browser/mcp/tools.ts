@@ -1,4 +1,5 @@
 import type * as Electron from "electron";
+import { readFile } from "fs/promises";
 import { isCallToolResult, type CallToolResult } from "@modelcontextprotocol/client";
 import type { Server } from "@modelcontextprotocol/server";
 import type { Locator, Page } from "playwright-core";
@@ -7,10 +8,9 @@ import { Dialogs, type ActionOutcome } from "main/browser/mcp/dialogs";
 import { Downloads, downloadsTool } from "main/browser/mcp/downloads";
 import { runInPage } from "main/browser/mcp/inject";
 import { PlaywrightWorkspace } from "main/browser/mcp/playwright";
-import { defaultFindMaxResults, isFileTool, listPlaywrightTools, playwrightToolNames, snapshotModes } from "main/browser/mcp/playwright-tools";
+import { defaultFindMaxResults, isFileTool, listPlaywrightTools, playwrightToolNames } from "main/browser/mcp/playwright-tools";
 import { EMPTY_TAB_PATH, MockPreview, showMockTool } from "main/browser/mcp/preview";
 import { SharedBrowser, webOrigin } from "main/browser/mcp/sharedbrowser";
-import { snapshotWithinViewport, type SnapshotViewport } from "main/browser/mcp/snapshot-viewport";
 import { BrowserViewports, browserViewportTool } from "main/browser/mcp/viewport";
 import { waitForLoadOrThrow } from "main/browser/mcp/wait";
 import type { Workspace } from "main/envim/workspace";
@@ -36,8 +36,9 @@ export class BrowserTools {
   private readonly viewports: BrowserViewports;
   private readonly downloads: Downloads;
   private readonly notify: (message: string) => void;
+  private readonly consoleLogs = new Map<string, { path: string; lines: number }>();
 
-  constructor(workspace: Workspace, private readonly origin: () => Promise<string>) {
+  constructor(private readonly workspace: Workspace, private readonly origin: () => Promise<string>) {
     this.viewports = new BrowserViewports(workspace.emit, id => this.shared.has(id));
     this.notify = title => workspace.emit.update("acp:notice:changed", false, { severity: "info", title });
     this.downloads = new Downloads(this.notify, guestId => this.shared.has(guestId));
@@ -119,8 +120,8 @@ export class BrowserTools {
 
   private async browserTabs(signal: AbortSignal, args: Record<string, unknown> = {}): Promise<CallToolResult> {
     const { action, index, url } = args;
-    if (action !== "list" && action !== "new" && action !== "select") throw new Error("Choose list, new or select.");
-    if (action === "select" && (typeof index !== "number" || !Number.isInteger(index) || index < 0)) {
+    if (action !== "list" && action !== "new" && action !== "close" && action !== "select") throw new Error("Choose list, new, close or select.");
+    if ((action === "select" || index !== undefined) && (typeof index !== "number" || !Number.isInteger(index) || index < 0)) {
       throw new Error("Choose a tab index from browser_tabs list.");
     }
     const params = action === "new" && url !== undefined ? { action, url: BrowserTools.navigationUrl(url) } : { action, index };
@@ -191,13 +192,6 @@ export class BrowserTools {
     if (Object.hasOwn(args, "filename")) throw new Error("This tool returns its output in the response.");
     if (name === "browser_navigate") args = { ...args, url: BrowserTools.navigationUrl(args.url) };
     if (name === "browser_find" && args.maxResults === undefined) args = { ...args, maxResults: defaultFindMaxResults };
-    let snapshotMode: (typeof snapshotModes)[number] = "full";
-    if (name === "browser_snapshot") {
-      const { mode, full: _full, overview: _overview, viewportOnly: _viewportOnly, ...snapshotArgs } = args;
-      const requestedMode = snapshotModes.find(value => value === mode);
-      snapshotMode = requestedMode ?? (snapshotArgs.target === undefined ? "viewport" : "full");
-      args = snapshotArgs;
-    }
     const connection = await this.playwright(signal);
     if (name === "browser_stop_video") {
       const result = await connection.callTool(name, args);
@@ -236,20 +230,45 @@ export class BrowserTools {
         else await locator.click(options);
         return "Clicked the selected element.";
       }
-      if (snapshotMode === "viewport") {
-        const viewport = await runInPage<SnapshotViewport>(guest, `(() => {
-          const view = window.visualViewport;
-          return { x: view?.offsetLeft ?? 0, y: view?.offsetTop ?? 0,
-            width: view?.width ?? window.innerWidth, height: view?.height ?? window.innerHeight };
-        })()`);
-        const result = await connection.callTool(name, { ...args, boxes: true, _meta: { json: true } });
-        return snapshotWithinViewport(result, viewport, args.boxes === true);
-      }
-      return connection.callTool(name, args);
+      const result = await connection.callTool(name, args);
+      return name === "browser_snapshot" ? this.saveSnapshot(result) : result;
     });
     const result = performsInput || navigates ? await this.withDownloads(guest, run) : await run();
     if (!this.isAvailable(tab)) throw new Error("This tab is no longer shared.");
     return isCallToolResult(result) ? result : textResult(result);
+  }
+
+  private async saveSnapshot(result: CallToolResult): Promise<CallToolResult> {
+    const [first, ...rest] = result.content;
+    if (first?.type !== "text") return result;
+    const match = /^### Snapshot\n```yaml\n([\s\S]*?)\n```$/m.exec(first.text);
+    if (!match) return result;
+
+    const lines = match[1].split("\n");
+    const path = `${await this.neovim("tempname")}.yml`;
+    await this.neovim("writefile", [lines, path]);
+    const text = first.text.replace(match[0], () => `### Snapshot\n- Saved ${lines.length} lines to ${path}. Read or search the file for refs.`);
+    return { ...result, content: [{ ...first, text }, ...rest] };
+  }
+
+  private async mirrorConsole(result: CallToolResult): Promise<CallToolResult> {
+    const [first, ...rest] = result.content;
+    if (first?.type !== "text") return result;
+    const match = /^- New console entries: (.+)(#L\d+(?:-L(\d+))?)$/m.exec(first.text);
+    if (!match) return result;
+
+    const [line, source, range, end] = match;
+    const log = this.consoleLogs.get(source) ?? { path: `${await this.neovim("tempname")}.log`, lines: 0 };
+    this.consoleLogs.set(source, log);
+    const lines = (await readFile(source, "utf8")).split("\n").slice(log.lines, Number(end ?? range.slice(2)));
+    await this.neovim("writefile", [lines, log.path, "a"]);
+    log.lines += lines.length;
+    const text = first.text.replace(line, () => `- New console entries: ${log.path}${range}`);
+    return { ...result, content: [{ ...first, text }, ...rest] };
+  }
+
+  private neovim(name: string, args: unknown[] = []): Promise<unknown> {
+    return this.workspace.emit.share("neovim:function", name, args);
   }
 
   registerTools(server: Server): void {
@@ -260,7 +279,7 @@ export class BrowserTools {
       const { signal } = this.controller;
       const result = this.pending.then(() => {
         signal.throwIfAborted();
-        return this.callTool(signal, params.name, params.arguments);
+        return this.callTool(signal, params.name, params.arguments).then(result => this.mirrorConsole(result));
       });
       this.pending = result.catch(() => {});
       try {

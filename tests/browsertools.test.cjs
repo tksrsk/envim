@@ -127,9 +127,14 @@ function setup({ openLater = false } = {}) {
   const { registerBrowserOwner } = loadModule('main/browser/mcp/sharedbrowser.ts', overrides, cache);
   const { BrowserTools } = loadModule('main/browser/mcp/tools.ts', overrides, cache);
   const listeners = {};
+  const files = {};
+  const neovim = { tempname: () => `/nvim/${Object.keys(files).length}`, writefile: (lines, file, flags) => { files[file] = [...(flags === 'a' && files[file] || []), ...lines]; } };
   const service = new BrowserTools({
     id: 'workspace',
-    emit: { on: (event, listener) => { listeners[event] = listener; }, send() {}, update() {} },
+    emit: {
+      on: (event, listener) => { listeners[event] = listener; }, send() {}, update() {},
+      share: async (event, name, args) => event === 'neovim:function' ? neovim[name](...args) : undefined,
+    },
     browserTabs: { setShared() {}, open: async url => {
       const id = tabs.length;
       tabs.push(Object.assign(createTab(url), { id }));
@@ -146,7 +151,7 @@ function setup({ openLater = false } = {}) {
     return Object.assign(html => call('show_mock', { html }), { call });
   }
 
-  return { service, tabs, connect, listeners, registerBrowserOwner };
+  return { service, tabs, connect, listeners, registerBrowserOwner, files };
 }
 
 function loadSharedBrowser(fromId) {
@@ -248,9 +253,11 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
     executeJavaScriptInIsolatedWorld: async () => {},
     close() { this.emit('destroyed'); },
   });
+  const views = [];
   const { BrowserTabs } = loadModule('main/browser/tabs.ts', {
     electron: { WebContentsView: class {
       webContents = guest;
+      constructor() { views.push(this); }
       setBounds() {}
       setVisible() {}
     } },
@@ -277,6 +284,10 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
   tabs.setShared(guest.id, false);
   navigate();
   assert.equal(guest.getURL(), 'https://example.test/manual');
+  views[0].webContents = undefined;
+  guest.emit('blur');
+  assert.deepEqual(updates.at(-1).tabs, []);
+  views[0].webContents = guest;
   handlers.get('browser:tabs:close')(guest.id);
   assert.deepEqual(getTabs().tabs, []);
   assert.deepEqual(updates.at(-1), getTabs());
@@ -424,15 +435,13 @@ test('the workspace browser server serves the tools over MCP to the gateway only
     }
     assert.ok(tools.find(tool => tool.name === 'browser_wait_for').inputSchema.properties.textGone);
     assert.equal(tools.find(tool => tool.name === 'browser_find').inputSchema.properties.maxResults.default, 3);
-    const snapshotProperties = tools.find(tool => tool.name === 'browser_snapshot').inputSchema.properties;
-    assert.deepEqual(snapshotProperties.mode.enum, ['viewport', 'full']);
-    for (const flag of ['full', 'overview', 'viewportOnly']) assert.equal(Object.hasOwn(snapshotProperties, flag), false);
+    assert.equal(Object.hasOwn(tools.find(tool => tool.name === 'browser_snapshot').inputSchema.properties, 'filename'), false);
     for (const name of ['browser_file_upload', 'browser_drop']) {
       const { properties } = tools.find(tool => tool.name === name).inputSchema;
       assert.ok(properties.files);
       assert.equal(Object.hasOwn(properties, 'paths'), false);
     }
-    assert.deepEqual(tools.find(tool => tool.name === 'browser_tabs').inputSchema.properties.action.enum, ['list', 'new', 'select']);
+    assert.deepEqual(tools.find(tool => tool.name === 'browser_tabs').inputSchema.properties.action.enum, ['list', 'new', 'close', 'select']);
     await client.close();
 
     // The mock preview is served only once there is one, sandboxed and offline.
@@ -652,6 +661,15 @@ test('Playwright transport exposes only its shared guest and closes on release',
   assert.equal(sent.some(command => command.method === 'Target.getTargets'), false);
   assert.equal(sent.find(command => command.method === 'Runtime.enable').sessionId, undefined);
 
+  let closed = 0;
+  guest.close = () => { closed++; };
+  transport.send({ id: 5, method: 'Target.closeTarget', params: { targetId: 'other' } });
+  transport.send({ id: 6, method: 'Target.closeTarget', params: { targetId: 'shared' } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(messages.find(message => message.id === 5).error);
+  assert.deepEqual(messages.find(message => message.id === 6).result, { success: true });
+  assert.equal(closed, 1);
+
   available = false;
   transport.send({ id: 4, method: 'Runtime.disable', sessionId: target.sessionId });
   await new Promise(resolve => setImmediate(resolve));
@@ -672,7 +690,7 @@ test('browser_tabs selects the shared tab for official operations', async () => 
   const share = (tab, value) => listeners['browser:share:toggle'](tab, value);
   for (const tab of [0, 1, 2, 3]) share(tab, true);
   const list = async () => (await call('browser_tabs', { action: 'list' })).content;
-  const snapshot = async () => (await call('browser_snapshot', { mode: 'full' })).content[0].text;
+  const snapshot = async () => (await call('browser_snapshot')).content[0].text;
   assert.equal((await list())[1].text, 'Envim tab IDs by index: 0: 0, 1: 1, 2: 3');
   assert.doesNotMatch((await list())[0].text, /private/);
   assert.equal(await snapshot(), 'https://example.test/one');
@@ -686,60 +704,49 @@ test('browser_tabs selects the shared tab for official operations', async () => 
   assert.match((await list())[0].text, /1: \(current\).*four/);
   assert.equal(await snapshot(), 'https://example.test/four');
   const next = connect();
-  assert.equal((await next.call('browser_snapshot', { mode: 'full' })).content[0].text, 'https://example.test/four');
+  assert.equal((await next.call('browser_snapshot')).content[0].text, 'https://example.test/four');
   share(3, false);
   assert.equal(await snapshot(), 'https://example.test/two');
 });
 
-test('browser_snapshot can scope the tree to the current viewport', async () => {
-  const { service, tabs, connect } = setup();
+test('browser_snapshot saves the tree to a file on the Neovim side', async () => {
+  const { service, connect, files } = setup();
   const { call } = connect();
   await call('browser_tabs', { action: 'new', url: 'https://example.test/' });
-  tabs[0].executeJavaScriptInIsolatedWorld = async () => ({
-    ok: true, value: { x: 0, y: 0, width: 800, height: 600 },
-  });
   const workspace = await service.playwright(new AbortController().signal);
-  const snapshotCalls = [];
   workspace.callTool = async (name, args) => {
     assert.equal(name, 'browser_snapshot');
-    snapshotCalls.push(args);
-    if (!args.boxes) return { content: [{ type: 'text', text: JSON.stringify(args) }] };
-    assert.equal(args.boxes, true);
-    assert.deepEqual(args._meta, { json: true });
-    const box = (y, height = 45) => ({ x: 10, y, width: 200, height });
-    const snapshot = [{ role: 'list', name: 'Products', ref: 'e1', children: [
-      { role: 'listitem', ref: 'e2', box: box(-20), children: [
-        { role: 'link', name: 'Partly visible', ref: 'e3', box: box(0, 20), url: '/product' },
-        { role: 'button', name: 'Details: "A" [box=1,2,3,4]', ref: 'e6', box: box(4, 20), cursor: 'pointer' },
-      ] },
-      { role: 'listitem', ref: 'e4', box: box(600), children: [
-        { role: 'button', name: 'Below the viewport', ref: 'e5', box: box(610, 20) },
-      ] },
-    ] }];
-    const response = { page: '- Page Title: Catalog', snapshot, events: '- New console entries: console.log' };
-    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+    assert.deepEqual(args, { depth: 4 });
+    const text = ['### Page', '- Page Title: Catalog', '### Snapshot', '```yaml', '- list "Products" [ref=e1]:', '  - link "$&" [ref=e2]', '```', '### Events', '- New console entries: console.log'].join('\n');
+    return { content: [{ type: 'text', text }, { type: 'image', data: '', mimeType: 'image/png' }] };
   };
-  const snapshot = (await call('browser_snapshot')).content[0].text;
-  assert.equal((await call('browser_snapshot', { mode: 'viewport' })).content[0].text, snapshot);
-  assert.equal((await call('browser_snapshot', { mode: 'full' })).content[0].text, '{}');
-  assert.equal((await call('browser_snapshot', { target: 'main' })).content[0].text, '{"target":"main"}');
-  assert.equal((await call('browser_snapshot', { mode: 'full', depth: 4 })).content[0].text, '{"depth":4}');
-  assert.match(snapshot, /Viewport snapshot/);
-  assert.match(snapshot, /### Page\n- Page Title: Catalog/);
-  assert.match(snapshot, /### Events\n- New console entries: console.log/);
-  assert.match(snapshot, /```yaml\n- list/);
-  assert.match(snapshot, /list "Products" \[ref=e1\]/);
-  assert.match(snapshot, /link "Partly visible" \[ref=e3\]/);
-  assert.match(snapshot, /\/url: \/product/);
-  assert.match(snapshot, /Details: .*\[box=1,2,3,4\].*\[ref=e6\] \[cursor=pointer\]/);
-  assert.doesNotMatch(snapshot, /Below the viewport|\[box=10,/);
-  assert.match((await call('browser_snapshot', { mode: 'viewport', boxes: true })).content[0].text, /\[box=10,0,200,20\]/);
-  assert.equal((await call('browser_snapshot', { mode: 'overview' })).content[0].text, snapshot);
-  for (const args of [{ depth: 4 }, { mode: 'viewport', depth: 4 }]) {
-    assert.equal((await call('browser_snapshot', args)).content[0].text, snapshot);
-    assert.deepEqual(snapshotCalls.at(-1), { depth: 4, boxes: true, _meta: { json: true } });
+  const result = await call('browser_snapshot', { depth: 4 });
+  assert.equal(result.content[0].text, ['### Page', '- Page Title: Catalog', '### Snapshot',
+    '- Saved 2 lines to /nvim/0.yml. Read or search the file for refs.', '### Events', '- New console entries: console.log'].join('\n'));
+  assert.equal(result.content[1].type, 'image');
+  assert.deepEqual(files, { '/nvim/0.yml': ['- list "Products" [ref=e1]:', '  - link "$&" [ref=e2]'] });
+});
+
+test('console entries are copied to a log file on the Neovim side', async () => {
+  const { service, connect, files } = setup();
+  const { call } = connect();
+  await call('browser_tabs', { action: 'new', url: 'https://example.test/' });
+  const directory = await mkdtemp(path.join(tmpdir(), 'envim-console-'));
+  const source = path.join(directory, 'console.log');
+  const workspace = await service.playwright(new AbortController().signal);
+  let range;
+  workspace.callTool = async () => ({ content: [{ type: 'text', text: `### Result\nDone\n### Events\n- New console entries: ${source}${range}` }] });
+  try {
+    await writeFile(source, 'one\ntwo\n');
+    range = '#L1-L2';
+    assert.equal((await call('browser_wait_for', { time: 1 })).content[0].text, '### Result\nDone\n### Events\n- New console entries: /nvim/0.log#L1-L2');
+    await writeFile(source, 'one\ntwo\nthree\nfour $&\n');
+    range = '#L4';
+    assert.match((await call('browser_snapshot')).content[0].text, /- New console entries: \/nvim\/0\.log#L4$/);
+    assert.deepEqual(files, { '/nvim/0.log': ['one', 'two', 'three', 'four $&'] });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
-  assert.equal((await call('browser_snapshot', { full: true })).content[0].text, snapshot);
 });
 
 test('browser_find limits omitted match counts and preserves explicit counts', async () => {

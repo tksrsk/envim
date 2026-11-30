@@ -96,6 +96,13 @@ export class PlaywrightWorkspace {
         return { product: `Chrome/${process.versions.chrome}`, userAgent: `Chrome/${process.versions.chrome}` };
       case "Target.getTargetInfo": return {};
       case "Target.setAutoAttach": return {};
+      case "Target.closeTarget": {
+        const { targetId } = params as { targetId: string };
+        const target = [...this.targets.values()].find(target => target.targetInfo.targetId === targetId);
+        if (!target || !this.available(target.guest)) throw new Error("This tab is no longer shared in this workspace.");
+        target.guest.close();
+        return { success: true };
+      }
       case "Target.createTarget": {
         const guest = await this.open(signal);
         const target = await this.attach(guest);

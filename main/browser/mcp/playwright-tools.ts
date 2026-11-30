@@ -24,7 +24,6 @@ export const playwrightToolNames = new Set([
 const outputDirs = new WeakMap<Client, string>();
 const maxUploadBytes = 10 * 1024 * 1024;
 export const defaultFindMaxResults = 3;
-export const snapshotModes = ["viewport", "full"] as const;
 
 export function isFileTool(name: string): boolean {
   return name === "browser_file_upload" || name === "browser_drop";
@@ -88,6 +87,7 @@ export async function connectPlaywrightTools(context: () => Promise<BrowserConte
       webmcp: false,
       capabilities: ["network", "testing", "devtools", "vision"],
       snapshot: { mode: "none" },
+      filePaths: "absolute",
       timeouts: { navigation: 10000 },
       outputDir,
     }, context);
@@ -141,28 +141,8 @@ async function listTools() {
         const { isolatedContext: _isolated, ...tabProperties } = properties;
         return {
           ...tool,
-          description: "List, create, or select shared tabs in the current Envim workspace. The list includes Envim tab IDs.",
-          inputSchema: {
-            ...tool.inputSchema,
-            properties: { ...tabProperties, action: { type: "string", enum: ["list", "new", "select"] } },
-          },
-        };
-      }
-      if (tool.name === "browser_snapshot") {
-        return {
-          ...tool,
-          description: "Inspect the accessibility tree of the current viewport. Use full mode to inspect across scroll positions, or target or depth to scope the tree.",
-          inputSchema: {
-            ...tool.inputSchema,
-            properties: {
-              ...properties,
-              mode: {
-                type: "string",
-                enum: [...snapshotModes],
-                description: "viewport keeps elements intersecting the current viewport and their ancestors. full includes off-screen elements. With no valid mode, defaults to viewport, or full if target is specified. depth works in either mode.",
-              },
-            },
-          },
+          description: "List, create, close, or select shared tabs in the current Envim workspace. The list includes Envim tab IDs.",
+          inputSchema: { ...tool.inputSchema, properties: tabProperties },
         };
       }
       if (tool.name === "browser_find") {
