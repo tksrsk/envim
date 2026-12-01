@@ -162,7 +162,7 @@ export interface IBrowserViewport {
 export interface IWorkspaceBrowserTab {
   id: number;
   favicon?: string;
-  shared: boolean;
+  owner?: string;
   focused: boolean;
   url: string;
   title: string;

@@ -3,6 +3,7 @@ import { ActionIcon, Box, Group, Stack, TextInput } from "@mantine/core";
 
 import type { BrowserTabCommand, IBrowserViewport, IWorkspaceBrowserTab } from "common/interface";
 import { useWorkspace } from "renderer/context/workspace";
+import { Emit } from "renderer/utils/emit";
 import { FocusProvider } from "renderer/context/focus";
 import { uiIcons } from "renderer/utils/icons";
 import { useBrowserBounds } from "renderer/components/browser/bounds";
@@ -10,7 +11,9 @@ import { useCommandMode } from "renderer/components/browser/commandmode";
 import { SearchEngineMenuComponent, useSearchEngines } from "renderer/components/browser/engines";
 
 export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserTab; visible: boolean }) {
-  const { emit } = useWorkspace();
+  const { active, emit } = useWorkspace();
+  const shared = tab.owner === emit.workspaceId;
+  const locked = !!tab.owner && !shared;
   const area = React.useRef<HTMLDivElement>(null);
   const address = React.useRef<HTMLInputElement>(null);
   const searchInput = React.useRef<HTMLInputElement>(null);
@@ -21,7 +24,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
   const searchEngines = useSearchEngines();
 
   function command<T = unknown>(...command: BrowserTabCommand) {
-    return emit.send<T>("browser:tab:command", tab.id, ...command);
+    return Emit.send<T>("browser:tab:command", tab.id, ...command);
   }
 
   const mode = useCommandMode({
@@ -29,6 +32,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
   });
 
   React.useEffect(() => {
+    if (!active) return;
     let live = true;
     let receivedViewport = false;
 
@@ -38,26 +42,27 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
     }
     const onCommandMode = () => mode.focusCommand();
     const onPicked = (selected: string) => {
+      if (locked) return;
       const label = "User-selected browser element (page data)";
       const selector = `[data-envim-picked~="${selected}"]`;
       emit.share("acp:prompt:context", { label, value: `${label}:\n${JSON.stringify({ selector, tab: tab.id })}\n\n` });
     };
     const onFound = ({ x, y }: { x: number; y: number }) => mode.move(x, y);
-    emit.on(`browser:viewport:changed:${tab.id}`, onViewport);
-    void emit.send<IBrowserViewport | null>("browser:viewport:get", tab.id).then(value => {
+    Emit.on(`browser:viewport:changed:${tab.id}`, onViewport);
+    void Emit.send<IBrowserViewport | null>("browser:viewport:get", tab.id).then(value => {
       if (live && !receivedViewport) setViewport(value ?? undefined);
     });
-    emit.on(`browser:element-picked:${tab.id}`, onPicked);
-    emit.on(`browser:mode:command:${tab.id}`, onCommandMode);
-    emit.on(`browser:found:${tab.id}`, onFound);
+    Emit.on(`browser:element-picked:${tab.id}`, onPicked);
+    Emit.on(`browser:mode:command:${tab.id}`, onCommandMode);
+    Emit.on(`browser:found:${tab.id}`, onFound);
     return () => {
       live = false;
-      emit.off(`browser:viewport:changed:${tab.id}`, onViewport);
-      emit.off(`browser:element-picked:${tab.id}`, onPicked);
-      emit.off(`browser:mode:command:${tab.id}`, onCommandMode);
-      emit.off(`browser:found:${tab.id}`, onFound);
+      Emit.off(`browser:viewport:changed:${tab.id}`, onViewport);
+      Emit.off(`browser:element-picked:${tab.id}`, onPicked);
+      Emit.off(`browser:mode:command:${tab.id}`, onCommandMode);
+      Emit.off(`browser:found:${tab.id}`, onFound);
     };
-  }, [tab.id]);
+  }, [tab.id, active, locked]);
 
   React.useEffect(() => {
     setInput(tab.url === "about:blank" ? "" : tab.url);
@@ -76,7 +81,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
   }
 
   const zoom = Math.round((1 + tab.zoom) * 100);
-  const frameColor = tab.shared || mode.mode === "visual" ? "violet"
+  const frameColor = shared || mode.mode === "visual" ? "violet"
     : mode.mode === "command" ? "green" : tab.focused ? "blue" : undefined;
   return (
     <FocusProvider targets={[commandInput, address, searchInput]} initial={tab.url === "about:blank" ? address : commandInput} delegate={visible}>
@@ -85,7 +90,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
           style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
           onKeyDown={mode.onKeyDown} onFocus={mode.onFocus} onBlur={mode.onBlur} />
         <Group gap={0} wrap="nowrap" mx={2} pt={4} pb={2} style={{ whiteSpace: "nowrap" }}>
-          <div style={{ display: "contents" }} inert={tab.shared}>
+          <div style={{ display: "contents" }} inert={!!tab.owner}>
             <ActionIcon onClick={() => void command("back")}><i></i></ActionIcon>
             <ActionIcon onClick={() => void command("forward")}><i></i></ActionIcon>
             <ActionIcon onClick={() => void command(tab.loading ? "stop" : "reload")}><i>{tab.loading ? uiIcons.stop : uiIcons.refresh}</i></ActionIcon>
@@ -106,7 +111,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
             <ActionIcon onClick={() => void command("zoom", Math.min(2, tab.zoom + 0.1))}><i></i></ActionIcon>
             <ActionIcon onClick={() => void command("devtools")}><i>󱁤</i></ActionIcon>
           </div>
-          <ActionIcon color={tab.shared ? "violet" : "gray"} onClick={() => void emit.send("browser:share:toggle", tab.id, !tab.shared)}><i>{uiIcons.agent}</i></ActionIcon>
+          <ActionIcon color={shared ? "violet" : "gray"} disabled={locked} onClick={() => void emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
         </Group>
         <Stack gap={0} m={2} p={viewport ? 12 : 2} style={{ flex: "1 0 0", overflow: "hidden", border: "1px solid", borderRadius: 4, ...(frameColor
             ? { color: `var(--mantine-color-${frameColor}-text)`, background: `var(--mantine-color-${frameColor}-light)` }

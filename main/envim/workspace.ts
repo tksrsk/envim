@@ -14,7 +14,6 @@ import { Function } from "main/envim/function";
 import { Grids } from "main/envim/grid";
 import { Messages } from "main/envim/message";
 import { Highlights } from "main/envim/highlight";
-import { BrowserTabs } from "main/browser/tabs";
 import { BrowserServer } from "main/browser/mcp/server";
 import { McpGateway } from "main/mcp/gateway";
 
@@ -30,7 +29,6 @@ export class Workspace {
   public readonly function: Function;
   public readonly mcpGateway: McpGateway;
   public readonly browser: BrowserServer;
-  public readonly browserTabs: BrowserTabs;
   public readonly app: App;
   public cwd = "";
 
@@ -40,7 +38,6 @@ export class Workspace {
   ) {
     const emit = new WorkspaceEmit(this.id);
 
-    emit.on("browser:open", this.onBrowserOpen);
     emit.on("neovim:api", this.onNeovimApi);
     emit.on("neovim:command", this.onNeovimCommand);
     emit.on("neovim:cwd", this.onNeovimCwd);
@@ -64,11 +61,8 @@ export class Workspace {
     this.grids = new Grids(this);
     this.acp = new Acp(this);
     this.mcpGateway = new McpGateway(this);
-    this.browserTabs = new BrowserTabs(this.id, emit);
     this.browser = new BrowserServer(this);
   }
-
-  private onBrowserOpen = async (url: string) => { await this.browserTabs.open(url); };
 
   private onNeovimApi = (fname: string, args: any[]) => {
     return this.nvim.request(fname, args);
@@ -132,7 +126,6 @@ export class Workspace {
   dispose() {
     this.emit.dispose();
     this.browser.dispose();
-    this.browserTabs.dispose();
     this.mcpGateway.dispose();
   }
 }

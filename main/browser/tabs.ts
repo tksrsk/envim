@@ -6,40 +6,38 @@ import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
 import { adjacentElementPoint } from "main/browser/cursor";
-import type { WorkspaceEmit } from "main/emit";
-import { registerBrowserOwner } from "main/browser/mcp/sharedbrowser";
+import { Emit } from "main/emit";
+import { emulatedViewport } from "main/browser/mcp/viewport";
 
 interface Tab {
   view: Electron.WebContentsView;
   page: BrowserPage;
   favicon?: string;
-  shared?: boolean;
+  owner?: string;
   selection?: Electron.Rectangle;
   selectionQueue?: Promise<void>;
   selectionPaintPending?: boolean;
 }
 
-export class BrowserTabs {
+class BrowserTabs {
   private readonly tabs = new Map<number, Tab>();
   private selected?: number;
   private visible?: Tab;
   private inputShield?: Electron.WebContentsView;
   private bounds?: Electron.Rectangle;
-  private active = false;
+  private viewer?: string;
 
-  constructor(private readonly workspace: string, private readonly emit: WorkspaceEmit) {
-    emit.on("browser:tabs:get", this.onBrowserTabsGet);
-    emit.on("browser:tabs:select", this.onBrowserTabsSelect);
-    emit.on("browser:tabs:close", this.onBrowserTabsClose);
-    emit.on("browser:bounds:update", this.onBrowserBoundsUpdate);
-    emit.on("browser:tab:command", this.onBrowserTabCommand);
-  }
-
-  activate(active: boolean): void {
-    if (active === this.active) return;
-    this.active = active;
-    this.bounds = undefined;
-    this.updateVisibility();
+  constructor() {
+    Emit.on("browser:open", async (url: string) => { await this.open(url); });
+    Emit.on("browser:tabs:get", this.onBrowserTabsGet);
+    Emit.on("browser:tabs:select", this.onBrowserTabsSelect);
+    Emit.on("browser:tabs:close", this.onBrowserTabsClose);
+    Emit.on("browser:bounds:update", this.onBrowserBoundsUpdate);
+    Emit.on("browser:tab:command", this.onBrowserTabCommand);
+    Emit.on("browser:viewport:get", (id: number) => {
+      const page = this.tabs.get(id)?.view.webContents;
+      return page && !page.isDestroyed() ? emulatedViewport(page) : null;
+    });
   }
 
   private onBrowserTabsGet = (): IWorkspaceBrowserState => {
@@ -49,28 +47,36 @@ export class BrowserTabs {
         const page = tab.view.webContents as Electron.WebContents | undefined;
         if (!page || page.isDestroyed()) return [];
         return [{
-          id, url: page.getURL(), title: page.getTitle(), favicon: tab.favicon, shared: tab.shared ?? false,
+          id, url: page.getURL(), title: page.getTitle(), favicon: tab.favicon, owner: tab.owner,
           focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomLevel(),
         }];
       }),
     };
   };
 
-  setShared(id: number, shared: boolean): void {
-    const tab = this.tabs.get(id);
-    if (!tab || tab.shared === shared) return;
+  has(id: number): boolean {
+    return this.tabs.has(id);
+  }
 
-    tab.shared = shared;
-    if (!shared) this.pickAt(tab, undefined, true);
+  owner(id: number): string | undefined {
+    return this.tabs.get(id)?.owner;
+  }
+
+  setOwner(id: number, owner: string | undefined): void {
+    const tab = this.tabs.get(id);
+    if (!tab || tab.owner === owner) return;
+
+    tab.owner = owner;
+    if (!owner) this.pickAt(tab, undefined, true);
     if (this.visible === tab) {
-      if (shared && tab.view.webContents.isFocused()) Bootstrap.win?.webContents.focus();
+      if (owner && tab.view.webContents.isFocused()) Bootstrap.win?.webContents.focus();
       this.updateVisibility();
     }
     this.publish();
   }
 
   private publish(): void {
-    this.emit.send("browser:tabs:changed", this.onBrowserTabsGet());
+    Emit.send("browser:tabs:changed", this.onBrowserTabsGet());
   }
 
   private select(id: number, reveal = false): void {
@@ -78,7 +84,7 @@ export class BrowserTabs {
     this.selected = id;
     this.updateVisibility();
     this.publish();
-    if (reveal) this.emit.send("browser:surface:show");
+    if (reveal) Emit.send("browser:surface:show");
   }
 
   private onBrowserTabsSelect = (id: number) => {
@@ -89,7 +95,8 @@ export class BrowserTabs {
     this.tabs.get(id)?.view.webContents.close();
   };
 
-  private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null) => {
+  private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, viewer?: string) => {
+    this.viewer = viewer;
     this.bounds = bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
       bounds.width > 0 && bounds.height > 0 ? bounds : undefined;
     this.updateVisibility();
@@ -97,11 +104,11 @@ export class BrowserTabs {
 
   private updateVisibility(): void {
     const window = Bootstrap.win;
-    const tab = this.active && this.bounds && this.selected !== undefined ? this.tabs.get(this.selected) : undefined;
-    if (this.inputShield && !tab?.shared) this.inputShield.setVisible(false);
+    const tab = this.bounds && this.selected !== undefined ? this.tabs.get(this.selected) : undefined;
+    if (this.inputShield && !tab?.owner) this.inputShield.setVisible(false);
     if (this.visible && this.visible !== tab) {
       if (this.visible.selection) void this.showSelection(this.visible, null).catch(() => {});
-      if (this.visible.shared) this.pickAt(this.visible);
+      if (this.visible.owner) this.pickAt(this.visible);
       this.visible.view.setVisible(false);
     }
     this.visible = tab;
@@ -114,20 +121,24 @@ export class BrowserTabs {
       width: Math.max(1, Math.round(width * zoom)), height: Math.max(1, Math.round(height * zoom)),
     });
     tab.view.setVisible(true);
-    if (tab.shared) {
+    if (tab.owner) {
       if (!this.inputShield) {
         this.inputShield = new Electron.WebContentsView();
         this.inputShield.setBackgroundColor("#00000000");
         this.inputShield.webContents.on("will-navigate", event => event.preventDefault());
         this.inputShield.webContents.on("before-mouse-event", (event, input) => {
           const tab = this.visible;
-          if (!tab?.shared) return;
-          if (input.type === "mouseMove" || input.type === "mouseLeave") return this.pickAt(tab, input);
+          if (!tab?.owner) return;
+          const picking = tab.owner === this.viewer;
+          if (input.type === "mouseMove" || input.type === "mouseLeave") {
+            if (picking) this.pickAt(tab, input);
+            return;
+          }
           if (input.type !== "mouseDown" || input.button !== "left") return;
           event.preventDefault();
-          this.pickAt(tab, input);
+          if (picking) this.pickAt(tab, input);
           window.webContents.focus();
-          this.emit.send(`browser:mode:command:${tab.view.webContents.id}`);
+          Emit.send(`browser:mode:command:${tab.view.webContents.id}`);
         });
         void this.inputShield.webContents.loadURL("about:blank").catch(() => {});
       }
@@ -145,7 +156,7 @@ export class BrowserTabs {
     const point = input && input.type !== "mouseLeave" ? { x: input.x / zoom, y: input.y / zoom } : null;
     const token = input?.type === "mouseDown" ? randomUUID() : undefined;
     void page.executeJavaScriptInIsolatedWorld(1001, [{ code: pickScript(point, token, clearStyle) }]).then(picked => {
-      if (token && picked === true) this.emit.send(`browser:element-picked:${page.id}`, token);
+      if (token && picked === true) Emit.send(`browser:element-picked:${page.id}`, token);
     }).catch(() => {});
   }
 
@@ -167,9 +178,8 @@ export class BrowserTabs {
     const tab = { view } as Tab;
     this.tabs.set(id, tab);
     page.on("before-input-event", event => {
-      if (tab.shared) event.preventDefault();
+      if (tab.owner) event.preventDefault();
     });
-    registerBrowserOwner(page, this.workspace);
     tab.page = new BrowserPage(page, url => void this.open(url).catch(() => {}), details => {
       if (!/^(https?:\/\/|about:blank$)/i.test(details.url)) return { action: "deny" };
       return {
@@ -185,7 +195,7 @@ export class BrowserTabs {
           return child;
         },
       };
-    }, () => this.emit.send(`browser:mode:command:${id}`));
+    }, () => Emit.send(`browser:mode:command:${id}`));
     const publish = () => this.publish();
     page.on("did-start-loading", publish);
     page.on("did-stop-loading", publish);
@@ -207,7 +217,7 @@ export class BrowserTabs {
     page.on("found-in-page", (_event, { finalUpdate, selectionArea }) => {
       if (!finalUpdate || !selectionArea || !Bootstrap.win) return;
       const zoom = Bootstrap.win.webContents.getZoomFactor();
-      this.emit.send(`browser:found:${id}`, { x: selectionArea.x / zoom, y: selectionArea.y / zoom });
+      Emit.send(`browser:found:${id}`, { x: selectionArea.x / zoom, y: selectionArea.y / zoom });
     });
     page.on("did-navigate", publish);
     page.once("destroyed", () => {
@@ -344,7 +354,7 @@ export class BrowserTabs {
   private onBrowserTabCommand = (id: number, ...[action, arg, forward = true]: BrowserTabCommand) => {
     const tab = this.tabs.get(id);
     if (!tab) return;
-    if (tab.shared && action !== "selection" && action !== "capture" && action !== "cursor" &&
+    if (tab.owner && action !== "selection" && action !== "capture" && action !== "cursor" &&
       action !== "cursor-element") return;
     const page = tab.view.webContents;
     switch (action) {
@@ -364,7 +374,7 @@ export class BrowserTabs {
       case "cursor": {
         if (this.visible !== tab || !arg || typeof arg !== "object") break;
         const { point, selection } = arg as { point?: unknown; selection?: unknown };
-        const bounds = tab.shared ? undefined : this.pageRect(tab, point);
+        const bounds = tab.owner ? undefined : this.pageRect(tab, point);
         if (bounds) page.sendInputEvent({ type: "mouseMove", x: bounds.x, y: bounds.y });
         return this.showSelection(tab, selection);
       }
@@ -401,18 +411,9 @@ export class BrowserTabs {
     return undefined;
   };
 
-  dispose(): void {
-    this.activate(false);
-    if (this.inputShield) {
-      const window = Bootstrap.win;
-      if (window && !window.isDestroyed()) window.contentView.removeChildView(this.inputShield);
-      this.inputShield.webContents.close();
-      this.inputShield = undefined;
-    }
-    for (const { view } of this.tabs.values()) if (!view.webContents.isDestroyed()) view.webContents.close();
-    this.tabs.clear();
-  }
 }
+
+export const browserTabs = new BrowserTabs();
 
 function pickScript(point: { x: number; y: number } | null, token?: string, clearStyle = false): string {
   return `(() => {

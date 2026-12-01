@@ -3,6 +3,7 @@ import { ActionIcon, Box, Loader } from "@mantine/core";
 
 import { WorkspaceTabComponent } from "renderer/components/tab";
 import { useWorkspace } from "renderer/context/workspace";
+import { Emit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
 import type { BrowserWorkspace } from "renderer/context/browser";
 
@@ -15,27 +16,27 @@ function TabFavicon({ src }: { src?: string }) {
 }
 
 export function BrowserTablineComponent({ state }: { state: BrowserWorkspace }) {
-  const { emit } = useWorkspace();
+  const { emit, workspaces } = useWorkspace();
   return (
     <>
       <div style={{ display: "flex", minWidth: 0, overflowX: "auto", overflowY: "hidden" }}>
         {state.tabs.map(tab => {
           const active = state.selected === tab.id;
-          const shared = tab.shared;
+          const shared = tab.owner === emit.workspaceId;
         const title = tab.title || "New tab";
-          const select = () => void emit.send("browser:tabs:select", tab.id);
-          const close = () => void emit.send("browser:tabs:close", tab.id);
+          const select = () => void Emit.send("browser:tabs:select", tab.id);
+          const close = () => void Emit.send("browser:tabs:close", tab.id);
           return (
             <WorkspaceTabComponent key={tab.id} active={active} font="󰖟" text={title}
-              title={shared ? `${title} (shared with the agent)` : title}
+              title={tab.owner ? `${title} (shared with the agent in ${workspaces[tab.owner]})` : title}
               glyph={tab.loading ? <Loader size="1em" /> : <TabFavicon key={tab.favicon} src={tab.favicon} />}
-              badge={shared && <Box component="i" c="violet">{uiIcons.agent}</Box>}
+              badge={tab.owner && <Box component="i" c={shared ? "violet" : "dimmed"}>{uiIcons.agent}</Box>}
               onClick={select}
               onClose={event => { event.stopPropagation(); close(); }} />
           );
         })}
       </div>
-      <ActionIcon color="green" onClick={() => void emit.send("browser:open", "")}><i>{uiIcons.add}</i></ActionIcon>
+      <ActionIcon color="green" onClick={() => void Emit.send("browser:open", "")}><i>{uiIcons.add}</i></ActionIcon>
     </>
   );
 }

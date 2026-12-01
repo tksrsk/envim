@@ -2,15 +2,16 @@ import React from "react";
 
 import type { IBrowserViewport } from "common/interface";
 import { useWorkspace } from "renderer/context/workspace";
+import { Emit } from "renderer/utils/emit";
 import { menuLayoutEvent, menuOverlaps } from "renderer/components/menu";
 
 export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, visible: boolean, tabId: number,
   viewport: IBrowserViewport | undefined, onReveal: () => void) {
-  const { emit } = useWorkspace();
+  const { active, emit } = useWorkspace();
 
   React.useLayoutEffect(() => {
     const element = slot.current;
-    if (!visible || !element) return;
+    if (!visible || !active || !element) return;
     let last = "";
     function layout() {
       const bounds = element!.getBoundingClientRect();
@@ -22,7 +23,7 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, v
       if (last !== key) {
         const reveal = last === "null" && rect;
         last = key;
-        void emit.send("browser:bounds:update", rect);
+        void Emit.send("browser:bounds:update", rect, emit.workspaceId);
         if (reveal) onReveal();
       }
     }
@@ -37,7 +38,7 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, v
       window.removeEventListener("resize", layout);
       document.removeEventListener("scroll", layout, true);
       document.removeEventListener(menuLayoutEvent, layout);
-      void emit.send("browser:bounds:update", null);
+      void Emit.send("browser:bounds:update", null);
     };
-  }, [visible, tabId, viewport]);
+  }, [visible, active, tabId, viewport]);
 }

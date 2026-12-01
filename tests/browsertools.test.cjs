@@ -117,14 +117,35 @@ class FakePlaywrightWorkspace {
   }
 }
 
+function fakeBrowserTabs(has, open) {
+  const owners = new Map();
+  const statuses = [];
+  const browserTabs = {
+    has, open,
+    owner: id => owners.get(id),
+    setOwner(id, owner) {
+      statuses.push([id, !!owner]);
+      owner ? owners.set(id, owner) : owners.delete(id);
+    },
+  };
+  return { owners, statuses, browserTabs };
+}
+
 function setup({ openLater = false } = {}) {
   const tabs = [];
   const cache = new Map();
+  const { owners, browserTabs } = fakeBrowserTabs(id => !!tabs[id], async url => {
+    const id = tabs.length;
+    tabs.push(Object.assign(createTab(url), { id }));
+    if (openLater) await new Promise(resolve => setTimeout(resolve, 20));
+    return tabs[id];
+  });
   const overrides = {
     electron: { webContents: { fromId: id => tabs[id], getAllWebContents: () => tabs } },
+    'main/browser/tabs': { browserTabs },
+    'main/emit': { Emit: { send() {} } },
   };
   overrides['main/browser/mcp/playwright'] = { PlaywrightWorkspace: FakePlaywrightWorkspace };
-  const { registerBrowserOwner } = loadModule('main/browser/mcp/sharedbrowser.ts', overrides, cache);
   const { BrowserTools } = loadModule('main/browser/mcp/tools.ts', overrides, cache);
   const listeners = {};
   const files = {};
@@ -135,13 +156,6 @@ function setup({ openLater = false } = {}) {
       on: (event, listener) => { listeners[event] = listener; }, send() {}, update() {},
       share: async (event, name, args) => event === 'neovim:function' ? neovim[name](...args) : undefined,
     },
-    browserTabs: { setShared() {}, open: async url => {
-      const id = tabs.length;
-      tabs.push(Object.assign(createTab(url), { id }));
-      registerBrowserOwner(tabs[id], 'workspace');
-      if (openLater) await new Promise(resolve => setTimeout(resolve, 20));
-      return tabs[id];
-    } }
   }, async () => 'http://127.0.0.1:1');
 
   function connect() {
@@ -151,11 +165,16 @@ function setup({ openLater = false } = {}) {
     return Object.assign(html => call('show_mock', { html }), { call });
   }
 
-  return { service, tabs, connect, listeners, registerBrowserOwner, files };
+  return { service, tabs, connect, listeners, owners, files };
 }
 
-function loadSharedBrowser(fromId) {
-  return loadModule('main/browser/mcp/sharedbrowser.ts', { electron: { webContents: { fromId } } });
+function loadSharedBrowser(guests, open) {
+  const fake = fakeBrowserTabs(id => guests.has(id), open);
+  const { SharedBrowser } = loadModule('main/browser/mcp/sharedbrowser.ts', {
+    electron: { webContents: { fromId: id => guests.get(id) } },
+    'main/browser/tabs': { browserTabs: fake.browserTabs },
+  });
+  return { SharedBrowser, ...fake };
 }
 
 test('show_mock opens a shared tab on the served page and updates it in place without dropping its fragment', async () => {
@@ -254,7 +273,7 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
     close() { this.emit('destroyed'); },
   });
   const views = [];
-  const { BrowserTabs } = loadModule('main/browser/tabs.ts', {
+  const { browserTabs: tabs } = loadModule('main/browser/tabs.ts', {
     electron: { WebContentsView: class {
       webContents = guest;
       constructor() { views.push(this); }
@@ -267,21 +286,22 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
     } } },
     'main/setting': { Setting: { get: () => undefined } },
     'main/browser/page': { BrowserPage: class {} },
-  });
-  const tabs = new BrowserTabs('workspace', {
-    on: (event, handler) => handlers.set(event, handler),
-    send: (event, state) => { if (event === 'browser:tabs:changed') updates.push(state); },
+    'main/browser/mcp/viewport': { emulatedViewport: () => null },
+    'main/emit': { Emit: {
+      on: (event, handler) => handlers.set(event, handler),
+      send: (event, state) => { if (event === 'browser:tabs:changed') updates.push(state); },
+    } },
   });
   const getTabs = handlers.get('browser:tabs:get');
   await tabs.open('https://example.test/', false);
-  assert.equal(getTabs().tabs[0].shared, false);
-  tabs.setShared(guest.id, true);
-  assert.equal(getTabs().tabs[0].shared, true);
+  assert.equal(getTabs().tabs[0].owner, undefined);
+  tabs.setOwner(guest.id, 'workspace');
+  assert.equal(getTabs().tabs[0].owner, 'workspace');
   assert.deepEqual(updates.at(-1), getTabs());
   const navigate = () => handlers.get('browser:tab:command')(guest.id, 'navigate', 'https://example.test/manual');
   navigate();
   assert.equal(guest.getURL(), 'https://example.test/');
-  tabs.setShared(guest.id, false);
+  tabs.setOwner(guest.id, undefined);
   navigate();
   assert.equal(guest.getURL(), 'https://example.test/manual');
   views[0].webContents = undefined;
@@ -305,12 +325,9 @@ test('opens and shares tabs independently and aborts a pending open', async () =
     isDestroyed: () => false,
     async loadURL(url) { urls.set(id, url); }
   })]));
-  const { SharedBrowser, registerBrowserOwner } = loadSharedBrowser(id => guests.get(id));
-  for (const guest of guests.values()) registerBrowserOwner(guest, 'workspace');
-  const requests = [], statuses = [], revoked = [];
-  const shared = new SharedBrowser('workspace', (...args) => statuses.push(args), guest => revoked.push(guest.id), url => {
-    return new Promise(resolve => requests.push({ url, resolve }));
-  });
+  const requests = [], revoked = [];
+  const { SharedBrowser, statuses } = loadSharedBrowser(guests, url => new Promise(resolve => requests.push({ url, resolve })));
+  const shared = new SharedBrowser('workspace', guest => revoked.push(guest.id));
   const list = () => shared.guests().map(guest => guest.id);
   const open = (url, signal = new AbortController().signal) => shared.open(url, signal);
 
@@ -367,10 +384,8 @@ test('a shared tab is unavailable outside HTTP(S) and becomes available again on
   const guest = Object.assign(new EventEmitter(), {
     id: 5, getType: () => 'webview', url: 'about:blank', getURL() { return this.url; }, isDestroyed: () => false,
   });
-  const statuses = [];
-  const { SharedBrowser, registerBrowserOwner } = loadSharedBrowser(() => guest);
-  registerBrowserOwner(guest, 'workspace');
-  const shared = new SharedBrowser('workspace', (...args) => statuses.push(args));
+  const { SharedBrowser, statuses } = loadSharedBrowser(new Map([[guest.id, guest]]));
+  const shared = new SharedBrowser('workspace');
 
   shared.share(guest.id);
   shared.share(guest.id);
@@ -401,13 +416,34 @@ test('a shared tab is unavailable outside HTTP(S) and becomes available again on
   assert.deepEqual(statuses, [[5, true], [5, false]]);
 });
 
+test('a tab shared with one workspace is locked for the others', () => {
+  const { EventEmitter } = require('node:events');
+  const guest = Object.assign(new EventEmitter(), { id: 4, getURL: () => 'https://example.test/', isDestroyed: () => false });
+  const { SharedBrowser, owners } = loadSharedBrowser(new Map([[guest.id, guest]]));
+  const first = new SharedBrowser('first');
+  const second = new SharedBrowser('second');
+
+  first.share(guest.id);
+  assert.throws(() => second.share(guest.id), /another workspace/);
+  second.revoke(guest.id);
+  second.revoke();
+  assert.equal(owners.get(guest.id), 'first');
+  assert.deepEqual(second.guests(), []);
+
+  first.revoke(guest.id);
+  second.share(guest.id);
+  assert.equal(owners.get(guest.id), 'second');
+  assert.deepEqual(first.guests(), []);
+});
+
 test('the workspace browser server serves the tools over MCP to the gateway only', async () => {
   const { Client, StreamableHTTPClientTransport } = require('@modelcontextprotocol/client');
   const overrides = {
     electron: { webContents: { fromId: () => undefined } },
   };
+  overrides['main/browser/tabs'] = { browserTabs: {} };
   const { BrowserServer } = loadModule('main/browser/mcp/server.ts', overrides);
-  const server = new BrowserServer({ id: 'workspace', emit: { on() {}, send() {} }, browserTabs: { setShared() {} } });
+  const server = new BrowserServer({ id: 'workspace', emit: { on() {}, send() {} } });
 
   try {
     const url = await server.url();
@@ -496,7 +532,7 @@ test('MCP servers pass the browser tools through the gateway only when asked for
 });
 
 test('viewport reads, sets and resets the shared tab size', async () => {
-  const { service, tabs, connect, listeners, registerBrowserOwner } = setup();
+  const { service, tabs, connect, listeners } = setup();
   const tab = Object.assign(createTab('http://localhost:3000'), {
     id: 0,
     size: { width: 900, height: 600 },
@@ -505,7 +541,6 @@ test('viewport reads, sets and resets the shared tab size', async () => {
     async executeJavaScriptInIsolatedWorld() { return { ok: true, value: this.size }; }
   });
   tabs.push(tab);
-  registerBrowserOwner(tab, 'workspace');
   const agent = connect();
   listeners['browser:share:toggle'](0, true);
   const viewport = args => agent.call('browser_viewport', args);
@@ -537,7 +572,7 @@ test('viewport reads, sets and resets the shared tab size', async () => {
 });
 
 test('device presets apply metrics, touch and UA through a CDP session that survives navigation', async () => {
-  const { tabs, connect, listeners, registerBrowserOwner } = setup();
+  const { tabs, connect, listeners } = setup();
   const device = {};
   const debuggerClient = Object.assign(new (require('node:events').EventEmitter)(), {
     attached: false,
@@ -565,7 +600,6 @@ test('device presets apply metrics, touch and UA through a CDP session that surv
     }
   });
   tabs.push(tab);
-  registerBrowserOwner(tab, 'workspace');
   const agent = connect();
   listeners['browser:share:toggle'](0, true);
   const viewport = async args => {
@@ -680,11 +714,11 @@ test('Playwright transport exposes only its shared guest and closes on release',
 });
 
 test('browser_tabs selects the shared tab for official operations', async () => {
-  const { tabs, listeners, connect, registerBrowserOwner } = setup();
+  const { tabs, listeners, connect, owners } = setup();
   for (const path of ['one', 'two', 'private', 'four']) {
     const guest = Object.assign(createTab(`https://example.test/${path}`), { id: tabs.length });
     tabs.push(guest);
-    registerBrowserOwner(guest, path === 'private' ? 'other-workspace' : 'workspace');
+    if (path === 'private') owners.set(guest.id, 'other-workspace');
   }
   const { call } = connect();
   const share = (tab, value) => listeners['browser:share:toggle'](tab, value);

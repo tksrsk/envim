@@ -16,7 +16,6 @@ export class Envim {
     Emit.on("app:init", this.onAppInit);
     Emit.on("app:setting", this.onAppSetting);
     Emit.on("app:theme:native", this.onAppThemeNative);
-    Emit.on("browser:open", this.onBrowserOpen);
     Emit.on("form:request", this.onFormRequest);
     Emit.on("neovim:api", this.onNeovimApi);
     Emit.on("neovim:command", this.onNeovimCommand);
@@ -44,10 +43,6 @@ export class Envim {
     setTimeout(() => {
       Emit.share("neovim:command", `set background=${theme}`);
     }, 200);
-  }
-
-  private onBrowserOpen = (url: string) => {
-    return Connection.active()?.emit.share("browser:open", url);
   }
 
   private onNeovimApi = (fname: string, args: any[]) => {

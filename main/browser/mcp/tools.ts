@@ -39,27 +39,22 @@ export class BrowserTools {
   private readonly consoleLogs = new Map<string, { path: string; lines: number }>();
 
   constructor(private readonly workspace: Workspace, private readonly origin: () => Promise<string>) {
-    this.viewports = new BrowserViewports(workspace.emit, id => this.shared.has(id));
+    this.viewports = new BrowserViewports(id => this.shared.has(id));
     this.notify = title => workspace.emit.update("acp:notice:changed", false, { severity: "info", title });
     this.downloads = new Downloads(this.notify, guestId => this.shared.has(guestId));
-    this.shared = new SharedBrowser(workspace.id, (id, shared) => workspace.browserTabs.setShared(id, shared), guest => {
+    this.shared = new SharedBrowser(workspace.id, guest => {
       this.playwrightConnection?.remove(guest);
       Dialogs.release(guest.id);
       void this.viewports.reset(guest);
-    },
-      (url, reveal) => workspace.browserTabs.open(url, reveal), guest => {
-        this.downloads.watch(guest.session);
-        Dialogs.claim(guest, {
-          owns: () => this.shared.has(guest.id),
-          onHold: dialog => this.notify(`The agent is answering ${Dialogs.describe(dialog)} in tab ${guest.id}. Stop sharing the tab to answer it yourself.`),
-        });
+    }, guest => {
+      this.downloads.watch(guest.session);
+      Dialogs.claim(guest, {
+        owns: () => this.shared.has(guest.id),
+        onHold: dialog => this.notify(`The agent is answering ${Dialogs.describe(dialog)} in tab ${guest.id}. Stop sharing the tab to answer it yourself.`),
       });
+    });
     this.mock = new MockPreview(this.shared, origin);
 
-    workspace.emit.on("browser:viewport:get", (id: number) => {
-      const guest = this.shared.guests().find(guest => guest.id === id);
-      return guest ? this.viewports.get(guest) : null;
-    });
     workspace.emit.on("browser:share:toggle", (guestId: number, share: boolean) => {
       if (!share) return this.shared.revoke(guestId);
 

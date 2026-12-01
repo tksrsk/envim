@@ -1,9 +1,10 @@
 import React from "react";
 
 import { useWorkspace } from "renderer/context/workspace";
+import { Emit } from "renderer/utils/emit";
 
 export function useSurface(editorInput: React.RefObject<HTMLInputElement | null>, browserTabCount: number) {
-  const { active, emit } = useWorkspace();
+  const { active } = useWorkspace();
   const [browser, setBrowser] = React.useState(false);
   const restoreEditorFocus = React.useRef(false);
   const previousTabs = React.useRef(browserTabCount);
@@ -22,7 +23,7 @@ export function useSurface(editorInput: React.RefObject<HTMLInputElement | null>
       focusEditor();
       return;
     }
-    if (!browserTabCount) void emit.send("browser:open", "");
+    if (!browserTabCount) void Emit.send("browser:open", "");
     setBrowser(true);
   }
 
@@ -38,10 +39,11 @@ export function useSurface(editorInput: React.RefObject<HTMLInputElement | null>
   }, [active, browser]);
 
   React.useEffect(() => {
+    if (!active) return;
     const open = () => setBrowser(true);
-    emit.on("browser:surface:show", open);
-    return () => emit.off("browser:surface:show", open);
-  }, []);
+    Emit.on("browser:surface:show", open);
+    return () => Emit.off("browser:surface:show", open);
+  }, [active]);
 
   return { browser, toggle, focusEditor };
 }

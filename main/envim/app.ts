@@ -48,7 +48,7 @@ export class App {
       if (opened) return;
     }
 
-    return this.workspace.emit.share("browser:open", text);
+    return Emit.share("browser:open", text);
   }
 
   private redraw(redraw: any[][]) {

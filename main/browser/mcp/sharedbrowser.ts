@@ -1,11 +1,7 @@
 import * as Electron from "electron";
 import { addAbortListener } from "events";
 
-const browserOwners = new WeakMap<Electron.WebContents, string>();
-
-export function registerBrowserOwner(guest: Electron.WebContents, workspace: string | undefined): void {
-  if (workspace && !browserOwners.has(guest)) browserOwners.set(guest, workspace);
-}
+import { browserTabs } from "main/browser/tabs";
 
 export function webOrigin(url: string): string | undefined {
   try {
@@ -24,20 +20,18 @@ interface SharedTab {
 export class SharedBrowser {
   private readonly tabs = new Map<number, SharedTab>();
 
-  constructor(private readonly workspace: string, private readonly onShareChanged: (id: number, shared: boolean) => void, private readonly onRelease?: (guest: Electron.WebContents) => void,
-    private readonly openTab?: (url: string, reveal: boolean) => Promise<Electron.WebContents>,
+  constructor(private readonly workspace: string, private readonly onRelease?: (guest: Electron.WebContents) => void,
     private readonly onShare?: (guest: Electron.WebContents) => void) {}
 
-  async open(url: unknown, signal: AbortSignal, reveal = false): Promise<Electron.WebContents> {
+  async open(url: unknown, signal: AbortSignal): Promise<Electron.WebContents> {
     const destination = typeof url === "string" ? url.trim() : "";
     if (!/^https?:\/\//i.test(destination) || !webOrigin(destination)) {
       throw new Error("Provide an absolute HTTP or HTTPS URL.");
     }
-    if (!this.openTab) throw new Error("The browser is unavailable.");
     signal.throwIfAborted();
 
     const openSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
-    const opening = this.openTab(new URL(destination).href, reveal);
+    const opening = browserTabs.open(new URL(destination).href, false);
     let listener: ReturnType<typeof addAbortListener>;
     const aborted = new Promise<never>((_, reject) => {
       listener = addAbortListener(openSignal, () => reject(openSignal.reason));
@@ -54,7 +48,8 @@ export class SharedBrowser {
 
   share(guestId: number): void {
     const guest = Electron.webContents.fromId(guestId);
-    if (!guest || !this.owns(guest)) throw new Error("The browser tab is unavailable.");
+    if (!guest || guest.isDestroyed() || !browserTabs.has(guestId)) throw new Error("The browser tab is unavailable.");
+    if (!this.shareable(guest)) throw new Error("This tab is shared with another workspace.");
     if (!this.tabs.has(guestId)) {
       const close = () => this.revoke(guestId);
       this.tabs.set(guestId, { id: guestId, guest,
@@ -62,7 +57,7 @@ export class SharedBrowser {
       });
       guest.once("destroyed", close);
       this.onShare?.(guest);
-      this.onShareChanged(guestId, true);
+      browserTabs.setOwner(guestId, this.workspace);
     }
   }
 
@@ -73,12 +68,16 @@ export class SharedBrowser {
       this.onRelease?.(tab.guest);
       this.tabs.delete(tab.id);
       tab.detach();
-      this.onShareChanged(tab.id, false);
+      browserTabs.setOwner(tab.id, undefined);
     }
   }
 
   owns(guest: Electron.WebContents): boolean {
-    return !guest.isDestroyed() && browserOwners.get(guest) === this.workspace;
+    return !guest.isDestroyed() && browserTabs.owner(guest.id) === this.workspace;
+  }
+
+  shareable(guest: Electron.WebContents): boolean {
+    return browserTabs.has(guest.id) && [undefined, this.workspace].includes(browserTabs.owner(guest.id));
   }
 
   has(guestId: number): boolean {

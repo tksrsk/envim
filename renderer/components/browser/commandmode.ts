@@ -1,7 +1,7 @@
 import React from "react";
 
 import type { BrowserTabCommand, IWorkspaceBrowserTab } from "common/interface";
-import { useWorkspace } from "renderer/context/workspace";
+import { Emit } from "renderer/utils/emit";
 import { useApp } from "renderer/context/app";
 
 type InputRef = React.RefObject<HTMLInputElement | null>;
@@ -17,7 +17,6 @@ interface Options {
 }
 
 export function useCommandMode({ tab, area, commandInput, address, searchInput, search, command }: Options) {
-  const { emit } = useWorkspace();
   const { grid } = useApp();
   const cursor = React.useRef({ x: 0, y: 0 });
   const pendingJump = React.useRef(Promise.resolve());
@@ -90,7 +89,7 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
         case "o": return void command("back");
         case "i": return void command("forward");
         case "h": case "j": case "k": case "l": case "u": case "d": return void command("scroll", { direction: event.key, point: cursorRect() });
-        case "t": return void emit.send("browser:open", "");
+        case "t": return void Emit.send("browser:open", "");
       }
       return;
     }

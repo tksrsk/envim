@@ -48,9 +48,9 @@ export class MockPreview {
     signal.throwIfAborted();
 
     this.html = html;
-    const tab = Electron.webContents.getAllWebContents().find(contents => this.shared.owns(contents) && baseUrl(contents.getURL()) === url);
+    const tab = Electron.webContents.getAllWebContents().find(contents => this.shared.shareable(contents) && baseUrl(contents.getURL()) === url);
     if (!tab) {
-      const guest = await this.shared.open(url, signal, true);
+      const guest = await this.shared.open(url, signal);
       return `Opened ${guest.getURL()} in new shared tab ${guest.id}.`;
     }
 

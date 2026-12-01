@@ -4,6 +4,7 @@ import { ActionIcon } from "@mantine/core";
 import { IFormRequest, schema } from "common/schema";
 
 import { useWorkspace } from "renderer/context/workspace";
+import { Emit } from "renderer/utils/emit";
 import { useApp } from "renderer/context/app";
 import { uiIcons } from "renderer/utils/icons";
 import { MenuComponent, MenuItemComponent, TreeMenuItems } from "renderer/components/menu";
@@ -72,7 +73,7 @@ export function SearchEngineMenuComponent({ url, engines, save, onNavigate, onFo
           save(current => current.map(item => ({ ...item, selected: item.name === engine.name })));
           onFocusAddress();
         } else if (event.ctrlKey || event.metaKey) {
-          void emit.send("browser:open", engine.uri);
+          void Emit.send("browser:open", engine.uri);
         } else onNavigate(engine.uri);
       }}>
         {label}

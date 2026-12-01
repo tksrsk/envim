@@ -5,7 +5,7 @@ import type { IBrowserViewport } from "common/interface";
 
 import { acquireDebugger } from "main/browser/mcp/cdp";
 import { runInPage } from "main/browser/mcp/inject";
-import type { WorkspaceEmit } from "main/emit";
+import { Emit } from "main/emit";
 
 const MAX_VIEWPORT_SIZE = 4096;
 
@@ -24,24 +24,25 @@ export const browserViewportTool = {
   },
 };
 
+const emulatedViewports = new WeakMap<Electron.WebContents, IBrowserViewport>();
+
+export function emulatedViewport(guest: Electron.WebContents): IBrowserViewport | null {
+  return emulatedViewports.get(guest) ?? null;
+}
+
 export class BrowserViewports {
-  private readonly emulatedViewports = new WeakMap<Electron.WebContents, IBrowserViewport>();
   private readonly configuringDevices = new WeakSet<Electron.WebContents>();
   private readonly deviceCleanup = new WeakMap<Electron.WebContents, () => Promise<void>>();
 
-  constructor(private readonly emit: WorkspaceEmit, private readonly isShared: (id: number) => boolean) {}
-
-  get(guest: Electron.WebContents): IBrowserViewport | null {
-    return this.emulatedViewports.get(guest) ?? null;
-  }
+  constructor(private readonly isShared: (id: number) => boolean) {}
 
   async reset(guest: Electron.WebContents): Promise<void> {
     const cleanup = this.deviceCleanup.get(guest)?.();
-    const viewport = this.emulatedViewports.get(guest);
-    this.emulatedViewports.delete(guest);
+    const viewport = emulatedViewports.get(guest);
+    emulatedViewports.delete(guest);
     if (viewport && !guest.isDestroyed()) {
       if (!viewport.device) guest.disableDeviceEmulation();
-      this.emit.send(`browser:viewport:changed:${guest.id}`, null);
+      Emit.send(`browser:viewport:changed:${guest.id}`, null);
     }
     await cleanup;
   }
@@ -135,8 +136,8 @@ export class BrowserViewports {
           });
         }
         const viewport: IBrowserViewport = { device, style: { width, height } };
-        this.emulatedViewports.set(guest, viewport);
-        this.emit.send(`browser:viewport:changed:${guest.id}`, viewport);
+        emulatedViewports.set(guest, viewport);
+        Emit.send(`browser:viewport:changed:${guest.id}`, viewport);
       } catch (error) {
         if (device) await this.reset(guest);
         throw error;
@@ -152,7 +153,7 @@ export class BrowserViewports {
     if (!this.isShared(guest.id) || guest.getURL() !== url) {
       throw new Error(`Tab ${guest.id} changed while its viewport was measured. Try again.`);
     }
-    const viewport = this.emulatedViewports.get(guest);
+    const viewport = emulatedViewports.get(guest);
     const emulation = viewport ? { ...viewport.style, device: viewport.device } : null;
     return { tab: guest.id, url, title: guest.getTitle(), ...size, emulation };
   }

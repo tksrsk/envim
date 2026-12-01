@@ -4,6 +4,7 @@ import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
 import { IAcpRegistry, IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession, IAcpTerminalOutput } from "common/interface";
 
+import { Emit } from "main/emit";
 import { Mcp } from "main/mcp";
 import { Workspace } from "main/envim/workspace";
 
@@ -375,7 +376,7 @@ export class Acp {
     }
 
     if (response.action === "accept" && params.mode === "url") {
-      this.workspace.emit.share("browser:open", params.url);
+      Emit.share("browser:open", params.url);
     }
   }
 
