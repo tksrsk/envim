@@ -52,6 +52,7 @@ interface States {
 const styles: { [k: string]: React.CSSProperties } = {
   // Hidden behind the browser but still focusable, so Neovim prompts (input()) keep working.
   backstage: { position: "absolute", opacity: 0, pointerEvents: "none" },
+  offscreen: { position: "fixed", top: 0, left: "-200vw" },
 };
 
 export function EnvimComponent(props: Props) {
@@ -131,7 +132,7 @@ export function EnvimComponent(props: Props) {
   return (
     <FocusProvider>
       <EditorProvider>
-        <div style={{display: active ? undefined : "none"}} onMouseUp={onMouseUp}>
+        <div style={active ? undefined : styles.offscreen} inert={!active} onMouseUp={onMouseUp}>
           <TablineComponent {...props.header} onToggleSurface={toggleSurface} onFocusEditor={focusEditor} browserState={browser ? browserState : undefined} />
           <div className="envim-main" style={props.main}>
             <div className="envim-row">

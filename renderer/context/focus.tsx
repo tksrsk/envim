@@ -61,8 +61,8 @@ export const FocusProvider: React.FC<FocusProviderProps> = ({ targets, initial, 
   React.useEffect(() => {
     if (parent || !active) return;
 
-    onDocumentFocusChange();
     fallback(node);
+    onDocumentFocusChange();
     document.addEventListener("focus", onDocumentFocusChange, true);
     document.addEventListener("blur", onDocumentFocusChange, true);
 

@@ -109,6 +109,7 @@ class BrowserTabs {
     if (this.visible && this.visible !== tab) {
       if (this.visible.selection) void this.showSelection(this.visible, null).catch(() => {});
       if (this.visible.owner) this.pickAt(this.visible);
+      if (this.visible.view.webContents.isFocused()) window?.webContents.focus();
       this.visible.view.setVisible(false);
     }
     this.visible = tab;

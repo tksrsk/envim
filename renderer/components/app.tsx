@@ -70,7 +70,7 @@ export function AppComponent() {
     <MantineProvider theme={theme} forceColorScheme={state.theme}>
       <div id="theme" className={`theme-${state.theme}`}>
         {state.init
-          ? Object.entries(state.workspaces).map(([id, bookmark]) => (
+          ? Object.entries(state.workspaces).sort(([a], [b]) => a.localeCompare(b)).map(([id, bookmark]) => (
             <WorkspaceProvider key={id} workspace={bookmark} workspaces={state.workspaces} active={id === state.selected} workspaceId={id}>
               <EnvimComponent { ...{ header, main } } />
             </WorkspaceProvider>
