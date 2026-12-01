@@ -130,6 +130,7 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
       case "-": return void command("zoom", Math.max(-0.9, tab.zoom - 0.1));
       case "+": return void command("zoom", Math.min(2, tab.zoom + 0.1));
       case "i": return void command("focus");
+      case "q": return void Emit.send("browser:tabs:close", tab.id);
       case ":": return address.current?.focus();
       case "/": return searchInput.current?.focus();
       case "Escape":
