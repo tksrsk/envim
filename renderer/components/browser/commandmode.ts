@@ -160,5 +160,5 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
     void command("selection", null);
   }
 
-  return { mode, move, selectionRect, focusCommand, onTextKey, onKeyDown, onFocus, onBlur };
+  return { mode, move, cursorRect, selectionRect, focusCommand, onTextKey, onKeyDown, onFocus, onBlur };
 }

@@ -5,7 +5,7 @@ import type { BrowserTabCommand, IWorkspaceBrowserTab, IWorkspaceBrowserState } 
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
-import { adjacentElementPoint } from "main/browser/cursor";
+import { adjacentElementPoint, placeCaret } from "main/browser/cursor";
 import { Emit } from "main/emit";
 import { emulatedViewport } from "main/browser/mcp/viewport";
 
@@ -352,7 +352,18 @@ class BrowserTabs {
     return { x: target.x / zoom, y: target.y / zoom };
   }
 
-  private onBrowserTabCommand = (id: number, ...[action, arg, forward = true]: BrowserTabCommand) => {
+  private async find(tab: Tab, text: string, forward: boolean, origin: unknown) {
+    const page = tab.view.webContents;
+    const point = this.visible === tab ? this.pageRect(tab, origin) : undefined;
+    if (point) {
+      await page.executeJavaScriptInIsolatedWorld(1001, [{
+        code: `(${placeCaret.toString()})(${JSON.stringify(point)}, ${page.getZoomFactor()})`,
+      }]).catch(() => {});
+    }
+    if (!page.isDestroyed()) page.findInPage(text, { forward, findNext: !!point });
+  }
+
+  private onBrowserTabCommand = (id: number, ...[action, arg, forward = true, origin]: BrowserTabCommand) => {
     const tab = this.tabs.get(id);
     if (!tab) return;
     if (tab.owner && action !== "selection" && action !== "capture" && action !== "cursor" &&
@@ -364,7 +375,7 @@ class BrowserTabs {
       case "forward": if (page.navigationHistory.canGoForward()) page.navigationHistory.goForward(); break;
       case "reload": page.reloadIgnoringCache(); break;
       case "stop": page.stop(); break;
-      case "find": if (typeof arg === "string" && arg) page.findInPage(arg, { forward }); break;
+      case "find": if (typeof arg === "string" && arg) return this.find(tab, arg, !!forward, origin); break;
       case "stop-find": page.stopFindInPage("clearSelection"); break;
       case "send-escape":
         if (this.visible === tab) page.sendInputEvent({ type: "keyDown", keyCode: "Escape" });

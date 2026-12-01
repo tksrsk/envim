@@ -180,7 +180,7 @@ type BrowserRectangle = { x: number; y: number; width: number; height: number };
 export type BrowserTabCommand =
   | [action: "back" | "forward" | "reload" | "stop" | "stop-find" | "send-escape" | "focus" | "devtools"]
   | [action: "navigate", url: string]
-  | [action: "find", text: string, forward?: boolean]
+  | [action: "find", text: string, forward?: boolean, origin?: BrowserRectangle]
   | [action: "zoom", level: number]
   | [action: "selection", bounds: BrowserRectangle | null]
   | [action: "capture", bounds?: BrowserRectangle]

@@ -102,7 +102,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
             </Box>
             <i style={{ paddingInline: 4 }}>{uiIcons.search}</i>
             <Box style={{ flex: "0 3 13em", minWidth: "5em" }}>
-              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); void command("find", search); mode.focusCommand(); }}>
+              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); void command("find", search, true, mode.cursorRect()); mode.focusCommand(); }}>
                 <TextInput size="xs" ref={searchInput} onFocus={selectAll} onKeyDown={mode.onTextKey} value={search} onChange={event => setSearch(event.target.value)} />
               </form>
             </Box>
