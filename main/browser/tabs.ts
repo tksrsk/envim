@@ -190,7 +190,7 @@ class BrowserTabs {
           const child = this.create(options).view.webContents;
           setImmediate(() => {
             if (child.isDestroyed()) return;
-            if (details.disposition !== "background-tab" && this.visible === tab) this.select(child.id, true);
+            if (!tab.owner && details.disposition !== "background-tab" && this.visible === tab) this.select(child.id, true);
             else this.publish();
           });
           return child;
@@ -199,10 +199,18 @@ class BrowserTabs {
     }, () => Emit.send(`browser:mode:command:${id}`));
     const publish = () => this.publish();
     page.on("did-start-loading", publish);
-    page.on("did-stop-loading", publish);
+    page.on("did-stop-loading", () => {
+      publish();
+      if (tab.owner || this.visible !== tab || !page.isFocused() || window.isDestroyed()) return;
+      window.webContents.focus();
+      Emit.send(`browser:mode:command:${id}`);
+    });
     page.on("did-navigate-in-page", publish);
     page.on("page-title-updated", publish);
-    page.on("focus", publish);
+    page.on("focus", () => {
+      if (tab.owner && !window.isDestroyed()) window.webContents.focus();
+      publish();
+    });
     page.on("blur", publish);
     page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
       if (!isMainFrame || isSameDocument || !tab.favicon) return;

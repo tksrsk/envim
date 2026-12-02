@@ -87,9 +87,11 @@ export class PlaywrightWorkspace {
       const target = child?.target ?? this.sessions.get(sessionId);
       if (!target || !this.available(target.guest)) throw new Error("This tab is no longer shared in this workspace.");
       if (method === "Target.setAutoAttach") params = { ...params, waitForDebuggerOnStart: false };
-      const result = await target.guest.debugger.sendCommand(method, params, child?.id);
-      if (!child && method === "Page.bringToFront" && this.targets.has(target.guest)) this.active = target;
-      return result;
+      if (!child && method === "Page.bringToFront") {
+        if (this.targets.has(target.guest)) this.active = target;
+        return {};
+      }
+      return target.guest.debugger.sendCommand(method, params, child?.id);
     }
     switch (method) {
       case "Browser.getVersion":
