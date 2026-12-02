@@ -32,7 +32,7 @@ export function BrowserTablineComponent({ state }: { state: BrowserWorkspace }) 
               glyph={tab.loading ? <Loader size="1em" /> : <TabFavicon key={tab.favicon} src={tab.favicon} />}
               badge={tab.owner && <Box component="i" c={shared ? "violet" : "dimmed"}>{uiIcons.agent}</Box>}
               onClick={select}
-              onClose={event => { event.stopPropagation(); close(); }} />
+              onClose={tab.owner ? undefined : event => { event.stopPropagation(); close(); }} />
           );
         })}
       </div>

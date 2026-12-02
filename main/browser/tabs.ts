@@ -92,7 +92,8 @@ class BrowserTabs {
   };
 
   private onBrowserTabsClose = (id: number) => {
-    this.tabs.get(id)?.view.webContents.close();
+    const tab = this.tabs.get(id);
+    if (!tab?.owner) tab?.view.webContents.close();
   };
 
   private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, viewer?: string) => {
