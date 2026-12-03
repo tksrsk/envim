@@ -430,20 +430,21 @@ export class Acp {
     });
   }
 
-  private onAcpPromptSend = (sessionId: string, text: string, files: string[] = [], images: AcpSDK.ImageContent[] = []) => {
+  private onAcpPromptSend = (sessionId: string, text: string, files: string[] = [], attachments: AcpSDK.ContentBlock[] = []) => {
     this.lastMessageIds.delete(sessionId);
 
     if (!sessionId) {
-      this.onAcpSessionCreate()?.then(() => this.onAcpPromptSend(this.state.sessionId!, text, files, images));
+      this.onAcpSessionCreate()?.then(() => this.onAcpPromptSend(this.state.sessionId!, text, files, attachments));
       return;
     }
 
     if (!this.connection || !this.sessions[sessionId] || this.sessions[sessionId].subagent) return;
 
+    const { image, embeddedContext } = this.state.initialize?.agentCapabilities?.promptCapabilities || {};
     const prompt: AcpSDK.ContentBlock[] = [
       ...(text ? [{ type: "text" as "text", text }] : []),
       ...files.map(file => ({ type: "resource_link" as "resource_link", uri: `file://${file}`, name: file.split("/").pop() || file })),
-      ...(this.state.initialize?.agentCapabilities?.promptCapabilities?.image ? images.map(image => ({ ...image, type: "image" as "image" })) : [] ),
+      ...attachments.filter(attachment => attachment.type === "image" ? image : embeddedContext),
     ];
 
     this.setNotice();

@@ -27,7 +27,7 @@ interface State {
   session: IAcpSession | null;
   scroll: boolean;
   files: string[];
-  images: AcpSDK.ImageContent[];
+  attachments: Extract<AcpSDK.ContentBlock, { type: "image" | "resource" }>[];
   registry: IAcpRegistry;
   search: { query: string; highlight: boolean; active: number; ranges: Range[] };
 }
@@ -67,7 +67,7 @@ export function AcpComponent() {
     session: null,
     scroll: false,
     files: [],
-    images: [],
+    attachments: [],
     registry: { npx: [], uvx: [], binary: [] },
   });
 
@@ -403,28 +403,38 @@ export function AcpComponent() {
     setState(state => ({ ...state, files: state.files.filter(f => f !== file) }));
   }
 
-  function onRemoveImage(index: number) {
-    setState(state => ({ ...state, images: state.images.filter((_, i) => i !== index) }));
+  function onRemoveAttachment(index: number) {
+    setState(state => ({ ...state, attachments: state.attachments.filter((_, i) => i !== index) }));
   }
 
   function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
-    const files = Array.from(e.clipboardData.items)
-      .filter(item => item.kind === "file" && item.type.startsWith("image/"))
-      .flatMap(item => item.getAsFile() || []);
+    const files = Array.from(e.clipboardData.files);
 
     if (!files.length) return;
 
     e.preventDefault();
 
-    Promise.all(files.map(file => new Promise<AcpSDK.ImageContent>((resolve, reject) => {
+    const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(reader.error);
-      reader.onload = () => resolve({
-        data: String(reader.result).replace(/^data:[^,]+,/, ""),
-        mimeType: file.type,
-      });
+      reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]+,/, ""));
       reader.readAsDataURL(file);
-    }))).then(images => images.length && setState(state => ({ ...state, images: [...state.images, ...images] })));
+    });
+
+    Promise.all(files.map(async (file): Promise<State["attachments"][number]> => {
+      if (file.type.startsWith("image/")) {
+        return { type: "image", data: await readBase64(file), mimeType: file.type };
+      }
+
+      const uri = `file:///${encodeURIComponent(file.name)}`;
+
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        return { type: "resource", resource: { uri, mimeType: file.type || "text/plain", text } };
+      } catch {
+        return { type: "resource", resource: { uri, mimeType: file.type || "application/octet-stream", blob: await readBase64(file) } };
+      }
+    })).then(attachments => setState(state => ({ ...state, attachments: [...state.attachments, ...attachments] })));
   }
 
   function onConfirmInput() {
@@ -432,8 +442,8 @@ export function AcpComponent() {
 
     const prompt = [state.promptContext?.value, state.input.trim()].filter(Boolean).join(" ");
 
-    emit.send("acp:prompt:send", state.status.sessionId, prompt, state.files, state.images);
-    setState(state => ({ ...state, input: "", files: [], images: [], promptContext: undefined }));
+    emit.send("acp:prompt:send", state.status.sessionId, prompt, state.files, state.attachments);
+    setState(state => ({ ...state, input: "", files: [], attachments: [], promptContext: undefined }));
   }
 
   function onAcpPromptCancel() {
@@ -707,7 +717,7 @@ export function AcpComponent() {
 
         {checkAcpStatus("connected") && (
           <Paper withBorder radius="md" p={6} className="acp-composer">
-            {(state.promptContext || state.files.length > 0 || state.images.length > 0) && (
+            {(state.promptContext || state.files.length > 0 || state.attachments.length > 0) && (
               <Group gap={4} mb={4}>
                 {state.promptContext && (
                   <Badge variant="light" color="violet" tt="none" rightSection={<CloseButton onClick={() => onSetPromptContext()} />}>{state.promptContext.label}</Badge>
@@ -717,10 +727,14 @@ export function AcpComponent() {
                     rightSection={<CloseButton onClick={() => onRemoveFile(file)} />}
                   >{file.replace(/.*\//, "")}</Badge>
                 ))}
-                {state.images.map((image, index) => (
+                {state.attachments.map((attachment, index) => attachment.type === "image" ? (
                   <Badge key={index} variant="light" color="gray" tt="none" h="auto" p={2}
-                    rightSection={<CloseButton onClick={() => onRemoveImage(index)} />}
-                  ><img src={`data:${image.mimeType};base64,${image.data}`} style={{ height: 32, display: "block" }} /></Badge>
+                    rightSection={<CloseButton onClick={() => onRemoveAttachment(index)} />}
+                  ><img src={`data:${attachment.mimeType};base64,${attachment.data}`} style={{ height: 32, display: "block" }} /></Badge>
+                ) : (
+                  <Badge key={index} variant="light" color="gray" tt="none" leftSection={<i></i>}
+                    rightSection={<CloseButton onClick={() => onRemoveAttachment(index)} />}
+                  >{decodeURIComponent(attachment.resource.uri.replace(/.*\//, ""))}</Badge>
                 ))}
               </Group>
             )}
