@@ -10,10 +10,10 @@ import { uiIcons } from "renderer/utils/icons";
 import { MenuComponent, MenuItemComponent, TreeMenuItems } from "renderer/components/menu";
 
 export function useSearchEngines() {
-  const { setting: { searchengines: engines }, updateSetting } = useApp();
+  const { setting: { searchengines: engines }, updateApp } = useApp();
 
   function save(update: (current: typeof engines) => typeof engines) {
-    updateSetting(setting => ({ ...setting, searchengines: update(setting.searchengines) }));
+    updateApp(app => ({ ...app, setting: { ...app.setting, searchengines: update(app.setting.searchengines) } }));
   }
 
   return { engines, save };

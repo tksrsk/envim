@@ -6,6 +6,7 @@ import { IFormRequest, schema } from "common/schema";
 
 import { useEditor } from "renderer/context/editor";
 import { useWorkspace } from "renderer/context/workspace";
+import { useApp } from "renderer/context/app";
 
 import { trackMenu } from "renderer/components/menu";
 import { Emit } from "renderer/utils/emit";
@@ -16,7 +17,6 @@ interface States {
   notifications: IMessage[];
   notificationsEnabled?: boolean;
   open: boolean;
-  debugFilter?: RegExp;
   mode?: IMessage;
   command?: IMessage;
   ruler?: IMessage;
@@ -24,9 +24,10 @@ interface States {
 
 export function MessagesComponent() {
   const { options } = useEditor();
-  const { emit, highlights } = useWorkspace();
+  const { active, emit, highlights } = useWorkspace();
+  const { debugFilter, updateApp } = useApp();
   const [state, setState] = React.useState<States>({ messages: [], notifications: [], notificationsEnabled: options.ext_messages, open: false });
-  const { messages, notifications, notificationsEnabled, open, mode, command, ruler, debugFilter } = state;
+  const { messages, notifications, notificationsEnabled, open, mode, command, ruler } = state;
   const list = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -62,7 +63,7 @@ export function MessagesComponent() {
   }, [options.ext_messages]);
 
   React.useEffect(() => {
-    if (!debugFilter) return;
+    if (!active || !debugFilter) return;
 
     function onDebug(direction: "send" | "receive", event: string, ...args: unknown[]) {
       if (!debugFilter?.test(`${direction} ${event}`)) return;
@@ -79,7 +80,7 @@ export function MessagesComponent() {
 
     Emit.on("debug", onDebug);
     return () => Emit.off("debug", onDebug);
-  }, [emit, debugFilter]);
+  }, [active, emit, debugFilter]);
 
   function promptDebugFilter() {
     emit.share("form:open", {
@@ -98,7 +99,7 @@ export function MessagesComponent() {
 
     try {
       const debugFilter = filter ? new RegExp(filter) : undefined;
-      setState(state => ({ ...state, debugFilter }));
+      updateApp(app => ({ ...app, debugFilter }));
     } catch (error) {
       if (error instanceof Error) {
         emit.share("neovim:ui:messages:history", [{ kind: "debug", contents: [{ hl: "ui:red", content: error.message }] }], false);

@@ -1,13 +1,17 @@
 import React from "react";
 
-import type { BrowserTabCommand, IWorkspaceBrowserTab } from "common/interface";
+import type { BrowserTabCommand, IBrowserTab } from "common/interface";
 import { Emit } from "renderer/utils/emit";
 import { useApp } from "renderer/context/app";
+import { useFocus } from "renderer/context/focus";
 
 type InputRef = React.RefObject<HTMLInputElement | null>;
+type Anchor = { x: number; y: number; line: boolean };
+
+const cursors = new Map<number, { x: number; y: number }>();
 
 interface Options {
-  tab: IWorkspaceBrowserTab;
+  tab: IBrowserTab;
   area: React.RefObject<HTMLDivElement | null>;
   commandInput: InputRef;
   address: InputRef;
@@ -18,23 +22,23 @@ interface Options {
 
 export function useCommandMode({ tab, area, commandInput, address, searchInput, search, command }: Options) {
   const { grid } = useApp();
-  const cursor = React.useRef({ x: 0, y: 0 });
   const pendingJump = React.useRef(Promise.resolve());
   const cursorRevision = React.useRef(0);
-  const anchor = React.useRef<{ x: number; y: number; line: boolean } | undefined>(undefined);
-  const [mode, setMode] = React.useState<"command" | "visual">();
+  const [anchor, setAnchor] = React.useState<Anchor>();
+  const { active } = useFocus();
+  const mode = active && active === commandInput.current ? anchor ? "visual" : "command" : undefined;
 
   function cursorRect() {
     const width = grid.col2X(1);
     const height = grid.row2Y(1);
-    const x = Math.max(0, Math.min(cursor.current.x, (area.current?.clientWidth ?? 0) - width));
-    const y = Math.max(0, Math.min(cursor.current.y, (area.current?.clientHeight ?? 0) - height));
+    const cursor = cursors.get(tab.id) ?? { x: 0, y: 0 };
+    const x = Math.max(0, Math.min(cursor.x, (area.current?.clientWidth ?? 0) - width));
+    const y = Math.max(0, Math.min(cursor.y, (area.current?.clientHeight ?? 0) - height));
     return { x, y, width, height };
   }
 
-  function selectionRect() {
+  function selectionRect(start = anchor) {
     const point = cursorRect();
-    const start = anchor.current;
     if (!start) return point;
     return {
       x: start.line ? 0 : Math.min(start.x, point.x),
@@ -62,9 +66,9 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   }
 
   function placeCursor(nextX: number, nextY: number) {
-    cursor.current = { x: nextX, y: nextY };
+    cursors.set(tab.id, { x: nextX, y: nextY });
     const point = cursorRect();
-    cursor.current = point;
+    cursors.set(tab.id, point);
     void command("cursor", { point, selection: selectionRect() });
   }
 
@@ -114,19 +118,18 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
         return move(x, event.key === "g" ? 0 : bottom);
       case "v": case "V": {
         const line = event.key === "V";
-        anchor.current = anchor.current?.line === line ? undefined : { x, y, line };
-        setMode(anchor.current ? "visual" : "command");
-        return void command("selection", selectionRect());
+        const next = anchor?.line === line ? undefined : { x, y, line };
+        setAnchor(next);
+        return void command("selection", next ? selectionRect(next) : cursorRect());
       }
       case "y":
-        if (anchor.current) {
+        if (anchor) {
           void command("capture", selectionRect());
-          anchor.current = undefined;
-          setMode("command");
-          void command("selection", selectionRect());
+          setAnchor(undefined);
+          void command("selection", cursorRect());
         }
         return;
-      case "Y": if (!anchor.current) void command("capture"); return;
+      case "Y": if (!anchor) void command("capture"); return;
       case "-": return void command("zoom", Math.max(-0.9, tab.zoom - 0.1));
       case "+": return void command("zoom", Math.min(2, tab.zoom + 0.1));
       case "i": return void command("focus");
@@ -135,10 +138,9 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
       case "/": return searchInput.current?.focus();
       case "Escape":
         cursorRevision.current++;
-        if (mode === "command") void command("send-escape");
-        anchor.current = undefined;
-        setMode("command");
-        void command("selection", selectionRect());
+        if (!anchor) void command("send-escape");
+        setAnchor(undefined);
+        void command("selection", cursorRect());
         return void command(tab.loading ? "stop" : "stop-find");
       case "Enter": {
         const revision = cursorRevision.current;
@@ -150,14 +152,12 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   }
 
   function onFocus() {
-    setMode("command");
     void command("selection", selectionRect());
   }
 
   function onBlur() {
     cursorRevision.current++;
-    anchor.current = undefined;
-    setMode(undefined);
+    setAnchor(undefined);
     void command("selection", null);
   }
 

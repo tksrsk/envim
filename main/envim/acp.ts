@@ -45,7 +45,7 @@ export class Acp {
     this.workspace.emit.on("acp:stdout", this.onAcpStdout);
     this.workspace.emit.on("acp:terminal:exit", this.onAcpTerminalExit);
     this.workspace.emit.on("acp:terminal:output", this.onAcpTerminalOutput);
-    this.workspace.emit.on("acp:toggle", this.onAcpToggle);
+    this.workspace.emit.on("acp:registry", () => this.loadRegistry());
   }
 
   private setNotice(notice?: AcpSDK.Notice) {
@@ -112,7 +112,7 @@ export class Acp {
       }
     }
 
-    return Acp.registry;
+    return Acp.registryLoaded ? Acp.registry : undefined;
   }
 
   private onSessionUpdate(params: AcpSDK.SessionNotification): void {
@@ -670,10 +670,6 @@ export class Acp {
 
       terminal.timer ??= setTimeout(() => this.notifyTerminalOutput(data.terminalId), 100);
     }
-  }
-
-  private onAcpToggle = async (): Promise<void> => {
-    this.workspace.emit.send("acp:toggle", await this.loadRegistry());
   }
 
   addMessage(notification: AcpSDK.SessionNotification) {

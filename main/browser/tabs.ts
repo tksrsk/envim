@@ -1,7 +1,7 @@
 import * as Electron from "electron";
 import { randomUUID } from "node:crypto";
 
-import type { BrowserTabCommand, IWorkspaceBrowserTab, IWorkspaceBrowserState } from "common/interface";
+import type { BrowserTabCommand, IBrowserTab, IBrowserState } from "common/interface";
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
@@ -14,6 +14,7 @@ interface Tab {
   page: BrowserPage;
   favicon?: string;
   owner?: string;
+  search?: string;
   selection?: Electron.Rectangle;
   selectionQueue?: Promise<void>;
   selectionPaintPending?: boolean;
@@ -35,21 +36,17 @@ class BrowserTabs {
     Emit.on("browser:tabs:move", this.onBrowserTabsMove);
     Emit.on("browser:bounds:update", this.onBrowserBoundsUpdate);
     Emit.on("browser:tab:command", this.onBrowserTabCommand);
-    Emit.on("browser:viewport:get", (id: number) => {
-      const page = this.tabs.get(id)?.view.webContents;
-      return page && !page.isDestroyed() ? emulatedViewport(page) : null;
-    });
   }
 
-  private onBrowserTabsGet = (): IWorkspaceBrowserState => {
+  private onBrowserTabsGet = (): IBrowserState => {
     return {
       selected: this.selected,
-      tabs: [...this.tabs].flatMap(([id, tab]): IWorkspaceBrowserTab[] => {
+      tabs: [...this.tabs].flatMap(([id, tab]): IBrowserTab[] => {
         const page = tab.view.webContents as Electron.WebContents | undefined;
         if (!page || page.isDestroyed()) return [];
         return [{
-          id, url: page.getURL(), title: page.getTitle(), favicon: tab.favicon, owner: tab.owner,
-          focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomLevel(),
+          id, url: page.getURL(), title: page.getTitle(), favicon: tab.favicon, owner: tab.owner, search: tab.search,
+          focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomLevel(), viewport: emulatedViewport(page) ?? undefined,
         }];
       }),
     };
@@ -76,7 +73,7 @@ class BrowserTabs {
     this.publish();
   }
 
-  private publish(): void {
+  publish(): void {
     Emit.send("browser:tabs:changed", this.onBrowserTabsGet());
   }
 
@@ -377,6 +374,11 @@ class BrowserTabs {
 
   private async find(tab: Tab, text: string, forward: boolean, origin: unknown) {
     const page = tab.view.webContents;
+    if (tab.search !== text) {
+      tab.search = text;
+      this.publish();
+    }
+    if (!text) return page.stopFindInPage("clearSelection");
     const point = this.visible === tab ? this.pageRect(tab, origin) : undefined;
     if (point) {
       await page.executeJavaScriptInIsolatedWorld(1001, [{
@@ -398,7 +400,7 @@ class BrowserTabs {
       case "forward": if (page.navigationHistory.canGoForward()) page.navigationHistory.goForward(); break;
       case "reload": page.reloadIgnoringCache(); break;
       case "stop": page.stop(); break;
-      case "find": if (typeof arg === "string" && arg) return this.find(tab, arg, !!forward, origin); break;
+      case "find": if (typeof arg === "string") return this.find(tab, arg, !!forward, origin); break;
       case "stop-find": page.stopFindInPage("clearSelection"); break;
       case "send-escape":
         if (this.visible === tab) page.sendInputEvent({ type: "keyDown", keyCode: "Escape" });

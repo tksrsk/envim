@@ -1,7 +1,7 @@
 import React from "react";
 import { ActionIcon, Box, Group, Stack, TextInput } from "@mantine/core";
 
-import type { BrowserTabCommand, IBrowserViewport, IWorkspaceBrowserTab } from "common/interface";
+import type { BrowserTabCommand, IBrowserTab } from "common/interface";
 import { useWorkspace } from "renderer/context/workspace";
 import { Emit } from "renderer/utils/emit";
 import { FocusProvider } from "renderer/context/focus";
@@ -10,7 +10,7 @@ import { useBrowserBounds } from "renderer/components/browser/bounds";
 import { useCommandMode } from "renderer/components/browser/commandmode";
 import { SearchEngineMenuComponent, useSearchEngines } from "renderer/components/browser/engines";
 
-export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserTab; visible: boolean }) {
+export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visible: boolean }) {
   const { active, emit } = useWorkspace();
   const shared = tab.owner === emit.workspaceId;
   const locked = !!tab.owner && !shared;
@@ -18,9 +18,8 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
   const address = React.useRef<HTMLInputElement>(null);
   const searchInput = React.useRef<HTMLInputElement>(null);
   const commandInput = React.useRef<HTMLInputElement>(null);
-  const [viewport, setViewport] = React.useState<IBrowserViewport>();
-  const [input, setInput] = React.useState(tab.url === "about:blank" ? "" : tab.url);
-  const [search, setSearch] = React.useState("");
+  const search = tab.search ?? "";
+  const viewport = tab.viewport;
   const searchEngines = useSearchEngines();
 
   function command<T = unknown>(...command: BrowserTabCommand) {
@@ -33,13 +32,6 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
 
   React.useEffect(() => {
     if (!active) return;
-    let live = true;
-    let receivedViewport = false;
-
-    function onViewport(next: IBrowserViewport | null) {
-      receivedViewport = true;
-      setViewport(next ?? undefined);
-    }
     const onCommandMode = () => mode.focusCommand();
     const onPicked = (selected: string) => {
       if (locked) return;
@@ -48,25 +40,15 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
       emit.share("acp:prompt:context", { label, value: `${label}:\n${JSON.stringify({ selector, tab: tab.id })}\n\n` });
     };
     const onFound = ({ x, y }: { x: number; y: number }) => mode.move(x, y);
-    Emit.on(`browser:viewport:changed:${tab.id}`, onViewport);
-    void Emit.send<IBrowserViewport | null>("browser:viewport:get", tab.id).then(value => {
-      if (live && !receivedViewport) setViewport(value ?? undefined);
-    });
     Emit.on(`browser:element-picked:${tab.id}`, onPicked);
     Emit.on(`browser:mode:command:${tab.id}`, onCommandMode);
     Emit.on(`browser:found:${tab.id}`, onFound);
     return () => {
-      live = false;
-      Emit.off(`browser:viewport:changed:${tab.id}`, onViewport);
       Emit.off(`browser:element-picked:${tab.id}`, onPicked);
       Emit.off(`browser:mode:command:${tab.id}`, onCommandMode);
       Emit.off(`browser:found:${tab.id}`, onFound);
     };
   }, [tab.id, active, locked]);
-
-  React.useEffect(() => {
-    setInput(tab.url === "about:blank" ? "" : tab.url);
-  }, [tab.url]);
 
   useBrowserBounds(area, visible, tab.id, viewport, () => {
     if (document.activeElement === commandInput.current) void command("selection", mode.selectionRect());
@@ -96,14 +78,14 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IWorkspaceBrowserT
             <ActionIcon onClick={() => void command(tab.loading ? "stop" : "reload")}><i>{tab.loading ? uiIcons.stop : uiIcons.refresh}</i></ActionIcon>
             <SearchEngineMenuComponent {...searchEngines} url={tab.url} onNavigate={navigate} onFocusAddress={() => address.current?.focus()} />
             <Box pr={8} style={{ flex: "1 2 auto" }}>
-              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); navigate(input); mode.focusCommand(); }}>
-                <TextInput size="xs" ref={address} onFocus={selectAll} onKeyDown={mode.onTextKey} value={input} onChange={event => setInput(event.target.value)} />
+              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); navigate(address.current?.value ?? ""); mode.focusCommand(); }}>
+                <TextInput key={tab.url} size="xs" ref={address} onFocus={selectAll} onKeyDown={mode.onTextKey} defaultValue={tab.url === "about:blank" ? "" : tab.url} />
               </form>
             </Box>
             <i style={{ paddingInline: 4 }}>{uiIcons.search}</i>
             <Box style={{ flex: "0 3 13em", minWidth: "5em" }}>
-              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); void command("find", search, true, mode.cursorRect()); mode.focusCommand(); }}>
-                <TextInput size="xs" ref={searchInput} onFocus={selectAll} onKeyDown={mode.onTextKey} value={search} onChange={event => setSearch(event.target.value)} />
+              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); void command("find", searchInput.current?.value ?? "", true, mode.cursorRect()); mode.focusCommand(); }}>
+                <TextInput key={search} size="xs" ref={searchInput} onFocus={selectAll} onKeyDown={mode.onTextKey} defaultValue={search} />
               </form>
             </Box>
             <ActionIcon onClick={() => void command("zoom", Math.max(-0.9, tab.zoom - 0.1))}><i></i></ActionIcon>

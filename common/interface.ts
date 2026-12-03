@@ -159,7 +159,7 @@ export interface IBrowserViewport {
   style: { width: number; height: number };
 }
 
-export interface IWorkspaceBrowserTab {
+export interface IBrowserTab {
   id: number;
   favicon?: string;
   owner?: string;
@@ -168,11 +168,13 @@ export interface IWorkspaceBrowserTab {
   title: string;
   loading: boolean;
   zoom: number;
+  search?: string;
+  viewport?: IBrowserViewport;
 }
 
-export interface IWorkspaceBrowserState {
+export interface IBrowserState {
   selected?: number;
-  tabs: IWorkspaceBrowserTab[];
+  tabs: IBrowserTab[];
 }
 
 type BrowserRectangle = { x: number; y: number; width: number; height: number };

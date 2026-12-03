@@ -17,7 +17,6 @@ import { McpAppsComponent } from "renderer/components/acp/app";
 import { ElicitationComponent } from "renderer/components/acp/elicitation";
 
 interface State {
-  visible: boolean;
   status: IAcpStatus;
   notice?: AcpSDK.Notice;
   sessions: IAcpSession[];
@@ -28,7 +27,6 @@ interface State {
   scroll: boolean;
   files: string[];
   attachments: Extract<AcpSDK.ContentBlock, { type: "image" | "resource" }>[];
-  registry: IAcpRegistry;
   search: { query: string; highlight: boolean; active: number; ranges: Range[] };
 }
 
@@ -55,10 +53,9 @@ const styles: { [k: string]: React.CSSProperties } = {
 type SettingItem = ISetting["acp"]["customs" | "mcpServers"][number];
 
 export function AcpComponent() {
-  const { setting: { acp }, updateSetting } = useApp();
-  const { emit } = useWorkspace();
+  const { setting: { acp }, acp: visible, registry, updateApp } = useApp();
+  const { active: workspaceActive, emit } = useWorkspace();
   const [state, setState] = React.useState<State>({
-    visible: false,
     status: { status: "disconnected" },
     sessions: [],
     messages: [],
@@ -68,7 +65,6 @@ export function AcpComponent() {
     scroll: false,
     files: [],
     attachments: [],
-    registry: { npx: [], uvx: [], binary: [] },
   });
 
   const scroll = React.useRef<HTMLDivElement>(null);
@@ -96,7 +92,6 @@ export function AcpComponent() {
     emit.on("acp:session:update", onAcpSessionUpdate);
     emit.on("acp:notice:changed", onAcpNoticeChanged);
     emit.on("acp:status:changed", onAcpStatusChanged);
-    emit.on("acp:toggle", onAcpToggle);
     emit.on("acp:setting:save", onAcpSettingSave);
 
     return () => {
@@ -106,7 +101,6 @@ export function AcpComponent() {
       emit.off("acp:session:update", onAcpSessionUpdate);
       emit.off("acp:notice:changed", onAcpNoticeChanged);
       emit.off("acp:status:changed", onAcpStatusChanged);
-      emit.off("acp:toggle", onAcpToggle);
       emit.off("acp:setting:save", onAcpSettingSave);
     };
   }, []);
@@ -116,8 +110,17 @@ export function AcpComponent() {
   }, [state.messages]);
 
   React.useEffect(() => {
-    state.visible && command.current?.focus();
-  }, [state.visible]);
+    if (!visible) return;
+
+    state.status.status !== "disconnected" && scrollTo("bottom");
+    workspaceActive && command.current?.focus();
+  }, [visible]);
+
+  React.useEffect(() => {
+    if (!visible || !workspaceActive || registry) return;
+
+    void emit.send<IAcpRegistry | undefined>("acp:registry").then(registry => registry && updateApp(app => ({ ...app, registry })));
+  }, [visible, workspaceActive, registry]);
 
   React.useEffect(() => {
     CSS.highlights.delete("search-all");
@@ -201,13 +204,6 @@ export function AcpComponent() {
 
   function onAcpStatusChanged(status: IAcpStatus) {
     setState(state => ({ ...state, status }));
-  }
-
-  function onAcpToggle(registry: IAcpRegistry) {
-    setState(state => {
-      !state.visible && state.status.status !== "disconnected" && scrollTo("bottom");
-      return { ...state, visible: !state.visible, registry };
-    });
   }
 
   function filterMessages(messages: AcpSDK.SessionNotification[], curr: AcpSDK.SessionNotification): AcpSDK.SessionNotification[] {
@@ -332,10 +328,10 @@ export function AcpComponent() {
   function onAcpSettingSave(key: "customs" | "mcpServers", index: number | undefined, action?: string, item?: SettingItem) {
     if (action !== "delete" && (action !== "save" || !item)) return;
 
-    const updated = updateSetting(setting => {
-      const items: SettingItem[] = setting.acp[key];
+    const updated = updateApp(app => {
+      const items: SettingItem[] = app.setting.acp[key];
       const next = items.toSpliced(index ?? items.length, index === undefined ? 0 : 1, ...(action === "save" && item ? [item] : []));
-      return { ...setting, acp: { ...setting.acp, [key]: next } };
+      return { ...app, setting: { ...app.setting, acp: { ...app.setting.acp, [key]: next } } };
     });
     if (updated && action === "save" && key === "customs" && item && "package" in item) onAcpAgentStart(item);
   }
@@ -596,7 +592,7 @@ export function AcpComponent() {
 
   return (
     <FocusProvider targets={[command, textarea, searchInput]}>
-      <Stack className="acp-panel" gap={8} p={8} bg="var(--mantine-color-body)" style={state.visible ? styles.panel : styles.invisible}>
+      <Stack className="acp-panel" gap={8} p={8} bg="var(--mantine-color-body)" style={visible ? styles.panel : styles.invisible}>
         <input style={styles.command} type="text" ref={command} onKeyDown={onNormalKeyDown} tabIndex={-1} />
 
         <Group gap={4} wrap="nowrap">
@@ -608,7 +604,7 @@ export function AcpComponent() {
                 <MenuComponent label={() => <Button variant="subtle" color="gray" size="compact-xs" fw={500} title="Start agent" rightSection={<span aria-hidden="true">▾</span>}>No agent</Button>}>
                   {query => <>
                     <TreeMenuItems query={query} text={({ agent }) => agent.description || ""} render={renderRegistryAgent}
-                      items={Object.entries({ ...state.registry, custom: acp.customs }).flatMap(([kind, agents]) => agents.map(agent => ({ name: `${kind}/${agent.name}`, kind, agent })))} />
+                      items={Object.entries({ ...registry, custom: acp.customs }).flatMap(([kind, agents]) => agents.map(agent => ({ name: `${kind}/${agent.name}`, kind, agent })))} />
                     <MenuItemComponent leftSection={<i>{uiIcons.add}</i>} onClick={() => openSettingForm("customs")}>Add</MenuItemComponent>
                   </>}
                 </MenuComponent>

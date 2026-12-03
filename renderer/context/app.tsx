@@ -1,14 +1,23 @@
 import React from "react";
 
+import type { IAcpRegistry, IBrowserState } from "common/interface";
 import { ISetting, settingSchema } from "common/setting";
 import { Emit } from "renderer/utils/emit";
 
-type UpdateSetting = (update: (current: ISetting) => ISetting) => boolean;
-
-interface AppContextType {
+interface AppState {
   setting: ISetting;
+  mode: "editor" | "browser";
+  browser: IBrowserState;
+  acp: boolean;
+  registry?: IAcpRegistry;
+  debugFilter?: RegExp;
+}
+
+type UpdateApp = (update: (current: AppState) => AppState) => boolean;
+
+interface AppContextType extends AppState {
   grid: ReturnType<typeof gridSize>;
-  updateSetting: UpdateSetting;
+  updateApp: UpdateApp;
   connect: (setting: ISetting, bookmark?: string) => void;
 }
 
@@ -24,31 +33,54 @@ function gridSize({ width, height }: Pick<ISetting["font"], "width" | "height">)
 const AppContext = React.createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [setting, setSetting] = React.useState(() => settingSchema.parse({ font: { scale: window.devicePixelRatio } }));
-  const current = React.useRef(setting);
+  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: false }));
+  const current = React.useRef(app);
 
-  const receive = React.useCallback((next: ISetting) => {
+  const receive = React.useCallback((next: AppState) => {
     current.current = next;
-    setSetting(next);
+    setApp(next);
   }, []);
 
   React.useEffect(() => {
-    Emit.on("app:setting", receive);
+    const onSetting = (setting: ISetting) => receive({ ...current.current, setting });
+    Emit.on("app:setting", onSetting);
     Emit.send("app:init");
-    return () => Emit.off("app:setting", receive);
+    return () => Emit.off("app:setting", onSetting);
   }, [receive]);
 
-  const updateSetting = React.useCallback<UpdateSetting>(update => {
+  React.useEffect(() => {
+    let listening = true;
+    let receivedUpdate = false;
+    const onTabs = (browser: IBrowserState) => {
+      receivedUpdate = true;
+      receive({ ...current.current, browser });
+    };
+
+    Emit.on("browser:tabs:changed", onTabs);
+    void Emit.send<IBrowserState>("browser:tabs:get").then(browser => {
+      if (listening && !receivedUpdate && browser) receive({ ...current.current, browser });
+    });
+    return () => {
+      listening = false;
+      Emit.off("browser:tabs:changed", onTabs);
+    };
+  }, [receive]);
+
+  const updateApp = React.useCallback<UpdateApp>(update => {
     const previous = current.current;
     const next = update(previous);
     if (next === previous) return false;
+    if (next.setting === previous.setting) {
+      receive(next);
+      return true;
+    }
 
-    const parsed = settingSchema.safeParse(next);
+    const parsed = settingSchema.safeParse(next.setting);
     if (!parsed.success) {
       return false;
     }
 
-    receive(parsed.data);
+    receive({ ...next, setting: parsed.data });
     Emit.send("app:setting", parsed.data);
     return true;
   }, [receive]);
@@ -57,9 +89,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     Emit.send("neovim:connect", setting, bookmark);
   }, []);
 
-  const { width, height } = setting.font;
+  const { width, height } = app.setting.font;
   const grid = React.useMemo(() => gridSize({ width, height }), [width, height]);
-  const value = React.useMemo(() => ({ setting, grid, updateSetting, connect }), [setting, grid, updateSetting, connect]);
+  const value = React.useMemo(() => ({ ...app, grid, updateApp, connect }), [app, grid, updateApp, connect]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

@@ -7,6 +7,7 @@ import { useWorkspace } from "renderer/context/workspace";
 import { FocusProvider } from "renderer/context/focus";
 
 import { useApp } from "renderer/context/app";
+import { Emit } from "renderer/utils/emit";
 
 
 import { TablineComponent } from "renderer/components/envim/tabline";
@@ -18,8 +19,6 @@ import { AcpComponent } from "renderer/components/acp";
 import { InputComponent } from "renderer/components/envim/input";
 
 import { BrowserPaneComponent } from "renderer/components/browser/pane";
-import { useBrowserWorkspace } from "renderer/context/browser";
-import { useSurface } from "renderer/components/envim/surface";
 import { FormHostComponent } from "renderer/components/form";
 
 interface Props {
@@ -28,7 +27,6 @@ interface Props {
 }
 
 interface States {
-  acp: boolean;
   grids: { [k: number]: {
     gid: number;
     revision: number;
@@ -56,37 +54,57 @@ const styles: { [k: string]: React.CSSProperties } = {
 };
 
 export function EnvimComponent(props: Props) {
-  const [state, setState] = React.useState<States>({ acp: false, grids: {} });
+  const [state, setState] = React.useState<States>({ grids: {} });
   const { active, emit, highlights } = useWorkspace();
-  const { setting: { font, options }, grid } = useApp();
+  const { setting: { font, options }, grid, mode, browser: { tabs, selected }, acp: acpVisible, updateApp } = useApp();
   const { col2X, row2Y, x2Col, y2Row } = grid;
-  const acp = { width: state.acp ? 400 : 0, height: props.main.height };
+  const acp = { width: acpVisible ? 400 : 0, height: props.main.height };
   const editor = { width: col2X(x2Col(props.main.width - acp.width - 8)), height: row2Y(y2Row(props.main.height - 8)) };
   const timer: React.RefObject<number> = React.useRef<number>(0);
-  const browserState = useBrowserWorkspace();
   const editorInput = React.useRef<HTMLInputElement>(null);
-  const { browser, toggle: toggleSurface, focusEditor } = useSurface(editorInput, browserState.tabs.length);
+  const browser = mode === "browser";
+  const tab = tabs.find(tab => tab.id === selected);
 
   React.useEffect(() => {
     highlights.setHighlight("0", true, {  });
-    emit.on("acp:toggle", onAcpToggle);
     emit.on("neovim:ui:highlight:set", onNeovimUiHighlightSet);
     emit.on("neovim:ui:window:position", onNeovimUiWindowPosition);
     emit.send("neovim:ui:attach", x2Col(editor.width), y2Row(editor.height), options);
 
     return () => {
-      emit.off("acp:toggle", onAcpToggle);
       emit.off("neovim:ui:highlight:set", onNeovimUiHighlightSet);
       emit.off("neovim:ui:window:position", onNeovimUiWindowPosition);
     };
   }, []);
 
   React.useEffect(() => {
+    if (!active) return;
+    const show = () => setMode("browser");
+    Emit.on("browser:surface:show", show);
+    return () => Emit.off("browser:surface:show", show);
+  }, [active]);
+
+  React.useEffect(() => {
+    if (active && browser && !tabs.length) focusEditor();
+  }, [tabs.length]);
+
+  React.useEffect(() => {
     emit.send("neovim:ui:resize", 0, x2Col(editor.width), y2Row(editor.height));
   }, [editor.width, editor.height]);
 
-  function onAcpToggle() {
-    setState(state => ({ ...state, acp: !state.acp }));
+  function setMode(next: typeof mode) {
+    updateApp(app => app.mode === next ? app : { ...app, mode: next });
+  }
+
+  function focusEditor() {
+    editorInput.current?.focus();
+    setMode("editor");
+  }
+
+  function toggleSurface() {
+    if (browser) return focusEditor();
+    if (!tabs.length) void Emit.send("browser:open", "");
+    setMode("browser");
   }
 
   function onNeovimUiHighlightSet(hls: {id: string, ui: boolean, hl: IHighlight}[]) {
@@ -133,7 +151,7 @@ export function EnvimComponent(props: Props) {
     <FocusProvider>
       <EditorProvider>
         <div style={active ? undefined : styles.offscreen} inert={!active} onMouseUp={onMouseUp}>
-          <TablineComponent {...props.header} onToggleSurface={toggleSurface} onFocusEditor={focusEditor} browserState={browser ? browserState : undefined} />
+          <TablineComponent {...props.header} onToggleSurface={toggleSurface} onFocusEditor={focusEditor} />
           <div className="envim-main" style={props.main}>
             <div className="envim-row">
               <div className="envim-row envim-workspace" style={{
@@ -149,10 +167,7 @@ export function EnvimComponent(props: Props) {
                 </div>
                 {browser && (
                   <div className="envim-row envim-surface envim-frame" style={{ ...editor, overflow: "hidden" }}>
-                    {browserState.current && (
-                      <BrowserPaneComponent key={browserState.current.id} tab={browserState.current}
-                        visible={active} />
-                    )}
+                    {tab && <BrowserPaneComponent key={tab.id} tab={tab} visible={active} />}
                   </div>
                 )}
                 <CmdlineComponent />

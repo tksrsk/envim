@@ -5,7 +5,7 @@ import type { IBrowserViewport } from "common/interface";
 
 import { acquireDebugger } from "main/browser/mcp/cdp";
 import { runInPage } from "main/browser/mcp/inject";
-import { Emit } from "main/emit";
+import { browserTabs } from "main/browser/tabs";
 
 const MAX_VIEWPORT_SIZE = 4096;
 
@@ -42,7 +42,7 @@ export class BrowserViewports {
     emulatedViewports.delete(guest);
     if (viewport && !guest.isDestroyed()) {
       if (!viewport.device) guest.disableDeviceEmulation();
-      Emit.send(`browser:viewport:changed:${guest.id}`, null);
+      browserTabs.publish();
     }
     await cleanup;
   }
@@ -137,7 +137,7 @@ export class BrowserViewports {
         }
         const viewport: IBrowserViewport = { device, style: { width, height } };
         emulatedViewports.set(guest, viewport);
-        Emit.send(`browser:viewport:changed:${guest.id}`, viewport);
+        browserTabs.publish();
       } catch (error) {
         if (device) await this.reset(guest);
         throw error;

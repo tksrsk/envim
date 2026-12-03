@@ -2,10 +2,10 @@ import React from "react";
 import { ActionIcon, Box, Loader } from "@mantine/core";
 
 import { WorkspaceTabComponent } from "renderer/components/tab";
+import { useApp } from "renderer/context/app";
 import { useWorkspace } from "renderer/context/workspace";
 import { Emit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
-import type { BrowserWorkspace } from "renderer/context/browser";
 
 function TabFavicon({ src }: { src?: string }) {
   const [failed, setFailed] = React.useState(false);
@@ -15,7 +15,8 @@ function TabFavicon({ src }: { src?: string }) {
     : <i>󰖟</i>;
 }
 
-export function BrowserTablineComponent({ state }: { state: BrowserWorkspace }) {
+export function BrowserTablineComponent() {
+  const { browser: state } = useApp();
   const { emit, workspaces } = useWorkspace();
   const dragging = React.useRef<number>(undefined);
   return (

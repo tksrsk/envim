@@ -6,7 +6,6 @@ import { IFormRequest, schema } from "common/schema";
 
 import { useEditor } from "renderer/context/editor";
 import { useWorkspace } from "renderer/context/workspace";
-import type { BrowserWorkspace } from "renderer/context/browser";
 
 import { useApp } from "renderer/context/app";
 import { icons, uiIcons } from "renderer/utils/icons";
@@ -21,7 +20,6 @@ interface Props {
   paddingRight: number;
   onToggleSurface: () => void;
   onFocusEditor: () => void;
-  browserState?: BrowserWorkspace;
 }
 
 interface States {
@@ -35,10 +33,10 @@ interface States {
   historyOpen: boolean;
 }
 
-export function TablineComponent({ onToggleSurface, onFocusEditor, browserState, ...props }: Props) {
+export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: Props) {
   const { options, mode, tabs, menus  } = useEditor();
   const { workspace, workspaces, emit } = useWorkspace();
-  const { setting: { bookmarks }, updateSetting } = useApp();
+  const { setting: { bookmarks }, mode: surface, updateApp } = useApp();
   const [state, setState] = React.useState<States>({ cwd: "", tabs, menus, dragging: -1, enabled: options.ext_tabline, theme: "dark", historyOpen: false });
 
   React.useEffect(() => {
@@ -89,7 +87,7 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, browserState,
   function onBookmarkSave(original: string | undefined, action?: string, values?: { name: string; path: string }) {
     if (action !== "delete" && (action !== "save" || !values)) return;
 
-    updateSetting(setting => {
+    updateApp(({ setting, ...app }) => {
       const replaced = [original, values?.path];
       const others = setting.bookmarks.filter(bookmark => !replaced.includes(bookmark.path));
       const bookmarks = action === "save" && values
@@ -100,7 +98,7 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, browserState,
         }]
         : others;
 
-      return { ...setting, bookmarks: bookmarks.sort((a, b) => a.name > b.name ? 1 : -1) };
+      return { ...app, setting: { ...setting, bookmarks: bookmarks.sort((a, b) => a.name > b.name ? 1 : -1) } };
     });
   }
 
@@ -219,8 +217,8 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, browserState,
   return (
     <div className="envim-tabline" style={props}>
       <SurfaceSwitchComponent onClick={onToggleSurface} />
-      {browserState
-        ? <BrowserTablineComponent state={browserState} />
+      {surface === "browser"
+        ? <BrowserTablineComponent />
         : <>
           {state.enabled && state.tabs.map((tab, i) => renderTab(i, tab))}
           <ActionIcon color="green" onClick={e => runCommand(e, "$tab split")}><i>{uiIcons.add}</i></ActionIcon>
@@ -234,7 +232,7 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, browserState,
       <div className="space dragable" />
       { renderSubmenu(state.menus, []) }
       <Divider orientation="vertical" mx={6} my={8} />
-      <ActionIcon color="violet" title="Agent" aria-label="Agent" onClick={() => emit.send("acp:toggle")}><i>{uiIcons.agent}</i></ActionIcon>
+      <ActionIcon color="violet" title="Agent" aria-label="Agent" onClick={() => updateApp(app => ({ ...app, acp: !app.acp }))}><i>{uiIcons.agent}</i></ActionIcon>
       <MenuComponent label={() => <ActionIcon title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
         <Menu.CheckboxItem checked={state.historyOpen} onChange={checked => emit.share("history:toggle", checked)}>Message history</Menu.CheckboxItem>
         <Menu.Divider />
