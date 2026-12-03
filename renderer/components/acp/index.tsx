@@ -2,7 +2,7 @@ import React from "react";
 import { ActionIcon, Alert, Badge, Box, Button, CloseButton, Group, Loader, Menu, Paper, Popover, Progress, Stack, Text, Textarea, TextInput, Tooltip, UnstyledButton } from "@mantine/core";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
-import { ISetting, IAcpRegistry, IAcpRegistryAgent, IAcpStatus, IAcpSession } from "common/interface";
+import { ISetting, IAcpRegistryAgent, IAcpStatus, IAcpSession } from "common/interface";
 import { IFormRequest, schema } from "common/schema";
 
 import { useWorkspace } from "renderer/context/workspace";
@@ -119,7 +119,7 @@ export function AcpComponent() {
   React.useEffect(() => {
     if (!visible || !workspaceActive || registry) return;
 
-    void emit.send<IAcpRegistry | undefined>("acp:registry").then(registry => registry && updateApp(app => ({ ...app, registry })));
+    void emit.send<IAcpRegistryAgent[] | undefined>("acp:registry").then(registry => registry && updateApp(app => ({ ...app, registry })));
   }, [visible, workspaceActive, registry]);
 
   React.useEffect(() => {
@@ -288,14 +288,6 @@ export function AcpComponent() {
   function onScrollContainer(e: React.UIEvent) {
     const el = e.currentTarget;
     setState(state => ({ ...state, scroll: el.scrollHeight - el.scrollTop - el.clientHeight > 5 }));
-  }
-
-  function onSelectPackage(provider: string, agent: IAcpRegistryAgent) {
-    if (provider === "custom") {
-      openSettingForm("customs", acp.customs.findIndex(custom => custom === agent));
-    } else {
-      onAcpAgentStart(agent);
-    }
   }
 
   function openSettingForm(key: "customs" | "mcpServers", index?: number, kind: "stdio" | "http" = "stdio") {
@@ -532,9 +524,10 @@ export function AcpComponent() {
     return status.includes(state.status.status);
   }
 
-  function renderRegistryAgent({ kind, agent }: { kind: string; agent: IAcpRegistryAgent }, label: string) {
+  function renderRegistryAgent({ name, agent, custom }: { name: string; agent: IAcpRegistryAgent; custom?: boolean }, label: string) {
     return (
-      <MenuItemComponent key={`${kind}/${agent.name}`} title={agent.description || undefined} onClick={() => onSelectPackage(kind, agent)}
+      <MenuItemComponent key={`${custom ? "custom" : "registry"}:${name}`} title={agent.description || undefined}
+        onClick={() => custom ? openSettingForm("customs", acp.customs.findIndex(custom => custom === agent)) : onAcpAgentStart(agent)}
         leftSection={<AgentIcon icon={agent.icon} />}
       >
         {label}
@@ -604,7 +597,7 @@ export function AcpComponent() {
                 <MenuComponent label={() => <Button variant="subtle" color="gray" size="compact-xs" fw={500} title="Start agent" rightSection={<span aria-hidden="true">▾</span>}>No agent</Button>}>
                   {query => <>
                     <TreeMenuItems query={query} text={({ agent }) => agent.description || ""} render={renderRegistryAgent}
-                      items={Object.entries({ ...registry, custom: acp.customs }).flatMap(([kind, agents]) => agents.map(agent => ({ name: `${kind}/${agent.name}`, kind, agent })))} />
+                      items={[...(registry ?? []).map(agent => ({ name: agent.name, agent })), ...acp.customs.map(agent => ({ name: agent.name, agent, custom: true }))]} />
                     <MenuItemComponent leftSection={<i>{uiIcons.add}</i>} onClick={() => openSettingForm("customs")}>Add</MenuItemComponent>
                   </>}
                 </MenuComponent>

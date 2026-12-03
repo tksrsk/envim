@@ -150,10 +150,6 @@ export interface IAcpRegistryAgent {
   };
 }
 
-export type IAcpRegistry = {
-  [key in "npx" | "uvx" | "binary"]: IAcpRegistryAgent[];
-};
-
 export interface IBrowserViewport {
   device?: string;
   style: { width: number; height: number };

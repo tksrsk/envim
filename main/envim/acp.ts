@@ -2,7 +2,7 @@ import { randomBytes } from "crypto";
 import { constants } from "os";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
-import { IAcpRegistry, IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession, IAcpTerminalOutput } from "common/interface";
+import { IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession, IAcpTerminalOutput } from "common/interface";
 
 import { Emit } from "main/emit";
 import { Mcp } from "main/mcp";
@@ -11,8 +11,6 @@ import { Workspace } from "main/envim/workspace";
 const ACP_REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
 export class Acp {
-  private static registry: IAcpRegistry = { npx: [], uvx: [], binary: [] };
-  private static registryLoaded = false;
 
   private state: IAcpStatus = { status: "disconnected" };
   private connection: AcpSDK.ClientConnection | null = null;
@@ -57,62 +55,56 @@ export class Acp {
     this.workspace.emit.update("acp:status:changed", false, this.state);
   }
 
-  private async loadRegistry() {
-    if (!Acp.registryLoaded) {
-      const response = await fetch(ACP_REGISTRY_URL);
+  private async loadRegistry(): Promise<IAcpRegistryAgent[] | undefined> {
+    const response = await fetch(ACP_REGISTRY_URL);
+    if (!response.ok) return;
 
-      if (response.ok) {
-        const support = await this.workspace.emit.share("neovim:function", "EnvimAcpBinarySupport", []) as {
-          npx?: boolean;
-          uvx?: boolean;
-          platform?: string;
-          tar?: boolean;
-          unzip?: boolean;
-        };
-        Acp.registry = ((await response.json() as { agents: IAcpRegistryAgent[] }).agents)
-          .reduce<IAcpRegistry>((registry, agent) => {
-            if (!agent.name || !agent.distribution) return registry;
+    const support = await this.workspace.emit.share("neovim:function", "EnvimAcpBinarySupport", []) as {
+      npx?: boolean;
+      uvx?: boolean;
+      platform?: string;
+      tar?: boolean;
+      unzip?: boolean;
+    };
+    return (await response.json() as { agents: IAcpRegistryAgent[] }).agents
+      .flatMap(agent => {
+        if (!agent.name || !agent.distribution) return [];
 
-            const { npx, uvx, binary: binaries } = agent.distribution;
-            const binary = support.platform ? binaries?.[support.platform] : undefined;
-            const extension = binary?.archive.replace(/[?#].*$/, "").replace(/\.(?:tar\.[a-z0-9]+|tgz)$/i, ".tar").match(/\.([a-z0-9]+)$/i)?.pop()?.toLowerCase();
-            const format = extension === "tar" || extension === "zip" ? extension : "binary";
+        const { npx, uvx, binary: binaries } = agent.distribution;
+        const binary = support.platform ? binaries?.[support.platform] : undefined;
+        const extension = binary?.archive.replace(/[?#].*$/, "").replace(/\.(?:tar\.[a-z0-9]+|tgz)$/i, ".tar").match(/\.([a-z0-9]+)$/i)?.pop()?.toLowerCase();
+        const format = extension === "tar" || extension === "zip" ? extension : "binary";
 
-            if (support.npx && npx) {
-              registry.npx.push({
-                ...agent,
-                package: {
-                  command: ["npx", "--yes", npx.package, ...(npx.args || [])],
-                  ...(npx.env ? { env: npx.env } : {})
-                }
-              });
-            } else if (support.uvx && uvx) {
-              registry.uvx.push({
-                ...agent,
-                package: {
-                  command: ["uvx", uvx.package, ...(uvx.args || [])],
-                  ...(uvx.env ? { env: uvx.env } : {})
-                }
-              });
-            } else if (binary && (format === "binary" || (format === "tar" && support.tar) || (format === "zip" && support.unzip))) {
-              registry.binary.push({
-                ...agent,
-                package: {
-                  command: [binary.cmd, ...(binary.args || [])],
-                  ...(binary.env ? { env: binary.env } : {}),
-                  archive: binary.archive
-                }
-              });
+        if (support.npx && npx) {
+          return [{
+            ...agent,
+            package: {
+              command: ["npx", "--yes", npx.package, ...(npx.args || [])],
+              ...(npx.env ? { env: npx.env } : {})
             }
+          }];
+        } else if (support.uvx && uvx) {
+          return [{
+            ...agent,
+            package: {
+              command: ["uvx", uvx.package, ...(uvx.args || [])],
+              ...(uvx.env ? { env: uvx.env } : {})
+            }
+          }];
+        } else if (binary && (format === "binary" || (format === "tar" && support.tar) || (format === "zip" && support.unzip))) {
+          return [{
+            ...agent,
+            package: {
+              command: [binary.cmd, ...(binary.args || [])],
+              ...(binary.env ? { env: binary.env } : {}),
+              archive: binary.archive
+            }
+          }];
+        }
 
-            return registry;
-          }, { npx: [], uvx: [], binary: [] });
-        Object.values(Acp.registry).forEach(agents => agents.sort((a, b) => a.name.localeCompare(b.name)));
-        Acp.registryLoaded = true;
-      }
-    }
-
-    return Acp.registryLoaded ? Acp.registry : undefined;
+        return [];
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   private onSessionUpdate(params: AcpSDK.SessionNotification): void {

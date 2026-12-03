@@ -1,6 +1,6 @@
 import React from "react";
 
-import type { IAcpRegistry, IBrowserState } from "common/interface";
+import type { IAcpRegistryAgent, IBrowserState } from "common/interface";
 import { ISetting, settingSchema } from "common/setting";
 import { Emit } from "renderer/utils/emit";
 
@@ -9,7 +9,7 @@ interface AppState {
   mode: "editor" | "browser";
   browser: IBrowserState;
   acp: boolean;
-  registry?: IAcpRegistry;
+  registry?: IAcpRegistryAgent[];
   debugFilter?: RegExp;
 }
 
