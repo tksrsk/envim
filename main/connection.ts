@@ -117,8 +117,7 @@ export class Connection {
       workspace.bookmark = bookmark;
       Connection.current = workspace;
       Connection.workspaces = [ ...Connection.workspaces.filter(w => w !== workspace), workspace ];
-      Setting.set({ ...setting, bookmarks: setting.bookmarks.map(item => ({ ...item, selected: item.path === bookmark })) });
-      Connection.emitWorkspace();
+      Connection.emitWorkspace(setting);
       Emit.share("app:theme:native");
     };
 
@@ -142,7 +141,7 @@ export class Connection {
     Connection.emitWorkspace();
   }
 
-  private static async emitWorkspace() {
+  private static async emitWorkspace(setting: ISetting = Setting.get()) {
     const workspaces: { [id: string]: string } = {};
     const current = Connection.current
 
@@ -150,8 +149,10 @@ export class Connection {
       workspaces[workspace.id] = workspace.bookmark;
     });
 
-    const setting = Setting.get();
-    if (setting) Emit.send("app:setting", setting);
+    if (current) {
+      Setting.set({ ...setting, bookmarks: setting.bookmarks.map(item => ({ ...item, selected: item.path === current.bookmark })) });
+      Emit.send("app:setting", Setting.get());
+    }
     Emit.update("app:workspace", false, workspaces, current?.id || "");
     current?.bookmark && await current.nvim.command(`cd ${current.bookmark}`);
   }

@@ -69,13 +69,11 @@ test('disconnecting the last workspace preserves the saved bookmark', () => {
 
   assert.deepEqual(state.selected(), ['/first']);
   assert.equal(state.saves(), 1);
-  assert.deepEqual(state.notifications.slice(-2), [
-    ['app:setting', state.saved()],
-    ['app:workspace', false, {}, ''],
-  ]);
+  assert.deepEqual(state.notifications.at(-1), ['app:workspace', false, {}, '']);
+  assert.notDeepEqual(state.notifications.at(-2)?.[0], 'app:setting');
 });
 
-test('closing the active workspace does not replace the saved bookmark with the fallback', () => {
+test('closing the active workspace saves the fallback workspace as the last accessed one', () => {
   const state = setup();
   state.Connection.connect(state.saved(), '/first');
   state.Connection.connect(state.saved(), '/second');
@@ -83,11 +81,11 @@ test('closing the active workspace does not replace the saved bookmark with the 
 
   state.Connection.disconnect();
 
-  assert.deepEqual(state.selected(), ['/second']);
+  assert.deepEqual(state.selected(), ['/first']);
   assert.equal(state.Connection.active().bookmark, '/first');
   state.Connection.disconnect();
-  assert.deepEqual(state.selected(), ['/second']);
-  assert.equal(state.saves(), 2);
+  assert.deepEqual(state.selected(), ['/first']);
+  assert.equal(state.saves(), 3);
 });
 
 test('explicitly connecting to the default workspace clears the previous bookmark selection', () => {
@@ -98,7 +96,7 @@ test('explicitly connecting to the default workspace clears the previous bookmar
 
   assert.deepEqual(state.selected(), []);
 });
-test('the last connected bookmark survives reloading the saved settings file', async t => {
+test('the last accessed bookmark survives reloading the saved settings file', async t => {
   const { mkdtemp, rm } = require('node:fs/promises');
   const { tmpdir } = require('node:os');
   const appData = await mkdtemp(path.join(tmpdir(), 'envim-settings-'));
@@ -134,7 +132,7 @@ test('the last connected bookmark survives reloading the saved settings file', a
 
   const { Setting: RestartedSetting } = load('main/setting.ts', aliases);
   assert.deepEqual(RestartedSetting.get().bookmarks, [
-    { name: 'First', path: '/first', selected: false },
-    { name: 'Second', path: '/second', selected: true },
+    { name: 'First', path: '/first', selected: true },
+    { name: 'Second', path: '/second', selected: false },
   ]);
 });
