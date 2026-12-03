@@ -56,12 +56,10 @@ export class Bootstrap {
     Bootstrap.win.on("leave-full-screen", () => Bootstrap.win && Emit.send("app:resize", ...Bootstrap.win.getSize()));
     Bootstrap.win.once("ready-to-show", () => Emit.share("neovim:theme"));
     Bootstrap.win.webContents.on("will-navigate", (e, url) => {
-      const { protocol } = new URL(url);
-
       e.preventDefault();
 
-      if (["file:"].includes(protocol)) Emit.share("neovim:function", "EnvimOpenFile", [url]);
-      if (["http:", "https:"].includes(protocol)) Emit.share("browser:open", url);
+      if (url.startsWith("file://")) Emit.share("neovim:function", "EnvimOpenFile", [url]);
+      if (/^https?:\/\//.test(url)) Emit.share("browser:open", url);
     });
     Electron.session.defaultSession.protocol.handle("file", async (request) => {
       const filePath = decodeURIComponent(new URL(request.url).pathname);

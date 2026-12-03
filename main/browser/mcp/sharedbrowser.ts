@@ -25,13 +25,14 @@ export class SharedBrowser {
 
   async open(url: unknown, signal: AbortSignal): Promise<Electron.WebContents> {
     const destination = typeof url === "string" ? url.trim() : "";
-    if (!/^https?:\/\//i.test(destination) || !webOrigin(destination)) {
+    if (!/^https?:\/\//i.test(destination)) {
       throw new Error("Provide an absolute HTTP or HTTPS URL.");
     }
+    const parsed = new URL(destination);
     signal.throwIfAborted();
 
     const openSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
-    const opening = browserTabs.open(new URL(destination).href, false);
+    const opening = browserTabs.open(parsed.href, false);
     let listener: ReturnType<typeof addAbortListener>;
     const aborted = new Promise<never>((_, reject) => {
       listener = addAbortListener(openSignal, () => reject(openSignal.reason));

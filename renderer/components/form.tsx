@@ -202,7 +202,7 @@ function FormModalComponent({ opened, title, message, url, schema, values, actio
       <Modal opened={opened} onClose={() => onReply()} title={title} centered>
         <Stack ref={trackMenu} gap={8}>
           {message && <Text size="xs" style={{ whiteSpace: "pre-wrap" }}>{message}</Text>}
-          {url && <Text size="xs" c="orange" title={url}>{new URL(url).host}</Text>}
+          {url && <Text size="xs" c="orange" title={url}>{URL.parse(url)?.host || url}</Text>}
           <form onSubmit={onSubmit}>
             <Stack gap={8}>
               {schema && renderField(schema, data, setData, [])}

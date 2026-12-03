@@ -33,8 +33,9 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
   const { emit } = useWorkspace();
   const [toolTab, setToolTab] = React.useState<string | null>(null);
 
-  function urlTransform(url: string) {
+  function urlTransform(url: string, key: string) {
     if (/^(data:|file:\/\/)/.test(url)) return url;
+    if (key === "href" && /^\/(?![/\\])/.test(url)) return `file://${url.replace(/^([^?#]+):([1-9]\d*)$/, "$1#L$2")}`;
     return defaultUrlTransform(url);
   }
 
@@ -151,7 +152,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
       case "resource":
         return <div style={{ whiteSpace: "pre-wrap" }}>[resource: {content.resource.uri}]</div>;
       case "resource_link":
-        return <a href={content.uri}>{(new URL(content.uri)).pathname}</a>;
+        return <a href={content.uri}>{content.title ?? content.name}</a>;
       default:
         return null;
     }
