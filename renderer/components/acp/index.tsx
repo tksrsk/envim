@@ -681,6 +681,11 @@ export function AcpComponent() {
                 {state.search.highlight && <Text size="xs" c="orange">{state.search.ranges.length ? `${state.search.active + 1}/${state.search.ranges.length}` : "0"}</Text>}
               </Group>
             </>
+          ) : state.status.status === "connecting" ? (
+            <Stack align="center" justify="center" gap={4} p="md" style={{ flex: 1 }}>
+              <Loader size="sm" />
+              <Text size="xs" c="dimmed">Connecting to {state.status.agent?.name}</Text>
+            </Stack>
           ) : (
             <Text size="xs" c="dimmed" m="auto">No active session</Text>
           )}
