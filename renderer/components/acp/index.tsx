@@ -767,16 +767,6 @@ export function AcpComponent() {
             </Popover>
             <Group gap={4} wrap="nowrap" align="flex-end">
               <Group gap={4} style={{ flex: 1, minWidth: 0 }}>
-              {state.session && state.session.commands.length > 0 && (
-                <MenuComponent label={() => <Button {...chipProps(false)} c="green">/</Button>}>
-                  {state.session.commands.map((command) => (
-                    <MenuItemComponent key={command.name} title={command.description}
-                      onClick={() => onSetPromptContext({ label: `/${command.name}`, value: `/${command.name}` })}>
-                      /{command.name}
-                    </MenuItemComponent>
-                  ))}
-                </MenuComponent>
-              )}
                 {state.session?.configOptions?.map(renderConfigOption)}
               </Group>
               <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
