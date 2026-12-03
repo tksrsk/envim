@@ -11,7 +11,6 @@ interface States {
   pos: number;
   prompt: string;
   indent: number;
-  enabled: boolean;
 }
 
 const kinds: { [prompt: string]: { icon: string, label: string, color: string } } = {
@@ -25,7 +24,7 @@ const kinds: { [prompt: string]: { icon: string, label: string, color: string } 
 export function CmdlineComponent() {
   const { options } = useEditor();
   const { emit, highlights } = useWorkspace();
-  const [state, setState] = React.useState<States>({ cmdline: [], contents: [], pos: 0, prompt: "", indent: 0, enabled: options.ext_cmdline });
+  const [state, setState] = React.useState<States>({ cmdline: [], contents: [], pos: 0, prompt: "", indent: 0 });
 
   React.useEffect(() => {
     emit.on("neovim:ui:cmdline:show", onNeovimUiCmdlineShow);
@@ -112,10 +111,6 @@ export function CmdlineComponent() {
     setState(state => ({ ...state, contents: [], cmdline: [] }));
   }
 
-  React.useEffect(() => {
-    options.ext_cmdline === undefined || setState(state => ({ ...state, enabled: options.ext_cmdline }));
-  }, [options.ext_cmdline]);
-
   function getKind() {
     return kinds[state.prompt] || { icon: "", label: state.prompt.trim() || "Input", color: "teal" };
   }
@@ -131,7 +126,7 @@ export function CmdlineComponent() {
   const kind = getKind();
   const { background, color, fontFamily } = highlights.style("0");
 
-  return state.enabled && state.cmdline.length > 0 && (
+  return options.ext_cmdline && state.cmdline.length > 0 && (
     <div ref={trackMenu} className="envim-cmdline animate fade-in" style={{ background, color, fontFamily, "--cmdline-color": `var(--mantine-color-${kind.color}-filled)` } as React.CSSProperties}>
       <div className="envim-cmdline-title"><i>{ kind.icon }</i>{ kind.label }</div>
       {state.contents.map((content, i) => <div key={i}>{ renderCmdline(content, false) }</div>)}

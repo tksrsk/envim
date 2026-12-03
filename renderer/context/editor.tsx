@@ -7,7 +7,6 @@ import { useApp } from "renderer/context/app";
 
 interface EditorContextType {
   busy: boolean;
-  connections: ISetting["bookmarks"];
   options: ISetting["options"];
   mode?: IMode;
   tabs: ITab[];
@@ -18,7 +17,6 @@ interface EditorContextType {
 
 const EditorContext = React.createContext<EditorContextType>({
   busy: false,
-  connections: [],
   options: {},
   tabs: [],
   bufs: [],
@@ -33,7 +31,6 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const { setting } = useApp();
   const [state, setState] = React.useState<EditorContextType>({
     busy: false,
-    connections: [],
     options: setting.options,
     tabs: [],
     bufs: [],

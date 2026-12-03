@@ -13,7 +13,6 @@ interface States {
   col: number;
   height: number;
   zIndex: number;
-  enabled: boolean;
 }
 
 export function PopupmenuComponent() {
@@ -21,7 +20,7 @@ export function PopupmenuComponent() {
   const { grid } = useApp();
   const { col2X, row2Y } = grid;
   const { active, emit, highlights } = useWorkspace();
-  const [ state, setState ] = React.useState<States>({ items: [], selected: -1, row: 0, col: 0, height: 0, zIndex: 0, enabled: options.ext_popupmenu });
+  const [ state, setState ] = React.useState<States>({ items: [], selected: -1, row: 0, col: 0, height: 0, zIndex: 0 });
   const scope: React.RefObject<HTMLDivElement | null> = React.useRef(null);
 
   React.useEffect(() => {
@@ -64,7 +63,7 @@ export function PopupmenuComponent() {
     const observer = new ResizeObserver(() => reportBounds(popup, grid));
     observer.observe(popup, { box: "border-box" });
     return () => observer.disconnect();
-  }, [active, emit, grid, state.enabled, state.items, state.row, state.col, state.height]);
+  }, [active, emit, grid, options.ext_popupmenu, state.items, state.row, state.col, state.height]);
 
   React.useLayoutEffect(() => {
     const popup = scope.current;
@@ -78,10 +77,10 @@ export function PopupmenuComponent() {
     } else if (bottom > popup.scrollTop + popup.clientHeight) {
       popup.scrollTop = bottom - popup.clientHeight;
     }
-  }, [state.enabled, state.items, state.selected]);
+  }, [options.ext_popupmenu, state.items, state.selected]);
 
   function onNeovimUiPopupmenuShow(state: States) {
-    setState(({ enabled }) => ({ ...state, col: Math.max(0, state.col - 1), enabled }));
+    setState({ ...state, col: Math.max(0, state.col - 1) });
     emit.share("ui:drag", -1);
   }
 
@@ -94,10 +93,6 @@ export function PopupmenuComponent() {
     emit.share("ui:drag", "");
   }
 
-  React.useEffect(() => {
-    options.ext_popupmenu === undefined || setState(state => ({ ...state, enabled: options.ext_popupmenu }));
-  }, [options.ext_popupmenu]);
-
   function getKindStyle(kind: string) {
     const color = ["red", "green", "cyan", "violet", "yellow", "orange"][kind.charCodeAt(0) % 6];
 
@@ -106,7 +101,7 @@ export function PopupmenuComponent() {
 
   const { background, color } = highlights.style("0");
 
-  return state.enabled && state.height > 0 && state.items.length > 0 && (
+  return options.ext_popupmenu && state.height > 0 && state.items.length > 0 && (
     <div ref={scope} className="envim-pum" style={{
       left: col2X(state.col),
       top: row2Y(state.row),

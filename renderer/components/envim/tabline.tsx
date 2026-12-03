@@ -1,7 +1,7 @@
 import React from "react";
 import { ActionIcon, Box, Button, Divider, Menu } from "@mantine/core";
 
-import { ISetting, ITab, IMode, IMenu } from "common/interface";
+import { ISetting, ITab, IMenu } from "common/interface";
 import { IFormRequest, schema } from "common/schema";
 
 import { useEditor } from "renderer/context/editor";
@@ -24,36 +24,25 @@ interface Props {
 
 interface States {
   cwd: string;
-  tabs: ITab[];
-  menus: IMenu[];
-  mode?: IMode;
   dragging: number;
-  enabled: boolean;
   theme: "dark" | "light";
-  historyOpen: boolean;
 }
 
 export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: Props) {
   const { options, mode, tabs, menus  } = useEditor();
   const { workspace, workspaces, emit } = useWorkspace();
-  const { setting: { bookmarks }, mode: surface, updateApp } = useApp();
-  const [state, setState] = React.useState<States>({ cwd: "", tabs, menus, dragging: -1, enabled: options.ext_tabline, theme: "dark", historyOpen: false });
+  const { setting: { bookmarks }, mode: surface, history, updateApp } = useApp();
+  const [state, setState] = React.useState<States>({ cwd: "", dragging: -1, theme: "dark" });
 
   React.useEffect(() => {
     emit.on("neovim:cwd", onNeovimCwd);
-    emit.on("history:visibility", onHistoryVisibility);
     emit.on("bookmark:save", onBookmarkSave);
 
     return () => {
       emit.off("neovim:cwd", onNeovimCwd);
-      emit.off("history:visibility", onHistoryVisibility);
       emit.off("bookmark:save", onBookmarkSave);
     };
   }, []);
-
-  function onHistoryVisibility(historyOpen: boolean) {
-    setState(state => ({ ...state, historyOpen }));
-  }
 
   function toggleTheme() {
     setState(state => {
@@ -109,22 +98,6 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
     emit.send("neovim:command", command);
   }
 
-  React.useEffect(() => {
-    setState(state => ({ ...state, tabs }));
-  }, [tabs]);
-
-  React.useEffect(() => {
-    setState(state => ({ ...state, menus }));
-  }, [menus]);
-
-  React.useEffect(() => {
-    setState(state => ({ ...state, mode }));
-  }, [mode]);
-
-  React.useEffect(() => {
-    options.ext_tabline === undefined || setState(state => ({ ...state, enabled: options.ext_tabline }));
-  }, [options.ext_tabline]);
-
   function renderTab(i: number, tab: ITab) {
     const icon = icons.find(icon => tab.name.match(icon.match))!;
 
@@ -146,7 +119,7 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
       if (next) {
         const prev = state.dragging + 1;
         const sign = next < 0 ? "-" : "+";
-        const curr = state.tabs.findIndex(tab => tab.active) + 1;
+        const curr = tabs.findIndex(tab => tab.active) + 1;
         const offset = (() => {
           if (state.dragging < curr - 1 && i >= curr - 1) return -1;
           if (state.dragging > curr - 1 && i <= curr - 1) return 1;
@@ -163,13 +136,13 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
       <WorkspaceTabComponent key={i} color={icon.color} active={tab.active} title={tab.name}
         font={icon.font} text={tab.name.replace(/.*\//, "…/")}
         onClick={event => runCommand(event, `tabnext ${i + 1}`)}
-        onClose={state.tabs.length > 1 ? event => runCommand(event, `confirm tabclose ${i + 1}`) : undefined}
+        onClose={tabs.length > 1 ? event => runCommand(event, `confirm tabclose ${i + 1}`) : undefined}
         onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDrop={onDrop} />
     );
   }
 
   function renderSubmenu(menus: IMenu[], base: string[]) {
-    const sname = state.mode?.short_name;
+    const sname = mode?.short_name;
 
     return !sname ? null : menus.map((menu, i) => {
       const command = [ ...base, menu.name.replace(/([\\. ])/g, "\\$1") ];
@@ -220,7 +193,7 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
       {surface === "browser"
         ? <BrowserTablineComponent />
         : <>
-          {state.enabled && state.tabs.map((tab, i) => renderTab(i, tab))}
+          {options.ext_tabline && tabs.map((tab, i) => renderTab(i, tab))}
           <ActionIcon color="green" onClick={e => runCommand(e, "$tab split")}><i>{uiIcons.add}</i></ActionIcon>
         </>}
       <MenuComponent label={renderBookmark}>
@@ -230,11 +203,11 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
         </> }
       </MenuComponent>
       <div className="space dragable" />
-      { renderSubmenu(state.menus, []) }
+      { renderSubmenu(menus, []) }
       <Divider orientation="vertical" mx={6} my={8} />
       <ActionIcon color="violet" title="Agent" aria-label="Agent" onClick={() => updateApp(app => ({ ...app, acp: !app.acp }))}><i>{uiIcons.agent}</i></ActionIcon>
       <MenuComponent label={() => <ActionIcon title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
-        <Menu.CheckboxItem checked={state.historyOpen} onChange={checked => emit.share("history:toggle", checked)}>Message history</Menu.CheckboxItem>
+        <Menu.CheckboxItem checked={history} onChange={checked => updateApp(app => ({ ...app, history: checked }))}>Message history</Menu.CheckboxItem>
         <Menu.Divider />
         { ["ext_tabline", "ext_cmdline", "ext_messages", "ext_popupmenu", "ext_termcolors"].map(ext => (
           <Menu.CheckboxItem key={ext} checked={!!options[ext]} onChange={checked => emit.send("neovim:ui:option", ext, checked)}>{ ext }</Menu.CheckboxItem>

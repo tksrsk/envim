@@ -15,8 +15,6 @@ import { notificates, uiIcons } from "renderer/utils/icons";
 interface States {
   messages: IMessage[];
   notifications: IMessage[];
-  notificationsEnabled?: boolean;
-  open: boolean;
   mode?: IMessage;
   command?: IMessage;
   ruler?: IMessage;
@@ -25,15 +23,14 @@ interface States {
 export function MessagesComponent() {
   const { options } = useEditor();
   const { active, emit, highlights } = useWorkspace();
-  const { debugFilter, updateApp } = useApp();
-  const [state, setState] = React.useState<States>({ messages: [], notifications: [], notificationsEnabled: options.ext_messages, open: false });
-  const { messages, notifications, notificationsEnabled, open, mode, command, ruler } = state;
+  const { debugFilter, history: open, updateApp } = useApp();
+  const [state, setState] = React.useState<States>({ messages: [], notifications: [] });
+  const { messages, notifications, mode, command, ruler } = state;
   const list = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     emit.on("neovim:ui:messages:show", onNeovimUiMessagesShow);
     emit.on("neovim:ui:messages:history", onNeovimUiMessagesHistory);
-    emit.on("history:toggle", onHistoryToggle);
     emit.on("neovim:ui:messages:mode", onNeovimUiMessagesMode);
     emit.on("neovim:ui:messages:command", onNeovimUiMessagesCommand);
     emit.on("neovim:ui:messages:ruler", onNeovimUiMessagesRuler);
@@ -41,7 +38,6 @@ export function MessagesComponent() {
     return () => {
       emit.off("neovim:ui:messages:show", onNeovimUiMessagesShow);
       emit.off("neovim:ui:messages:history", onNeovimUiMessagesHistory);
-      emit.off("history:toggle", onHistoryToggle);
       emit.off("neovim:ui:messages:mode", onNeovimUiMessagesMode);
       emit.off("neovim:ui:messages:command", onNeovimUiMessagesCommand);
       emit.off("neovim:ui:messages:ruler", onNeovimUiMessagesRuler);
@@ -50,17 +46,8 @@ export function MessagesComponent() {
   }, [emit]);
 
   React.useEffect(() => {
-    emit.share("history:visibility", open);
-  }, [emit, open]);
-
-  React.useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [open, messages]);
-
-  React.useEffect(() => {
-    const enabled = options.ext_messages;
-    if (enabled !== undefined) setState(state => ({ ...state, notificationsEnabled: enabled }));
-  }, [options.ext_messages]);
 
   React.useEffect(() => {
     if (!active || !debugFilter) return;
@@ -111,12 +98,8 @@ export function MessagesComponent() {
     setState(state => ({ ...state, notifications }));
   }
 
-  function onHistoryToggle(visible?: boolean) {
-    setState(state => ({ ...state, open: visible ?? !state.open }));
-  }
-
   function onClose() {
-    onHistoryToggle(false);
+    updateApp(app => ({ ...app, history: false }));
   }
 
   function onNeovimUiMessagesHistory(incoming: IMessage[], replace: boolean) {
@@ -154,9 +137,9 @@ export function MessagesComponent() {
   );
 
   if (!open) {
-    return (status || (notificationsEnabled && notifications.length > 0)) && (
+    return (status || (options.ext_messages && notifications.length > 0)) && (
       <Stack gap={2} className="envim-notifications">
-        {notificationsEnabled && notifications.map((message, i) => (
+        {options.ext_messages && notifications.map((message, i) => (
           <div key={i} className="envim-notification" style={surfaceStyle}><MessageComponent message={message} collapsible /></div>
         ))}
         {status}

@@ -4,7 +4,6 @@ import { MantineProvider } from "@mantine/core";
 import { WorkspaceProvider } from "renderer/context/workspace";
 
 import { Emit } from "renderer/utils/emit";
-import { Cache } from "renderer/utils/cache";
 import { theme } from "renderer/utils/theme";
 
 import { SettingComponent } from "renderer/components/setting";
@@ -57,7 +56,6 @@ export function AppComponent() {
 
   function onAppTheme (theme: "dark" | "light") {
     setState(state => ({ ...state, theme }));
-    Cache.set<"dark" | "light">("common", "theme", theme);
   }
 
   function onAppWorkspace(workspaces: { [id: string]: string }, selected: string) {

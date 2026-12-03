@@ -9,6 +9,7 @@ interface AppState {
   mode: "editor" | "browser";
   browser: IBrowserState;
   acp: boolean;
+  history: boolean;
   registry?: IAcpRegistryAgent[];
   debugFilter?: RegExp;
 }
@@ -33,7 +34,7 @@ function gridSize({ width, height }: Pick<ISetting["font"], "width" | "height">)
 const AppContext = React.createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: false }));
+  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: false, history: false }));
   const current = React.useRef(app);
 
   const receive = React.useCallback((next: AppState) => {
