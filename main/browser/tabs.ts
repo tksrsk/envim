@@ -32,6 +32,7 @@ class BrowserTabs {
     Emit.on("browser:tabs:get", this.onBrowserTabsGet);
     Emit.on("browser:tabs:select", this.onBrowserTabsSelect);
     Emit.on("browser:tabs:close", this.onBrowserTabsClose);
+    Emit.on("browser:tabs:move", this.onBrowserTabsMove);
     Emit.on("browser:bounds:update", this.onBrowserBoundsUpdate);
     Emit.on("browser:tab:command", this.onBrowserTabCommand);
     Emit.on("browser:viewport:get", (id: number) => {
@@ -94,6 +95,19 @@ class BrowserTabs {
   private onBrowserTabsClose = (id: number) => {
     const tab = this.tabs.get(id);
     if (!tab?.owner) tab?.view.webContents.close();
+  };
+
+  private onBrowserTabsMove = (id: number, target: number) => {
+    const ids = [...this.tabs.keys()];
+    const from = ids.indexOf(id);
+    const to = ids.indexOf(target);
+    if (from < 0 || to < 0 || from === to) return;
+
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    const tabs = new Map(this.tabs);
+    this.tabs.clear();
+    ids.forEach(id => this.tabs.set(id, tabs.get(id)!));
+    this.publish();
   };
 
   private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, viewer?: string) => {

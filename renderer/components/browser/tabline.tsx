@@ -17,13 +17,14 @@ function TabFavicon({ src }: { src?: string }) {
 
 export function BrowserTablineComponent({ state }: { state: BrowserWorkspace }) {
   const { emit, workspaces } = useWorkspace();
+  const dragging = React.useRef<number>(undefined);
   return (
     <>
       <div style={{ display: "flex", minWidth: 0, overflowX: "auto", overflowY: "hidden" }}>
         {state.tabs.map(tab => {
           const active = state.selected === tab.id;
           const shared = tab.owner === emit.workspaceId;
-        const title = tab.title || "New tab";
+          const title = tab.title || "New tab";
           const select = () => void Emit.send("browser:tabs:select", tab.id);
           const close = () => void Emit.send("browser:tabs:close", tab.id);
           return (
@@ -32,6 +33,10 @@ export function BrowserTablineComponent({ state }: { state: BrowserWorkspace }) 
               glyph={tab.loading ? <Loader size="1em" /> : <TabFavicon key={tab.favicon} src={tab.favicon} />}
               badge={tab.owner && <Box component="i" c={shared ? "violet" : "dimmed"}>{uiIcons.agent}</Box>}
               onClick={select}
+              onDragStart={() => { dragging.current = tab.id; }}
+              onDragOver={event => event.preventDefault()}
+              onDragEnd={() => { dragging.current = undefined; }}
+              onDrop={() => dragging.current === undefined || void Emit.send("browser:tabs:move", dragging.current, tab.id)}
               onClose={tab.owner ? undefined : event => { event.stopPropagation(); close(); }} />
           );
         })}
