@@ -151,7 +151,7 @@ class Grid {
   }
 
   onReady(revision: number) {
-    if (revision !== this.info.revision || this.ready) return false;
+    if (revision !== this.info.revision) return false;
 
     this.flush = [];
     this.dirty = {};
