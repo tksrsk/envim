@@ -1,6 +1,7 @@
 import React from "react";
 import { Alert, Badge, Box, Button, Group, Loader, Paper, Stack, Tabs, Text } from "@mantine/core";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
+import type * as AcpV2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHilight from "rehype-highlight";
@@ -132,8 +133,18 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
     switch (content.type) {
       case "content":
         return renderContent(content.content);
-      case "diff":
-        return renderDiffLines(content.path, content.oldText || "", content.newText || "") ;
+      case "diff": {
+        const diff = content as typeof content & { changes?: { operation: string; path: string; oldPath?: string }[]; patch?: { text?: string } };
+        if (!diff.changes) return renderDiffLines(content.path, content.oldText || "", content.newText || "");
+        return (
+          <Stack gap={4} className="selectable">
+            {diff.changes.map(({ operation, path, oldPath }) => (
+              <Text key={path} size="xs">{operation} {oldPath ? `${oldPath} → ` : ""}{path}</Text>
+            ))}
+            {diff.patch?.text && <Box component="pre" style={{ whiteSpace: "pre-wrap" }}>{diff.patch.text}</Box>}
+          </Stack>
+        );
+      }
       case "session":
         return <Box>Session {sessions?.get(content.sessionId)?.name ?? content.sessionId}</Box>;
       case "terminal":
@@ -143,7 +154,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
     }
   }
 
-  function renderContent(content: AcpSDK.ContentBlock) {
+  function renderContent(content: AcpSDK.ContentBlock | AcpV2.SkillReference & { type: "skill" }) {
     switch (content.type) {
       case "text":
         return <div className="selectable"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHilight]} urlTransform={urlTransform}>{content.text}</Markdown></div>;
@@ -153,6 +164,8 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
         return <div style={{ whiteSpace: "pre-wrap" }}>[resource: {content.resource.uri}]</div>;
       case "resource_link":
         return <a href={content.uri}>{content.title ?? content.name}</a>;
+      case "skill":
+        return <div>[skill: {content.name}]</div>;
       default:
         return null;
     }
@@ -195,7 +208,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
         : compaction.status === "cancelled" ? "Context compaction cancelled"
         : `Context compaction: ${compaction.status}`;
       return (
-        <CollapseComponent variant="row" label={compactionLabel} icon={getKindIcon("compact", compaction.status)}>
+        <CollapseComponent label={compactionLabel} icon={getKindIcon("compact", compaction.status)}>
           {compaction.error && (
             <Alert variant="light" color="red" p={4} className="selectable" style={{ whiteSpace: "pre-wrap" }}>{compaction.error}</Alert>
           )}
@@ -210,7 +223,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
     case "agent_message_chunk":
       return renderContent(message.update.content);
     case "agent_thought_chunk":
-      return <CollapseComponent variant="row" label="Thinking…" icon={getKindIcon("think")}>{renderContent(message.update.content)}</CollapseComponent>;
+      return <CollapseComponent label="Thinking…" icon={getKindIcon("think")}>{renderContent(message.update.content)}</CollapseComponent>;
     case "tool_call":
     case "tool_call_update":
       const permissionRequest = message.update._meta?.permissionRequest as IPermissionRequest | undefined;
@@ -224,10 +237,9 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
 
       return (
         <>
-          <CollapseComponent variant="row"
+          <CollapseComponent
             label={message.update.title || message.update.name || message.update.kind || message.update.toolCallId}
             icon={getKindIcon(message.update.kind, message.update.status)}
-            badge={typeof message.update._meta?.executionTime === "string" ? `${message.update._meta.executionTime}s` : undefined}
           >
             {activeTab && (
               <Tabs className="acp-tool-tabs" variant="pills" keepMounted={false} value={activeTab} onChange={setToolTab}>
@@ -301,23 +313,33 @@ function renderPlanEntries(entries: AcpSDK.PlanEntry[]) {
   ));
 }
 
-export function SessionPlans({ session }: { session: IAcpSession }) {
-  const plans = session.plans ?? [];
-  if (!session.plan.length && !plans.length) return null;
+export function planProgress(session: IAcpSession) {
+  const entries = [...session.plan, ...(session.plans ?? []).flatMap(plan => plan.type === "items" ? plan.entries : [])];
+  return { entries, completed: entries.filter(entry => ["completed", "failed"].includes(entry.status)).length };
+}
 
-  const entries = [...session.plan, ...plans.flatMap(plan => plan.type === "items" ? plan.entries : [])];
-  const completed = entries.filter(entry => ["completed", "failed"].includes(entry.status)).length;
-
+export function SessionPlanEntries({ session }: { session: IAcpSession }) {
   return (
-    <CollapseComponent label={session.subagent ? "Plans" : "Session plans"} icon={<i></i>} badge={entries.length ? `${completed} / ${entries.length}` : undefined} open>
+    <>
       {renderPlanEntries(session.plan)}
-      {plans.map(plan => (
+      {(session.plans ?? []).map(plan => (
         <Box key={plan.planId}>
           {plan.type === "items" ? renderPlanEntries(plan.entries) : (
             <div className="selectable"><Markdown remarkPlugins={[remarkGfm]}>{plan.content}</Markdown></div>
           )}
         </Box>
       ))}
+    </>
+  );
+}
+
+export function SessionPlans({ session }: { session: IAcpSession }) {
+  if (!session.plan.length && !session.plans?.length) return null;
+  const { entries, completed } = planProgress(session);
+
+  return (
+    <CollapseComponent label="Plans" icon={<i>{uiIcons.plan}</i>} badge={entries.length ? `${completed} / ${entries.length}` : undefined} open>
+      <SessionPlanEntries session={session} />
     </CollapseComponent>
   );
 }
@@ -327,9 +349,10 @@ function SubagentMessage({ session, messages, sessions, open }: Pick<MessageProp
   const child = session.subagent!;
   const workState = child.state?.state;
   const stopReason = workState === "idle" && child.state && "stopReason" in child.state ? child.state.stopReason : undefined;
+  const outcome = stopReason === "cancelled" ? "Cancelled" : stopReason === "error" ? "Failed" : undefined;
   const color = workState === "requires_action" ? "yellow" : stopReason === "error" ? "red" : stopReason === "cancelled" ? "gray" : undefined;
   return (
-    <CollapseComponent variant="row" label={session.name} open={open}
+    <CollapseComponent label={session.name} badge={outcome} open={open}
       icon={workState === "running" ? <Loader size="1em" /> : <Box component="span" c={color}><AgentIcon /></Box>}
     >
       <Stack gap={4} pl="xs">
@@ -425,7 +448,7 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
       : unconfirmed ? undefined : group.subagentCount ? "Finished" : "Completed";
     return (
       <Stack key={group.entries[0].index} gap={0} px={2} className="acp-message">
-        <CollapseComponent variant="row" label={outcome ? `${counts} · ${outcome}` : counts}
+        <CollapseComponent label={outcome ? `${counts} · ${outcome}` : counts}
           icon={<Box component="i" c={group.failedCount ? "red" : undefined}>{kindIcons.other}</Box>}>
           {group.entries.map(entry => renderMessage(entry, true))}
         </CollapseComponent>

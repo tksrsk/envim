@@ -19,6 +19,9 @@ export const uiIcons = {
   agent: "",
   mcp: "",
   connected: "",
+  background: "󰔟",
+  plan: "",
+  app: "󱘍",
 } as const;
 
 export const icons = [

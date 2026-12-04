@@ -66,6 +66,7 @@ export const settingSchema = z.object({
     { name: "Google", uri: "https://google.com/search?q=${query}", selected: true },
   ]),
   acp: z.object({
+    protocol: z.enum(["v1", "v2-preview"]).default("v1"),
     customs: z.array(customAgent).default([]),
     mcpServers: z.array(z.object({ enabled: z.boolean().default(true), server: mcpServer })).default([]),
   }).prefault({}),

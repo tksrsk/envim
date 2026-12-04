@@ -6,7 +6,7 @@ import { join } from "path";
 
 import { Setting } from "main/setting";
 import { Emit, WorkspaceEmit } from "main/emit";
-import { Acp } from "main/envim/acp";
+import { Acp } from "main/acp";
 import { App } from "main/envim/app";
 import { Autocmd } from "main/envim/autocmd";
 import { Clipboard } from "main/envim/clipboard";

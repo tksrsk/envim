@@ -8,8 +8,6 @@ import { useWorkspace } from "renderer/context/workspace";
 
 import { Emit } from "renderer/utils/emit";
 
-import { CollapseComponent } from "renderer/components/collapse";
-
 const SANDBOX_PROXY_HTML = `<!doctype html>
 <html>
   <body style="margin:0;overflow:hidden">
@@ -153,14 +151,13 @@ const McpAppFrame = React.memo(({ app, sessionId, onClose }: { app: IMcpApp; ses
   return <iframe ref={iframe} onLoad={onLoad} sandbox="allow-scripts" srcDoc={SANDBOX_PROXY_HTML} />;
 });
 
-export function McpAppsComponent({ sessionId }: { sessionId: string }) {
+export function useMcpApps(sessionId?: string) {
   const [apps, setApps] = React.useState<(IMcpApp & { id: string })[]>([]);
   const [activeId, setActiveId] = React.useState<string | null>(null);
   const { emit } = useWorkspace();
-  const filtered = apps.filter(a => a.id.startsWith(sessionId));
-  const onClose = React.useCallback(() => setActiveId(null), []);
 
   React.useEffect(() => {
+    if (!sessionId) return;
     emit.on("mcp:render", onMcpRender);
 
     return () => {
@@ -177,16 +174,18 @@ export function McpAppsComponent({ sessionId }: { sessionId: string }) {
     });
   };
 
-  return filtered.length === 0 ? null : (
-    <CollapseComponent label="󱘍 Apps" badge={`${filtered.length}`} style={{marginBottom: 4}} open>
-      {filtered.map(app => (
-        <React.Fragment key={app.id}>
-          <Anchor component="button" c="violet" fz="inherit" ta="left" truncate onClick={() => setActiveId(app.id)}>{`${app.server} / ${app.tool}`}</Anchor>
-          <Modal opened={activeId === app.id} onClose={onClose} size="90vw" title={`${app.server} / ${app.tool}`} centered keepMounted styles={modalStyles}>
-            <McpAppFrame app={app} sessionId={sessionId} onClose={onClose} />
-          </Modal>
-        </React.Fragment>
-      ))}
-    </CollapseComponent>
-  );
+  return { apps: sessionId ? apps.filter(a => a.id.startsWith(sessionId)) : [], activeId, setActiveId };
+}
+
+export function McpAppsComponent({ sessionId, apps, activeId, setActiveId }: ReturnType<typeof useMcpApps> & { sessionId: string }) {
+  const onClose = React.useCallback(() => setActiveId(null), []);
+
+  return apps.map(app => (
+    <React.Fragment key={app.id}>
+      <Anchor component="button" c="violet" fz="inherit" ta="left" truncate onClick={() => setActiveId(app.id)}>{`${app.server} / ${app.tool}`}</Anchor>
+      <Modal opened={activeId === app.id} onClose={onClose} size="90vw" title={`${app.server} / ${app.tool}`} centered keepMounted styles={modalStyles}>
+        <McpAppFrame app={app} sessionId={sessionId} onClose={onClose} />
+      </Modal>
+    </React.Fragment>
+  ));
 }

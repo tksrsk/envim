@@ -1,5 +1,5 @@
 import React from "react";
-import { ActionIcon, Alert, Badge, Box, Button, CloseButton, Group, Loader, Menu, Paper, Popover, Progress, Stack, Text, Textarea, TextInput, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Box, Button, CloseButton, Group, Loader, Menu, Paper, Popover, RingProgress, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
 import { ISetting, IAcpRegistryAgent, IAcpStatus, IAcpSession } from "common/interface";
@@ -12,8 +12,8 @@ import { useApp } from "renderer/context/app";
 import { uiIcons } from "renderer/utils/icons";
 
 import { MenuComponent, SubMenuComponent, MenuItemComponent, TreeMenuItems, trackMenu } from "renderer/components/menu";
-import { AgentIcon, MessageComponent, SessionPlans } from "renderer/components/acp/message";
-import { McpAppsComponent } from "renderer/components/acp/app";
+import { AgentIcon, MessageComponent, SessionPlanEntries, planProgress } from "renderer/components/acp/message";
+import { McpAppsComponent, useMcpApps } from "renderer/components/acp/app";
 import { ElicitationComponent } from "renderer/components/acp/elicitation";
 
 interface State {
@@ -22,7 +22,7 @@ interface State {
   sessions: IAcpSession[];
   messages: AcpSDK.SessionNotification[];
   input: string;
-  promptContext?: { label: string; value: string };
+  promptContext?: { label: string; value: string; skill?: string };
   session: IAcpSession | null;
   scroll: boolean;
   files: string[];
@@ -76,10 +76,15 @@ export function AcpComponent() {
   const color = { normal: "green", search: "orange" }[main as string] || "default";
 
   const [suggestion, setSuggestion] = React.useState(0);
+  const [drawer, setDrawer] = React.useState<"background" | "plans" | "apps">();
+  const mcpApps = useMcpApps(state.status.sessionId);
   const [suggestionsDismissed, setSuggestionsDismissed] = React.useState(false);
   const suggestionsId = React.useId();
+  const sessionCapabilities = state.status.initialize?.agentCapabilities?.sessionCapabilities;
+  const queueable = state.status.protocolVersion === 2 && state.status.status === "processing";
+  const hasPrompt = !!(state.input.trim() || state.promptContext || state.files.length || state.attachments.length);
   const commandPrefix = state.input.match(/^\/(\S*)$/)?.[1];
-  const commandSuggestions = commandPrefix !== undefined && !state.promptContext && state.status.status !== "processing"
+  const commandSuggestions = commandPrefix !== undefined && !state.promptContext && (state.status.status !== "processing" || queueable)
     ? (state.session?.commands ?? []).filter(command => command.name.toLowerCase().startsWith(commandPrefix.toLowerCase()))
     : [];
   const showCommandSuggestions = main === "input" && !suggestionsDismissed && commandSuggestions.length > 0;
@@ -89,6 +94,8 @@ export function AcpComponent() {
     emit.on("acp:file:add", onAcpFileAdd);
     emit.on("acp:prompt:context", onSetPromptContext);
     emit.on("acp:message:added", onAcpMessageAdded);
+    emit.on("acp:message:replace", onAcpMessageReplace);
+    emit.on("acp:messages:reset", onAcpMessagesReset);
     emit.on("acp:session:update", onAcpSessionUpdate);
     emit.on("acp:notice:changed", onAcpNoticeChanged);
     emit.on("acp:status:changed", onAcpStatusChanged);
@@ -98,6 +105,8 @@ export function AcpComponent() {
       emit.off("acp:file:add", onAcpFileAdd);
       emit.off("acp:prompt:context", onSetPromptContext);
       emit.off("acp:message:added", onAcpMessageAdded);
+      emit.off("acp:message:replace", onAcpMessageReplace);
+      emit.off("acp:messages:reset", onAcpMessagesReset);
       emit.off("acp:session:update", onAcpSessionUpdate);
       emit.off("acp:notice:changed", onAcpNoticeChanged);
       emit.off("acp:status:changed", onAcpStatusChanged);
@@ -182,8 +191,27 @@ export function AcpComponent() {
   function onAcpMessageAdded(message: AcpSDK.SessionNotification) {
     setState(state => ({
       ...state,
-      messages: filterMessages(state.messages, message)
+      messages: filterMessages(state.messages, message, state.status.protocolVersion === 2)
     }));
+  }
+
+  function onAcpMessageReplace(sessionId: string, kind: "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk",
+    messageId: string, content: AcpSDK.ContentBlock[]) {
+    setState(state => {
+      const matches = (message: AcpSDK.SessionNotification) => message.sessionId === sessionId
+        && message.update.sessionUpdate === kind && message.update.messageId === messageId;
+      const index = state.messages.findIndex(matches);
+      const messages = state.messages.filter(message => !matches(message));
+      messages.splice(index < 0 ? messages.length : index, 0, ...content.map(block => ({
+        sessionId, update: { sessionUpdate: kind, messageId, content: block },
+      })));
+      return { ...state, messages };
+    });
+  }
+
+  function onAcpMessagesReset(sessionIds: string[]) {
+    const ids = new Set(sessionIds);
+    setState(state => ({ ...state, messages: state.messages.filter(message => !ids.has(message.sessionId)) }));
   }
 
   function onAcpSessionUpdate(sessionId: string, sessions: IAcpSession[]) {
@@ -206,7 +234,7 @@ export function AcpComponent() {
     setState(state => ({ ...state, status }));
   }
 
-  function filterMessages(messages: AcpSDK.SessionNotification[], curr: AcpSDK.SessionNotification): AcpSDK.SessionNotification[] {
+  function filterMessages(messages: AcpSDK.SessionNotification[], curr: AcpSDK.SessionNotification, replaceTool: boolean): AcpSDK.SessionNotification[] {
     const update = curr.update;
 
     if (update.sessionUpdate === "session_message" || update.sessionUpdate === "session_message_chunk") {
@@ -260,6 +288,7 @@ export function AcpComponent() {
       );
       const previous = messages[index]?.update;
       if (previous?.sessionUpdate === "tool_call" || previous?.sessionUpdate === "tool_call_update") {
+        if (replaceTool) return messages.map((message, i) => i === index ? curr : message);
         const meta: Record<string, unknown> = { ...previous._meta };
         delete meta.permissionRequest;
         delete meta.elicitationRequest;
@@ -373,14 +402,30 @@ export function AcpComponent() {
     }
   }
 
-  function onAcpSessionDelete(e: React.MouseEvent, sessionId: string) {
-    e.stopPropagation();
-    emit.send("acp:session:delete", sessionId);
+  function getSessionForm(session: IAcpSession): IFormRequest {
+    const fields = {
+      ...(sessionCapabilities?.title && { title: schema.string(session.name, { description: "Enter a new title to rename the session, or to name the fork when Fork is checked" }) }),
+      ...(sessionCapabilities?.fork && { fork: schema.boolean("Fork") }),
+      ...(sessionCapabilities?.archive && { archived: schema.boolean("Archived") }),
+    };
+    const editable = Object.keys(fields).length > 0;
+
+    return {
+      title: `${uiIcons.edit} Edit session`,
+      schema: editable ? schema.object(fields) : undefined,
+      values: { title: "", fork: false, archived: !!session.archived },
+      actions: [
+        ...(editable ? [{ action: "save", name: "Save", color: "green", font: uiIcons.save, submit: true }] : []),
+        ...(sessionCapabilities?.close && session.loaded ? [{ action: "close", name: "Stop", color: "orange", font: uiIcons.stop }] : []),
+        ...(sessionCapabilities?.delete ? [{ action: "delete", name: "Delete", color: "red", font: uiIcons.close }] : []),
+      ],
+      reply: { event: "acp:session:action", via: "send", args: [session.id] },
+    };
   }
 
-  function onAcpSessionFork(e: React.MouseEvent, sessionId: string) {
+  function onAcpSessionEdit(e: React.MouseEvent, form: IFormRequest) {
     e.stopPropagation();
-    checkAcpStatus("processing") || emit.send("acp:session:fork", sessionId);
+    emit.share("form:open", form);
   }
 
   function onAcpSessionConfig(configId: string, value: string | boolean) {
@@ -426,11 +471,11 @@ export function AcpComponent() {
   }
 
   function onConfirmInput() {
-    if (checkAcpStatus("processing")) return;
+    if (!hasPrompt || (checkAcpStatus("processing") && !queueable)) return;
 
     const prompt = [state.promptContext?.value, state.input.trim()].filter(Boolean).join(" ");
 
-    emit.send("acp:prompt:send", state.status.sessionId, prompt, state.files, state.attachments);
+    emit.send("acp:prompt:send", state.status.sessionId, prompt, state.files, state.attachments, state.promptContext?.skill);
     setState(state => ({ ...state, input: "", files: [], attachments: [], promptContext: undefined }));
   }
 
@@ -463,8 +508,15 @@ export function AcpComponent() {
     }
   }
 
-  function selectCommandSuggestion(name: string) {
-    setState(state => ({ ...state, input: "", promptContext: { label: `/${name}`, value: `/${name}` } }));
+  function isSkill(command: AcpSDK.AvailableCommand) {
+    return (command as { type?: string }).type === "skill";
+  }
+
+  function selectCommandSuggestion(command: AcpSDK.AvailableCommand) {
+    const promptContext = isSkill(command)
+      ? { label: `skill: ${command.name}`, value: "", skill: command.name }
+      : { label: `/${command.name}`, value: `/${command.name}` };
+    setState(state => ({ ...state, input: "", promptContext }));
     setSuggestion(0);
   }
 
@@ -478,7 +530,7 @@ export function AcpComponent() {
       if (e.key === "Escape") {
         setSuggestionsDismissed(true);
       } else if (e.key === "Enter") {
-        selectCommandSuggestion(commandSuggestions[selectedSuggestion].name);
+        selectCommandSuggestion(commandSuggestions[selectedSuggestion]);
       } else {
         const step = e.key === "ArrowDown" ? 1 : -1;
         const next = (selectedSuggestion + step + commandSuggestions.length) % commandSuggestions.length;
@@ -535,6 +587,46 @@ export function AcpComponent() {
     );
   }
 
+  function stripButtonProps(name: NonNullable<typeof drawer>, title: string) {
+    return {
+      ...chipProps(drawer === name), title, "aria-expanded": drawer === name,
+      onClick: () => setDrawer(drawer === name ? undefined : name),
+    };
+  }
+
+  function renderSessionItem(session: IAcpSession) {
+    const form = getSessionForm(session);
+    const waiting = session.activity === "requires_action";
+    const running = !waiting && (session.activity === "running" || !!session.background?.length);
+    const idle = session.activity === "idle";
+
+    return (
+      <MenuItemComponent key={session.id} active={state.status.sessionId === session.id} onClick={() => onAcpSessionSwitch(session.id)}
+        leftSection={<Box component="span" w="1em" display="inline-flex" style={{ justifyContent: "center" }}>
+          {running ? (
+            <Box component="span" role="img" aria-label="Running" title="Running">
+              <Loader size="1em" aria-hidden="true" />
+            </Box>
+          ) : waiting ? (
+            <Box component="span" role="img" aria-label="Waiting for input" title="Waiting for input" c="yellow">
+              <i aria-hidden="true">{uiIcons.pending}</i>
+            </Box>
+          ) : idle ? (
+            <Box component="i" role="img" aria-label="Idle" title="Idle" c="green">{uiIcons.connected}</Box>
+          ) : null}
+        </Box>}
+        rightSection={<>
+          {!!session.background?.length && <Badge size="xs" variant="light" title="Background work" leftSection={<i>{uiIcons.background}</i>}>{session.background.length}</Badge>}
+          {form.actions.length > 0 && (
+            <ActionIcon color="gray" title="Edit session" onClick={e => onAcpSessionEdit(e, form)}><i>{uiIcons.edit}</i></ActionIcon>
+          )}
+        </>}
+      >
+        <Text component="span" inherit truncate title={session.name}>{session.name}</Text>
+      </MenuItemComponent>
+    );
+  }
+
   function renderConfigOption(config: AcpSDK.SessionConfigOption) {
     switch (config.type) {
       case "boolean":
@@ -582,6 +674,12 @@ export function AcpComponent() {
   }
 
   const connected = checkAcpStatus("connected");
+  const protocol = acp.protocol ?? "v1";
+  const waitingSessions = state.sessions.filter(session => !session.subagent && !session.archived && session.id !== state.status.sessionId
+    && session.activity === "requires_action").length;
+  const stripRunning = state.status.status === "processing" && state.session?.activity !== "requires_action";
+  const backgroundCount = state.session?.background?.length ?? 0;
+  const plan = state.session ? planProgress(state.session) : { entries: [], completed: 0 };
 
   return (
     <FocusProvider targets={[command, textarea, searchInput]}>
@@ -590,7 +688,7 @@ export function AcpComponent() {
 
         <Group gap={4} wrap="nowrap">
           {connected && state.status.agent
-            ? <Group gap={4} wrap="nowrap" px={4} miw={0}><AgentIcon icon={state.status.agent.icon} /><Text component="span" inherit truncate>{state.status.agent.name}</Text></Group>
+            ? <Group gap={4} wrap="nowrap" px={4} miw={0} maw="35%"><AgentIcon icon={state.status.agent.icon} /><Text component="span" inherit truncate>{state.status.agent.name}</Text></Group>
             : connected || checkAcpStatus("processing")
               ? <Text size="xs" c="dimmed" px={4}>No agent</Text>
               : (
@@ -606,23 +704,22 @@ export function AcpComponent() {
             <Menu trigger="click-hover" openDelay={150} closeDelay={250} position="bottom-start" shadow="md" trapFocus={false}>
               <Menu.Target>
                 <Button variant="subtle" color="gray" size="compact-xs" fw={500} title={state.session?.name || "Select session"}
-                  rightSection={<span aria-hidden="true">▾</span>} style={{ flex: "1 1 0", minWidth: 0 }}
+                  rightSection={<Group gap={4} wrap="nowrap">
+                    {waitingSessions > 0 && <Badge size="xs" color="yellow" variant="light" circle title={`${waitingSessions} other session${waitingSessions === 1 ? "" : "s"} waiting for input`}>{waitingSessions}</Badge>}
+                    <span aria-hidden="true">▾</span>
+                  </Group>} style={{ flex: "1 1 0", minWidth: 0 }}
                   styles={{ inner: { minWidth: 0 }, label: { minWidth: 0 } }}
                 >
                   <Text component="span" inherit truncate>{state.session?.name || "No active session"}</Text>
                 </Button>
               </Menu.Target>
               <Menu.Dropdown ref={trackMenu} style={{ maxHeight: "50vh", maxWidth: "50vw", overflowY: "auto" }}>
-                {state.sessions.filter(session => !session.subagent).map(session => (
-                  <MenuItemComponent key={session.id} active={state.status.sessionId === session.id} onClick={() => onAcpSessionSwitch(session.id)}
-                    rightSection={<>
-                      {state.status.initialize?.agentCapabilities?.sessionCapabilities?.fork && <ActionIcon color="pink" onClick={e => onAcpSessionFork(e, session.id)}><i>󰘬</i></ActionIcon>}
-                      {state.status.initialize?.agentCapabilities?.sessionCapabilities?.delete && <CloseButton onClick={e => onAcpSessionDelete(e, session.id)} />}
-                    </>}
-                  >
-                    <Text component="span" inherit truncate title={session.name}>{session.name}</Text>
-                  </MenuItemComponent>
-                ))}
+                {state.sessions.filter(session => !session.subagent && !session.archived).map(renderSessionItem)}
+                {sessionCapabilities?.archive && (
+                  <SubMenuComponent label="Archived" leftSection={<i>󰀼</i>}>
+                    {state.sessions.filter(session => !session.subagent && session.archived).map(renderSessionItem)}
+                  </SubMenuComponent>
+                )}
                 <MenuItemComponent leftSection={<i>{uiIcons.add}</i>} title="New session" onClick={onAcpSessionCreate}>Add</MenuItemComponent>
               </Menu.Dropdown>
             </Menu>
@@ -633,6 +730,15 @@ export function AcpComponent() {
               <MenuItemComponent leftSection={<i>{uiIcons.search}</i>} rightSection={<Text size="xs" c="dimmed">/</Text>} onClick={onSearchInput}>Search messages</MenuItemComponent>
               <Menu.Divider />
             </>}
+            <SubMenuComponent label="ACP protocol">
+              {(["v1", "v2-preview"] as const).map(version => (
+                <MenuItemComponent key={version} leftSection={protocol === version ? "✓" : undefined}
+                  onClick={() => updateApp(app => ({ ...app, setting: {
+                    ...app.setting, acp: { ...app.setting.acp, protocol: version },
+                  } }))}
+                >{version === "v1" ? "v1" : "Prefer v2 Preview"}</MenuItemComponent>
+              ))}
+            </SubMenuComponent>
             <SubMenuComponent label="MCP servers" leftSection={<i>{uiIcons.mcp}</i>}>
               {acp.mcpServers.map((mcp, i) => (
                 <MenuItemComponent key={i} onClick={() => openSettingForm("mcpServers", i, "url" in mcp.server ? "http" : "stdio")}
@@ -646,8 +752,11 @@ export function AcpComponent() {
                 <MenuItemComponent onClick={() => openSettingForm("mcpServers", undefined, "http")}>HTTP</MenuItemComponent>
               </SubMenuComponent>
             </SubMenuComponent>
+            {connected && state.status.authStatus?.accounts?.filter(account => account.active !== false).map((account, i) => (
+              <Menu.Label key={i}>{[account.label, account.name || account.email, account.organization].filter(Boolean).join(" · ")}</Menu.Label>
+            ))}
             {connected && state.status.initialize?.agentCapabilities?.auth?.logout && <MenuItemComponent leftSection={<i>󰍃</i>} onClick={onAcpAuthLogout}>Logout</MenuItemComponent>}
-            {connected && <>
+            {(connected || state.status.status === "authenticating") && <>
               <Menu.Divider />
               <MenuItemComponent color="red" leftSection={<i>{uiIcons.quit}</i>} onClick={onAcpAgentStop}>Stop agent</MenuItemComponent>
             </>}
@@ -670,6 +779,12 @@ export function AcpComponent() {
             <>
               <Stack gap={0} p={6} style={{ flex: "1 1 auto", overflow: "auto" }} onScroll={onScrollContainer}>
                 <MessageComponent messages={state.messages} sessionId={state.status.sessionId} sessions={sessionsById} />
+                {state.session?.queued?.map(entry => (
+                  <Paper key={entry.id} className="acp-user-prompt" p="7px 9px" radius={4} bg="var(--mantine-color-cyan-light)" style={{ opacity: .5 }}>
+                    <Text size="xs" c="dimmed"><i>{uiIcons.pending}</i> Queued</Text>
+                    <Text inherit style={{ whiteSpace: "pre-wrap" }}>{entry.text}</Text>
+                  </Paper>
+                ))}
 
                 <div ref={scroll} />
               </Stack>
@@ -701,8 +816,38 @@ export function AcpComponent() {
         {state.status.elicitation && (
           <ElicitationComponent key={state.status.elicitation.requestId} request={state.status.elicitation} />
         )}
-        {state.session && <SessionPlans session={state.session} />}
-        {state.status.sessionId && <McpAppsComponent sessionId={state.status.sessionId} />}
+        {(stripRunning || backgroundCount > 0 || plan.entries.length > 0 || mcpApps.apps.length > 0 || state.session?.usage) && (
+          <Group gap={4} wrap="nowrap" px={2} className="acp-status-strip">
+            {stripRunning && <Loader size="1em" aria-label="Running" />}
+            {backgroundCount > 0 && <Button {...stripButtonProps("background", "Background work")} leftSection={<i>{uiIcons.background}</i>}>{backgroundCount}</Button>}
+            {plan.entries.length > 0 && <Button {...stripButtonProps("plans", "Plans")} leftSection={<i>{uiIcons.plan}</i>}>{plan.completed}/{plan.entries.length}</Button>}
+            {mcpApps.apps.length > 0 && <Button {...stripButtonProps("apps", "MCP apps")} leftSection={<i>{uiIcons.app}</i>}>{mcpApps.apps.length}</Button>}
+            <Box flex={1} />
+            {state.session?.usage && <UsageComponent {...state.session.usage} />}
+          </Group>
+        )}
+        {drawer === "background" && backgroundCount > 0 && (
+          <Paper withBorder radius="md" p={6}>
+            <Text size="xs" fw={500}>Background work</Text>
+            {state.session!.background!.map(item => (
+              <Group key={JSON.stringify([item.type, item.id])} gap={4} justify="space-between" wrap="nowrap">
+                <Text size="xs" truncate>{item.label}</Text>
+                {item.cancel && <Button size="compact-xs" variant="subtle" aria-label={`Stop ${item.label}`} onClick={() =>
+                  emit.send("acp:background:cancel", state.session?.id, item.type, item.id)}>Stop</Button>}
+              </Group>
+            ))}
+          </Paper>
+        )}
+        {drawer === "plans" && plan.entries.length > 0 && (
+          <Paper withBorder radius="md" p={6} mah="30vh" style={{ overflowY: "auto" }}>
+            <SessionPlanEntries session={state.session!} />
+          </Paper>
+        )}
+        {state.status.sessionId && (
+          <Paper withBorder radius="md" p={6} display={drawer === "apps" && mcpApps.apps.length > 0 ? undefined : "none"}>
+            <Stack gap={2}><McpAppsComponent sessionId={state.status.sessionId} {...mcpApps} /></Stack>
+          </Paper>
+        )}
 
         {checkAcpStatus("connected") && (
           <Paper withBorder radius="md" p={6} className="acp-composer">
@@ -764,9 +909,9 @@ export function AcpComponent() {
                         flexShrink: 0, borderRadius: "var(--mantine-radius-sm)", overflowWrap: "anywhere",
                         background: index === selectedSuggestion ? "var(--mantine-primary-color-light)" : undefined,
                       }}
-                      onMouseDown={event => event.preventDefault()} onClick={() => selectCommandSuggestion(command.name)}
+                      onMouseDown={event => event.preventDefault()} onClick={() => selectCommandSuggestion(command)}
                     >
-                      <Text size="xs" fw={500}>/{command.name}</Text>
+                      <Text size="xs" fw={500}>{isSkill(command) ? command.name : `/${command.name}`}{isSkill(command) && <Text span size="xs" c="dimmed"> skill</Text>}</Text>
                       {command.description && <Text size="xs" c="dimmed">{command.description}</Text>}
                     </UnstyledButton>
                   ))}
@@ -775,11 +920,10 @@ export function AcpComponent() {
             </Popover>
             <Group gap={4} wrap="nowrap" align="flex-end">
               <Group gap={4} style={{ flex: 1, minWidth: 0 }}>
-                {state.session?.configOptions?.map(renderConfigOption)}
+                {(state.session ? state.session.configOptions : state.status.sessionOptions)?.map(renderConfigOption)}
               </Group>
               <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-                {checkAcpStatus("processing") && <Loader size="1em" />}
-                {checkAcpStatus("processing") ? (
+                {checkAcpStatus("processing") && !(queueable && hasPrompt) ? (
                   <ActionIcon variant="light" color="red" title="Cancel" onClick={onAcpPromptCancel}>
                     <i>{uiIcons.stop}</i>
                   </ActionIcon>
@@ -791,12 +935,6 @@ export function AcpComponent() {
           </Paper>
         )}
 
-        {state.session?.usage && (
-          <Group gap={6} px={4} c="dimmed" fz={10} wrap="nowrap">
-            <UsageComponent {...state.session.usage} />
-            {state.session.usage.cost && <span>{state.session.usage.cost.amount.toLocaleString()} {state.session.usage.cost.currency}</span>}
-          </Group>
-        )}
       </Stack>
     </FocusProvider>
   );
@@ -804,16 +942,15 @@ export function AcpComponent() {
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
-function UsageComponent({ used, size }: { used: number; size: number }) {
+function UsageComponent({ used, size, cost }: AcpSDK.UsageUpdate) {
   const ratio = size > 0 ? used / size : 0;
   const color = ratio < 0.6 ? "green" : ratio < 0.85 ? "yellow" : "red";
 
   return (
-    <Tooltip label={`${used.toLocaleString()} / ${size.toLocaleString()} tokens (${(ratio * 100).toFixed(1)}%)`} fz="xs" withArrow>
-      <Group gap={6} wrap="nowrap" flex={1} miw={0}>
-        <Progress value={ratio * 100} color={color} size={4} radius="xl" flex={1} />
-        <span style={{ whiteSpace: "nowrap" }}>{compact.format(used)} / {compact.format(size)}</span>
-      </Group>
-    </Tooltip>
+    <Group gap={4} wrap="nowrap" c="dimmed" fz={10} style={{ flexShrink: 0 }}>
+      <RingProgress size={16} thickness={3} sections={[{ value: ratio * 100, color }]} />
+      <span style={{ whiteSpace: "nowrap" }}>{compact.format(used)} / {compact.format(size)}</span>
+      {cost && <span style={{ whiteSpace: "nowrap" }}>{cost.amount.toLocaleString()} {cost.currency}</span>}
+    </Group>
   );
 }

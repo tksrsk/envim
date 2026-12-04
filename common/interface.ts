@@ -1,5 +1,6 @@
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 import * as McpTypes from "@modelcontextprotocol/client";
+import type * as AcpV2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
 
 export type { ISetting } from "common/setting";
 
@@ -119,6 +120,11 @@ export interface IAcpSession {
   id: string;
   name: string;
   loaded: boolean;
+  cwd?: string;
+  archived?: boolean;
+  queued?: { id: string; text: string }[];
+  activity?: "running" | "requires_action" | "idle" | "unknown";
+  background?: { id: string; type: "terminal" | "tool_call" | "subagent"; label: string; cancel?: boolean }[];
   commands: AcpSDK.AvailableCommand[];
   configOptions: AcpSDK.SessionConfigOption[];
   usage?: AcpSDK.UsageUpdate;
@@ -128,9 +134,12 @@ export interface IAcpSession {
 }
 
 export interface IAcpStatus {
+  protocolVersion?: 1 | 2;
   status: "disconnected" | "connecting" | "connected" | "processing" | "authenticating";
   sessionId?: string;
   initialize?: AcpSDK.InitializeResponse;
+  authStatus?: AcpV2.AuthStatusResponse;
+  sessionOptions?: AcpSDK.SessionConfigOption[];
   agent?: IAcpRegistryAgent;
   elicitation?: IElicitationRequest;
   follow?: string;

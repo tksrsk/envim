@@ -1,7 +1,7 @@
-// Run as a custom Envim ACP agent to preview plans and session references.
+// Run as a custom Envim ACP agent to preview v1 plans and session references.
 const { randomUUID } = require('node:crypto');
 const { Readable, Writable } = require('node:stream');
-const { agent, methods, ndJsonStream } = require('@agentclientprotocol/sdk');
+const { agent, methods, ndJsonStream } = require('@agentclientprotocol/sdk/unstable');
 
 const checklist = status => [{
   content: 'Verify that the plan appears above the prompt',
@@ -10,8 +10,8 @@ const checklist = status => [{
 }];
 
 agent({ name: 'Envim Plan Demo' })
-  .onRequest(methods.agent.initialize, ({ params }) => ({
-    protocolVersion: params.protocolVersion,
+  .onRequest(methods.agent.initialize, () => ({
+    protocolVersion: 1,
     agentCapabilities: {},
     authMethods: []
   }))

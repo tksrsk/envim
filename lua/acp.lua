@@ -94,10 +94,15 @@ _G.envim_acp_start = function(agent)
     end
   }
   if not agent.auth then
+    local pending = ""
     opts.on_stdout = function(_, data)
-      for _, line in ipairs(data) do
-        if line and line ~= "" then
-          envim_connect(0, { "envim_acp_stdout", line })
+      for i, line in ipairs(data) do
+        pending = pending .. line
+        if i < #data then
+          if pending ~= "" then
+            envim_connect(0, { "envim_acp_stdout", pending })
+          end
+          pending = ""
         end
       end
     end
