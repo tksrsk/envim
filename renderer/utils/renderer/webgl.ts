@@ -1,7 +1,7 @@
 import type { ISetting } from "common/setting";
 import type { ICell } from "common/interface";
 
-import { Renderer, type Area, type DecorationStroke } from ".";
+import { Renderer, type Area, type DecorationStroke, type Snapshot } from ".";
 import type { Highlights } from "../highlight";
 
 interface BackgroundRect {
@@ -247,7 +247,6 @@ export class WebGL2 extends Renderer {
     const x = phaseX - left;
     const y = phaseY - top;
     raster.fillText(glyph.text, x, baseline - top);
-    // Match the grid's Canvas 2D glyph clipping, including rightward overhang.
     raster.clearRect(x - metrics.width, y - 1, metrics.width, metrics.height + 2);
     raster.clearRect(x - 1, y - metrics.height, metrics.width + 2, metrics.height);
     raster.clearRect(x - 1, y + metrics.height, metrics.width + 2, metrics.height);
@@ -430,7 +429,6 @@ export class WebGL2 extends Renderer {
       const rgba = this.solidColor(color, colors);
       if (!rgba) return;
 
-      // Share the edges at each join so translucent strokes do not overlap themselves.
       const edges = points.map((point, index) => {
         const normal = (from: typeof point, to: typeof point) => {
           const x = to.x - from.x;
@@ -476,7 +474,6 @@ export class WebGL2 extends Renderer {
     };
 
     for (const glyph of glyphs) {
-      // Keep the fractional placement in the cache key at the rasterizer's subpixel precision.
       const pixelX = Math.round(glyph.x * 64) / 64;
       const pixelY = Math.round(glyph.y * 64) / 64;
       const floorX = Math.floor(pixelX);
@@ -521,6 +518,33 @@ export class WebGL2 extends Renderer {
 
     drawBatch();
     return this.available;
+  }
+
+  snapshot() {
+    const { gl, grid } = this;
+    if (!grid || !this.available) return;
+    const pixels = new Uint8Array(grid.width * grid.height * 4);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, grid.framebuffer);
+    gl.readPixels(0, 0, grid.width, grid.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return { width: grid.width, height: grid.height, pixels };
+  }
+
+  restore({ width, height, pixels }: Snapshot) {
+    const { gl, grid } = this;
+    if (!grid || !this.available || grid.width !== width || grid.height !== height) return;
+    const texture = gl.createTexture();
+    const framebuffer = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, grid.framebuffer);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteTexture(texture);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
   }
 
   dispose() {

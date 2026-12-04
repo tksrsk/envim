@@ -56,9 +56,10 @@ export function EditorComponent(props: Props) {
   const { font } = props;
   const { scale } = font;
   const { grid: { x2Col, y2Row } } = useApp();
+  const visible = active && props.style.visibility === "visible";
 
-  React.useEffect(() => {
-    if (!active || !canvas.current) return;
+  React.useLayoutEffect(() => {
+    if (!visible || !canvas.current) return;
 
     canvasApi.create(props.gid, canvas.current, props.type === "normal", font);
     const onClear = () => canvasApi.clear(props.gid);
@@ -71,14 +72,16 @@ export function EditorComponent(props: Props) {
       emit.off(`neovim:ui:grid:clear:${props.gid}`, onClear);
       emit.off(`neovim:ui:grid:flush:${props.gid}`, onNeovimUiGridFlush);
     };
-  }, [emit, canvasApi, active, props.gid]);
+  }, [emit, canvasApi, visible, props.gid]);
+
+  React.useEffect(() => () => canvasApi.forget(props.gid), [canvasApi, props.gid]);
 
   React.useEffect(() => {
-    if (!active) return;
+    if (!visible) return;
 
     canvasApi.update(props.gid, props.type === "normal");
     emit.send("neovim:ui:grid:ready", props.gid, props.revision);
-  }, [emit, canvasApi, active, props.gid, props.revision, props.type, props.style.width, props.style.height]);
+  }, [emit, canvasApi, visible, props.gid, props.revision, props.type, props.style.width, props.style.height]);
 
   function runCommand(e: React.MouseEvent, command: string) {
     e.stopPropagation();
@@ -261,7 +264,7 @@ export function EditorComponent(props: Props) {
       onDragEnd={state.dragging ? onDragEnd : undefined}
     >
       <div className="envim-grid-canvas">
-        { active && <canvas width={props.style.width * scale} height={props.style.height * scale} ref={canvas} /> }
+        { visible && <canvas width={props.style.width * scale} height={props.style.height * scale} ref={canvas} /> }
       </div>
       { props.gid === 1 || !props.focusable ? null : (
         <>

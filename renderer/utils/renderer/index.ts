@@ -23,6 +23,12 @@ export interface Area {
   height: number;
 }
 
+export interface Snapshot {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+
 const scrollDuration = 100;
 
 interface ScrollAnimation {
@@ -250,5 +256,7 @@ export abstract class Renderer {
     this.links = links;
   }
 
+  snapshot?(): Snapshot | undefined;
+  restore?(snapshot: Snapshot): void;
   dispose?(): void;
 }

@@ -3,7 +3,7 @@ import { ICell, IScroll } from "common/interface";
 
 import { Highlights } from "renderer/utils/highlight";
 
-import type { Renderer } from "./renderer";
+import type { Renderer, Snapshot } from "./renderer";
 import { Context2D } from "./renderer/context2d";
 import { WebGL2 } from "./renderer/webgl";
 
@@ -11,6 +11,7 @@ export class Canvas {
   private processing = false;
   private frame?: number;
   private renderers: { [k: string]: Renderer } = {};
+  private snapshots: { [k: string]: Snapshot } = {};
 
   constructor(private highlights: Highlights) {}
 
@@ -23,6 +24,10 @@ export class Canvas {
       const context = canvas.getContext("2d");
       if (context) this.renderers[id] = new Context2D(context, lighten, this.highlights, font);
     }
+    const snapshot = this.snapshots[id];
+    if (snapshot) this.renderers[id]?.restore?.(snapshot);
+    delete this.snapshots[id];
+    this.render();
   }
 
   update(id: number, lighten: boolean) {
@@ -31,6 +36,8 @@ export class Canvas {
   }
 
   delete(id: number) {
+    const snapshot = this.renderers[id]?.snapshot?.();
+    if (snapshot) this.snapshots[id] = snapshot;
     this.renderers[id]?.dispose?.();
     delete this.renderers[id];
     if (!Object.keys(this.renderers).length) {
@@ -39,6 +46,10 @@ export class Canvas {
     } else {
       this.render();
     }
+  }
+
+  forget(id: number) {
+    delete this.snapshots[id];
   }
 
   clear(id: number) {
