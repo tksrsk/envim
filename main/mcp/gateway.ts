@@ -89,7 +89,7 @@ export class McpGateway {
 
   private async startGateway(): Promise<string> {
     this.proxyPort = await this.startHttpServer();
-    const port = await this.workspace.emit.share("neovim:function", "EnvimMcpTunnelStart", []);
+    const port = await this.workspace.emit.share("neovim:lua", "envim_mcp_tunnel_start", []);
 
     if (typeof port !== "number" || port <= 0) {
       throw new Error("Neovim did not return a valid MCP tunnel port");
@@ -236,14 +236,14 @@ export class McpGateway {
   }
 
   private sendData(connectionId: string, data: Buffer): void {
-    this.workspace.emit.share("neovim:function", "EnvimMcpTunnelWrite", [connectionId, data.toString("base64")]);
+    this.workspace.emit.share("neovim:lua", "envim_mcp_tunnel_write", [connectionId, data.toString("base64")]);
   }
 
   private closeRemote(connectionId: string): void {
     delete(this.sockets[connectionId]);
     delete(this.pending[connectionId]);
 
-    this.workspace.emit.share("neovim:function", "EnvimMcpTunnelClose", [connectionId]);
+    this.workspace.emit.share("neovim:lua", "envim_mcp_tunnel_close", [connectionId]);
   }
 
   dispose(): void {

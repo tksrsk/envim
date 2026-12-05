@@ -43,6 +43,7 @@ export class Workspace {
     emit.on("neovim:cwd", this.onNeovimCwd);
     emit.on("neovim:function", this.onNeovimFunction);
     emit.on("neovim:input", this.onNeovimInput);
+    emit.on("neovim:lua", this.onNeovimLua);
     emit.on("neovim:luafile", this.onNeovimLuafile);
     emit.on("neovim:mouse", this.onNeovimMouse);
     emit.on("neovim:ui:attach", this.onNeovimUiAttach);
@@ -83,6 +84,10 @@ export class Workspace {
 
   private onNeovimFunction = (name: string, args: any[] = []) => {
     return this.nvim.request("nvim_call_function", [name, args]);
+  }
+
+  private onNeovimLua = (name: string, args: unknown[] = []) => {
+    return this.nvim.request("nvim_exec_lua", [`return ${name}(...)`, args]);
   }
 
   private onNeovimInput = (input: string) => {

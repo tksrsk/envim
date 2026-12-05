@@ -44,7 +44,7 @@ export class App {
   private async openUrl(src: string) {
     const text = src.trim();
     if (text && !/^(?:https?:\/\/|file:\/\/|about:|data:)/i.test(text)) {
-      const opened = await this.workspace.emit.share("neovim:function", "EnvimOpenFile", [text]);
+      const opened = await this.workspace.emit.share("neovim:lua", "envim_open_file", [text]);
       if (opened) return;
     }
 

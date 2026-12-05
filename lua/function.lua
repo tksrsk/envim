@@ -52,20 +52,6 @@ _G.envim_follow_file = function (src)
   return vim.api.nvim_win_call(follow_win, function () return envim_open_file(src) end)
 end
 
-vim.cmd([[
-  function! EnvimConnect(sync, ...)
-    return v:lua.envim_connect(a:sync, a:000)
-  endfunction
-
-  function! EnvimOpenFile(src)
-    return v:lua.envim_open_file(a:src)
-  endfunction
-
-  function! EnvimFollowFile(src)
-    return v:lua.envim_follow_file(a:src)
-  endfunction
-
-  function! EnvimReadBlob(path)
-    return blob2list(readblob(a:path))
-  endfunction
-]])
+_G.envim_read_blob = function (path)
+  return vim.base64.encode(vim.fn.readblob(path))
+end

@@ -64,7 +64,7 @@ export class Acp {
     const response = await fetch(ACP_REGISTRY_URL);
     if (!response.ok) return;
 
-    const support = await this.workspace.emit.share("neovim:function", "EnvimAcpBinarySupport", []) as {
+    const support = await this.workspace.emit.share("neovim:lua", "envim_acp_binary_support", []) as {
       npx?: boolean;
       uvx?: boolean;
       platform?: string;
@@ -189,7 +189,7 @@ export class Acp {
     if (this.state.follow === undefined || !uri || uri === this.state.follow || ["completed", "failed"].includes(toolCall.status || "")) return;
 
     this.state.follow = uri;
-    this.workspace.emit.share("neovim:function", "EnvimFollowFile", [uri]);
+    this.workspace.emit.share("neovim:lua", "envim_follow_file", [uri]);
   }
 
   private onToolCallUpdate(params: AcpSDK.SessionNotification): boolean {
@@ -230,7 +230,7 @@ export class Acp {
 
     let result: unknown;
     try {
-      result = await this.workspace.emit.share("neovim:function", "EnvimAcpStart", [agent]);
+      result = await this.workspace.emit.share("neovim:lua", "envim_acp_start", [agent]);
     } catch (err) {
       if (generation !== this.jobGeneration) return;
       this.reportAgentError(err);
@@ -284,7 +284,7 @@ export class Acp {
     if (this.stopping) return this.stopping;
     const generation = this.jobGeneration;
     this.onAcpExited(1, generation);
-    this.stopping = this.workspace.emit.share("neovim:function", "EnvimAcpStop", [])
+    this.stopping = this.workspace.emit.share("neovim:lua", "envim_acp_stop", [])
       .then(() => undefined, err => this.reportAgentError(err))
       .finally(() => { this.stopping = undefined; });
     return this.stopping;
@@ -758,7 +758,7 @@ export class Acp {
     const writable = new WritableStream<Uint8Array>({
       write: async chunk => {
         if (generation !== this.jobGeneration) throw new Error("ACP connection closed");
-        await this.workspace.emit.share("neovim:function", "EnvimAcpSend", [decoder.decode(chunk)]);
+        await this.workspace.emit.share("neovim:lua", "envim_acp_send", [decoder.decode(chunk)]);
       },
     });
     this.stdoutPush = data => input?.enqueue(encoder.encode(`${data}\n`));

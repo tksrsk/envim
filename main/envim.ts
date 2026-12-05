@@ -17,10 +17,9 @@ export class Envim {
     Emit.on("app:setting", this.onAppSetting);
     Emit.on("app:theme:native", this.onAppThemeNative);
     Emit.on("form:request", this.onFormRequest);
-    Emit.on("neovim:api", this.onNeovimApi);
     Emit.on("neovim:command", this.onNeovimCommand);
     Emit.on("neovim:connect", this.onNeovimConnect);
-    Emit.on("neovim:function", this.onNeovimFunction);
+    Emit.on("neovim:lua", this.onNeovimLua);
     Emit.on("neovim:theme", this.onNeovimTheme);
     process.on("uncaughtException", this.onError);
     process.on("unhandledRejection", this.onError);
@@ -45,10 +44,6 @@ export class Envim {
     }, 200);
   }
 
-  private onNeovimApi = (fname: string, args: any[]) => {
-    return Connection.active()?.emit.share("neovim:api", fname, args);
-  }
-
   private onNeovimCommand = (command: string) => {
     return Connection.active()?.emit.share("neovim:command", command);
   }
@@ -57,8 +52,8 @@ export class Envim {
     Connection.connect(settingSchema.parse(input), bookmark);
   }
 
-  private onNeovimFunction = (name: string, args: any[]) => {
-    return Connection.active()?.emit.share("neovim:function", name, args);
+  private onNeovimLua = (name: string, args: unknown[]) => {
+    return Connection.active()?.emit.share("neovim:lua", name, args);
   }
 
   private onFormRequest = (request: Omit<IFormRequest, "reply">) => {

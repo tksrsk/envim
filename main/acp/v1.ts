@@ -250,7 +250,7 @@ export class AcpV1 implements AcpAdapter {
   }
 
   private async onReadTextFile(params: AcpSDK.ReadTextFileRequest): Promise<AcpSDK.ReadTextFileResponse> {
-    const lines = await this.host.workspace.emit.share("neovim:function", "EnvimAcpReadTextFile", [params.path, params.line ?? 1, params.limit ?? -1]);
+    const lines = await this.host.workspace.emit.share("neovim:lua", "envim_acp_read_text_file", [params.path, params.line ?? 1, params.limit ?? -1]);
 
     if (!Array.isArray(lines)) throw AcpSDK.RequestError.resourceNotFound(`file://${params.path}`);
 
@@ -258,7 +258,7 @@ export class AcpV1 implements AcpAdapter {
   }
 
   private async onWriteTextFile(params: AcpSDK.WriteTextFileRequest): Promise<AcpSDK.WriteTextFileResponse> {
-    const error = await this.host.workspace.emit.share("neovim:function", "EnvimAcpWriteTextFile", [params.path, params.content]);
+    const error = await this.host.workspace.emit.share("neovim:lua", "envim_acp_write_text_file", [params.path, params.content]);
 
     if (typeof error === "string") throw AcpSDK.RequestError.internalError(undefined, error);
 
@@ -293,7 +293,7 @@ export class AcpV1 implements AcpAdapter {
       outputByteLimit: params.outputByteLimit,
     };
 
-    const pid = await this.host.workspace.emit.share("neovim:function", "EnvimAcpTerminalStart", [terminalId, command, opts]) as number | null;
+    const pid = await this.host.workspace.emit.share("neovim:lua", "envim_acp_terminal_start", [terminalId, command, opts]) as number | null;
 
     if (!pid || pid < 0) {
       delete(this.terminal[terminalId]);

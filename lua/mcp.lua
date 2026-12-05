@@ -59,17 +59,3 @@ _G.envim_mcp_tunnel_close = function(connection_id)
     client:close()
   end
 end
-
-vim.cmd([[
-  function! EnvimMcpTunnelStart()
-    return v:lua.envim_mcp_tunnel_start()
-  endfunction
-
-  function! EnvimMcpTunnelWrite(connectionId, data)
-    return v:lua.envim_mcp_tunnel_write(a:connectionId, a:data)
-  endfunction
-
-  function! EnvimMcpTunnelClose(connectionId)
-    return v:lua.envim_mcp_tunnel_close(a:connectionId)
-  endfunction
-]])

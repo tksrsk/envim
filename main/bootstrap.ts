@@ -58,7 +58,7 @@ export class Bootstrap {
     Bootstrap.win.webContents.on("will-navigate", (e, url) => {
       e.preventDefault();
 
-      if (url.startsWith("file://")) Emit.share("neovim:function", "EnvimOpenFile", [url]);
+      if (url.startsWith("file://")) Emit.share("neovim:lua", "envim_open_file", [url]);
       if (/^https?:\/\//.test(url)) Emit.share("browser:open", url);
     });
     Electron.session.defaultSession.protocol.handle("file", async (request) => {
@@ -70,9 +70,9 @@ export class Bootstrap {
       }
 
       try {
-        const list = await Emit.share("neovim:function", "EnvimReadBlob", [filePath]) as number[] | null;
-        if (list) {
-          return new Response(new Uint8Array(Buffer.from(list)), { headers: { "Content-Type": lookup(filePath) || "application/octet-stream" } });
+        const data = await Emit.share("neovim:lua", "envim_read_blob", [filePath]) as string | undefined;
+        if (typeof data === "string") {
+          return new Response(new Uint8Array(Buffer.from(data, "base64")), { headers: { "Content-Type": lookup(filePath) || "application/octet-stream" } });
         }
       } catch {}
 

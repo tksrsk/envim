@@ -243,37 +243,3 @@ _G.envim_acp_terminal_start = function(terminalId, command, opts)
 
   return vim.fn.jobstart(command, opts)
 end
-
-vim.cmd([[
-  function! EnvimAcpBinarySupport()
-    return v:lua.envim_acp_binary_support()
-  endfunction
-
-  function! EnvimAcpStart(agent)
-    return v:lua.envim_acp_start(a:agent)
-  endfunction
-
-  function! EnvimAcpStop()
-    return v:lua.envim_acp_stop()
-  endfunction
-
-  function! EnvimAcpSend(message)
-    return v:lua.envim_acp_send(a:message)
-  endfunction
-
-  function! EnvimAcpAddFile(file)
-    return v:lua.envim_acp_add_file(a:file)
-  endfunction
-
-  function! EnvimAcpReadTextFile(path, line, limit)
-    return v:lua.envim_acp_read_text_file(a:path, a:line, a:limit)
-  endfunction
-
-  function! EnvimAcpWriteTextFile(path, content)
-    return v:lua.envim_acp_write_text_file(a:path, a:content)
-  endfunction
-
-  function! EnvimAcpTerminalStart(terminalId, command, opts)
-    return v:lua.envim_acp_terminal_start(a:terminalId, a:command, a:opts)
-  endfunction
-]])
