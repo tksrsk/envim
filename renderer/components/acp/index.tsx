@@ -53,7 +53,7 @@ const styles: { [k: string]: React.CSSProperties } = {
 type SettingItem = ISetting["acp"]["customs" | "mcpServers"][number];
 
 export function AcpComponent() {
-  const { setting: { acp }, acp: visible, registry, updateApp } = useApp();
+  const { setting: { acp }, acp: { visible, registry }, updateApp } = useApp();
   const { active: workspaceActive, emit } = useWorkspace();
   const [state, setState] = React.useState<State>({
     status: { status: "disconnected" },
@@ -119,6 +119,11 @@ export function AcpComponent() {
   }, [state.messages]);
 
   React.useEffect(() => {
+    const sessionId = state.status.sessionId;
+    updateApp(app => app.acp.sessions[emit.workspaceId] === sessionId ? app : { ...app, acp: { ...app.acp, sessions: { ...app.acp.sessions, [emit.workspaceId]: sessionId } } });
+  }, [state.status.sessionId]);
+
+  React.useEffect(() => {
     if (!visible) return;
 
     state.status.status !== "disconnected" && scrollTo("bottom");
@@ -128,7 +133,7 @@ export function AcpComponent() {
   React.useEffect(() => {
     if (!visible || !workspaceActive || registry) return;
 
-    void emit.send<IAcpRegistryAgent[] | undefined>("acp:registry").then(registry => registry && updateApp(app => ({ ...app, registry })));
+    void emit.send<IAcpRegistryAgent[] | undefined>("acp:registry").then(registry => registry && updateApp(app => ({ ...app, acp: { ...app.acp, registry } })));
   }, [visible, workspaceActive, registry]);
 
   React.useEffect(() => {
@@ -675,8 +680,6 @@ export function AcpComponent() {
 
   const connected = checkAcpStatus("connected");
   const protocol = acp.protocol ?? "v1";
-  const waitingSessions = state.sessions.filter(session => !session.subagent && !session.archived && session.id !== state.status.sessionId
-    && session.activity === "requires_action").length;
   const stripRunning = state.status.status === "processing" && state.session?.activity !== "requires_action";
   const backgroundCount = state.session?.background?.length ?? 0;
   const plan = state.session ? planProgress(state.session) : { entries: [], completed: 0 };
@@ -704,10 +707,7 @@ export function AcpComponent() {
             <Menu trigger="click-hover" openDelay={150} closeDelay={250} position="bottom-start" shadow="md" trapFocus={false}>
               <Menu.Target>
                 <Button variant="subtle" color="gray" size="compact-xs" fw={500} title={state.session?.name || "Select session"}
-                  rightSection={<Group gap={4} wrap="nowrap">
-                    {waitingSessions > 0 && <Badge size="xs" color="yellow" variant="light" circle title={`${waitingSessions} other session${waitingSessions === 1 ? "" : "s"} waiting for input`}>{waitingSessions}</Badge>}
-                    <span aria-hidden="true">▾</span>
-                  </Group>} style={{ flex: "1 1 0", minWidth: 0 }}
+                  rightSection={<span aria-hidden="true">▾</span>} style={{ flex: "1 1 0", minWidth: 0 }}
                   styles={{ inner: { minWidth: 0 }, label: { minWidth: 0 } }}
                 >
                   <Text component="span" inherit truncate>{state.session?.name || "No active session"}</Text>

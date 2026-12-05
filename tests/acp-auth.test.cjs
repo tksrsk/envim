@@ -8,6 +8,7 @@ const sdk = require('@agentclientprotocol/sdk/unstable');
 const filename = path.resolve(__dirname, '../main/acp/index.ts');
 let mcpServers = [];
 let defaultProtocol = 'v1';
+const globalSent = [];
 const modules = new Map();
 function loadAcpModule(file) {
   if (modules.has(file)) return modules.get(file).exports;
@@ -15,7 +16,7 @@ function loadAcpModule(file) {
   modules.set(file, loaded);
   loaded.require = name => {
     if (['./adapter', './v1', './v2'].includes(name)) return loadAcpModule(path.resolve(path.dirname(file), name + '.ts'));
-    if (name === 'main/emit') return { Emit: { share() {} } };
+    if (name === 'main/emit') return { Emit: { share() {}, send: (...args) => globalSent.push(args) } };
     if (name === 'main/setting') return { Setting: { get: () => ({ acp: { protocol: defaultProtocol } }) } };
     if (name === 'main/mcp') return { Mcp: { servers: async () => mcpServers } };
     return require(name);
@@ -47,7 +48,7 @@ function setup() {
     share: async (name, fn, args) => name === 'neovim:function' ? invoke(fn, args) : handlers[name]?.(fn, args),
     send: (...args) => sent.push(args), update: (...args) => sent.push(args)
   };
-  const workspace = { emit, nvim: { call: invoke }, cwd: '/workspace' };
+  const workspace = { id: 'workspace', emit, nvim: { call: invoke }, cwd: '/workspace' };
   const acp = new Acp(workspace);
   const notifications = {};
   new App({ ...workspace, nvim: { call: async () => [], on: (event, handler) => { notifications[event] = handler; } } });
@@ -1021,4 +1022,33 @@ test('Claude-style ACP v2 auth errors after prompt acceptance open terminal logi
   assert.deepEqual(agent.auth.args, ['--cli', 'auth', 'login']);
   assert.deepEqual(agent.auth.env, { TEST_LOGIN: 'enabled' });
   assert.ok(!h.frames.some(frame => frame.method === 'auth/login'));
+});
+
+test('permission requests and finished turns announce attention on the root session', async () => {
+  const h = setup();
+  h.acp.state = { ...h.acp.state, status: 'connected', sessionId: 'root' };
+  h.acp.sessions.root = { id: 'root', name: 'Root', plan: [] };
+  h.acp.sessions.child = { id: 'child', name: 'Child', plan: [], subagent: { sessionId: 'child', parentId: 'root' } };
+  globalSent.length = 0;
+  const attention = () => globalSent.filter(([event, workspaceId]) => event === 'acp:attention' && workspaceId === 'workspace').map(([, , item]) => item);
+
+  void h.acp.onRequestPermission({ sessionId: 'child', toolCall: { toolCallId: 'edit', title: 'Edit file' }, options: [] }, new AbortController().signal);
+  h.setRequest(async () => ({ stopReason: 'max_tokens' }));
+  h.handlers['acp:prompt:send']('root', 'Hello');
+  await flush();
+  assert.deepEqual(attention(), [
+    { sessionId: 'root', name: 'Root', kind: 'waiting', detail: 'Edit file' },
+    { sessionId: 'root', name: 'Root', kind: 'done', detail: 'max_tokens' },
+  ]);
+
+  h.acp.adapter = h.acp.createAdapter(2);
+  h.acp.sessions.other = { id: 'other', name: 'Other', plan: [], loaded: true, activity: 'running' };
+  h.acp.sessions.child.loaded = true;
+  h.acp.sessions.child.activity = 'running';
+  h.acp.adapter.applyUpdate({ sessionId: 'child', update: { sessionUpdate: 'state_update', state: 'idle' } });
+  h.acp.adapter.applyUpdate({ sessionId: 'other', update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } }, true);
+  h.acp.sessions.other.activity = 'running';
+  h.acp.adapter.applyUpdate({ sessionId: 'other', update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } });
+  h.acp.adapter.applyUpdate({ sessionId: 'other', update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } });
+  assert.deepEqual(attention().slice(2), [{ sessionId: 'other', name: 'Other', kind: 'done', detail: '' }]);
 });

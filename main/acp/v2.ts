@@ -332,6 +332,7 @@ export class AcpV2 implements AcpAdapter {
         if (session.subagent) session.subagent.state = update as unknown as NonNullable<IAcpSession["subagent"]>["state"];
         this.background.set(sessionId, Array.isArray(background) ? background : []);
         this.refreshBackground(sessionId);
+        if (!replaying && !session.subagent && previous && previous !== "idle" && state === "idle") this.host.onTurnEnd(sessionId, stopReason ?? "");
         if (this.host.getState().sessionId === sessionId) {
           this.selectSession(sessionId);
           if (state === "idle" && stopReason === "error" && error) {

@@ -29,17 +29,24 @@ async function setup(t) {
   const handlers = new Map();
   const sent = [];
   const emit = {
+    workspaceId: 'workspace',
     on: (event, handler) => handlers.set(event, handler),
     off: event => handlers.delete(event),
     send: (...args) => sent.push(args), share() {}
   };
   const cache = new Map();
+  const globalHandlers = new Map();
+  const app = {
+    setting: { acp: { customs: [], mcpServers: [] } }, acp: { visible: false, sessions: {}, attention: [], attentionOpen: false, registry: [] },
+    updateApp: update => Object.assign(app, update(app)), connect() {},
+  };
   function load(name) {
-    if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit }) };
-    if (name === 'renderer/context/app') {
-      const setting = { acp: { customs: [], mcpServers: [] } };
-      return { useApp: () => ({ setting }) };
-    }
+    if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit, active: true, workspace: '/workspace', workspaces: { workspace: '/workspace' } }) };
+    if (name === 'renderer/context/app') return { useApp: () => app };
+    if (name === 'renderer/utils/emit') return {
+      Emit: { on: (event, handler) => globalHandlers.set(event, handler), off: event => globalHandlers.delete(event), share() {}, send() {} },
+      WorkspaceEmit: class { constructor(workspaceId) { this.workspaceId = workspaceId; } send(...args) { sent.push([this.workspaceId, ...args]); } },
+    };
     if (name === 'renderer/components/acp/app') return { McpAppsComponent: () => null, useMcpApps: () => ({ apps: [], activeId: null, setActiveId() {} }) };
     if (!/^(renderer|common)\//.test(name)) return require(name);
     if (cache.has(name)) return cache.get(name).exports;
@@ -68,6 +75,10 @@ async function setup(t) {
   }
   await receive('acp:status:changed', { status: 'connected', sessionId: 'active' });
   return {
+    app,
+    load,
+    root,
+    globalHandlers,
     container,
     receive,
     sent,
@@ -327,5 +338,37 @@ test('the session list distinguishes input wait from idle and counts background 
   await ui.receive('acp:session:update', active.id, [active, { ...other, activity: 'requires_action', background }]);
   assert.ok(icon('Waiting for input'));
   assert.equal(icon('Running'), null);
-  assert.equal(ui.container.querySelector('button[title="Active session"] .mantine-Badge-root').textContent, '1');
+  assert.equal(ui.container.querySelector('button[title="Active session"] .mantine-Badge-root'), null);
+});
+
+test('attention is queued unless that session is on screen, and Open switches only when needed', async t => {
+  const ui = await setup(t);
+  const { AttentionComponent } = ui.load('renderer/components/acp/attention');
+  const attention = document.createElement('div');
+  document.body.append(attention);
+  const root = createRoot(attention);
+  const render = () => React.act(async () => root.render(React.createElement(MantineProvider, { env: 'test', theme }, React.createElement(AttentionComponent))));
+  const receive = async (workspaceId, sessionId, kind) => {
+    await React.act(async () => ui.globalHandlers.get('acp:attention')(workspaceId, { sessionId, name: sessionId, kind, detail: '' }));
+    await render();
+  };
+  const queued = () => ui.app.acp.attention.map(item => `${item.workspaceId}:${item.sessionId}:${item.kind}`);
+  assert.deepEqual(ui.app.acp.sessions, { workspace: 'active' });
+  await render();
+
+  await receive('workspace', 'active', 'done');
+  assert.deepEqual(queued(), ['workspace:active:done']);
+  ui.app.acp = { ...ui.app.acp, visible: true };
+  await render();
+  assert.deepEqual(queued(), []);
+
+  await receive('workspace', 'active', 'waiting');
+  await receive('workspace', 'other', 'waiting');
+  await receive('workspace', 'other', 'done');
+  assert.deepEqual(queued(), ['workspace:other:done']);
+
+  const row = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('other'));
+  await React.act(async () => row.click());
+  assert.deepEqual(ui.sent.at(-1), ['workspace', 'acp:session:switch', 'other']);
+  await React.act(async () => root.unmount());
 });

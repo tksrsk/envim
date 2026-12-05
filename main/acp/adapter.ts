@@ -88,4 +88,5 @@ export interface AcpHost {
   onCreateElicitation(params: SDK.CreateElicitationRequest, signal: AbortSignal): Promise<SDK.CreateElicitationResponse>;
   onCompleteElicitation(params: SDK.CompleteElicitationNotification): void;
   onAuthStatus(status: NonNullable<IAcpStatus["authStatus"]>): void;
+  onTurnEnd(sessionId: string, stopReason: string): void;
 }

@@ -5,7 +5,7 @@ import { newSession, toolKey, type AcpAdapter, type AcpHost } from "./adapter";
 import { Setting } from "main/setting";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
-import { IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession } from "common/interface";
+import { IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession, IAcpAttention } from "common/interface";
 
 import { Emit } from "main/emit";
 import { Workspace } from "main/envim/workspace";
@@ -652,6 +652,13 @@ export class Acp {
     this.workspace.emit.send("acp:message:added", notification);
   }
 
+  private notifyAttention(sessionId: string, kind: IAcpAttention["kind"], detail: string) {
+    const root = this.sessions[this.rootSessionId(sessionId)];
+    if (!root) return;
+
+    Emit.send("acp:attention", this.workspace.id, { sessionId: root.id, name: root.name, kind, detail } satisfies IAcpAttention);
+  }
+
   private notifySessionUpdate(): void {
     this.workspace.emit.update("acp:session:update", false, this.state.sessionId, Object.values(this.sessions));
   }
@@ -792,6 +799,7 @@ export class Acp {
       onCreateElicitation: async (params, signal) => active() ? this.onCreateElicitation(params, signal) : { action: "cancel" },
       onCompleteElicitation: params => { if (active()) this.onCompleteElicitation(params); },
       onAuthStatus: status => { if (active()) this.onAuthStatus(status); },
+      onTurnEnd: (id, stopReason) => { if (active()) this.notifyAttention(id, "done", stopReason === "end_turn" ? "" : stopReason); },
     };
     adapter = version === 1 ? new AcpV1(host) : new AcpV2(host);
     return adapter;
@@ -803,6 +811,7 @@ export class Acp {
     params.toolCall._meta = params.toolCall._meta || {};
     params.toolCall._meta.permissionRequest = { requestId, options: params.options };
     this.processToolUpdate(params.sessionId, params.toolCall);
+    this.notifyAttention(params.sessionId, "waiting", params.toolCall.title ?? "");
 
     return new Promise(resolve => {
       const cancel = () => this.onAcpPermissionResponse(requestId, "");
@@ -837,6 +846,7 @@ export class Acp {
       };
 
       this.processToolUpdate(params.sessionId, { ...toolCall, _meta: { ...toolCall._meta, elicitationRequest: request } });
+      this.notifyAttention(params.sessionId, "waiting", params.message);
     } else {
       this.setState({ ...this.state, elicitation: request });
     }

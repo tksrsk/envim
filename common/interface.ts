@@ -133,6 +133,13 @@ export interface IAcpSession {
   subagent?: AcpSDK.SubagentUpdate & { parentId: string };
 }
 
+export interface IAcpAttention {
+  sessionId: string;
+  name: string;
+  kind: "waiting" | "done";
+  detail: string;
+}
+
 export interface IAcpStatus {
   protocolVersion?: 1 | 2;
   status: "disconnected" | "connecting" | "connected" | "processing" | "authenticating";

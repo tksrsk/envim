@@ -12,6 +12,7 @@ import { icons, uiIcons } from "renderer/utils/icons";
 
 import { SurfaceSwitchComponent, WorkspaceTabComponent } from "renderer/components/tab";
 import { BrowserTablineComponent } from "renderer/components/browser/tabline";
+import { AttentionComponent } from "renderer/components/acp/attention";
 import { MenuComponent, SubMenuComponent, MenuItemComponent, MenuLabelComponent, TreeMenuItems } from "renderer/components/menu";
 
 interface Props {
@@ -205,7 +206,7 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
       <div className="space dragable" />
       { renderSubmenu(menus, []) }
       <Divider orientation="vertical" mx={6} my={8} />
-      <ActionIcon color="violet" title="Agent" aria-label="Agent" onClick={() => updateApp(app => ({ ...app, acp: !app.acp }))}><i>{uiIcons.agent}</i></ActionIcon>
+      <AttentionComponent />
       <MenuComponent label={() => <ActionIcon title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
         <Menu.CheckboxItem checked={history} onChange={checked => updateApp(app => ({ ...app, history: checked }))}>Message history</Menu.CheckboxItem>
         <Menu.Divider />

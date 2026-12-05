@@ -56,7 +56,7 @@ const styles: { [k: string]: React.CSSProperties } = {
 export function EnvimComponent(props: Props) {
   const [state, setState] = React.useState<States>({ grids: {} });
   const { active, emit, highlights } = useWorkspace();
-  const { setting: { font, options }, grid, mode, browser: { tabs, selected }, acp: acpVisible, updateApp } = useApp();
+  const { setting: { font, options }, grid, mode, browser: { tabs, selected }, acp: { visible: acpVisible }, updateApp } = useApp();
   const { col2X, row2Y, x2Col, y2Row } = grid;
   const acp = { width: acpVisible ? 400 : 0, height: props.main.height };
   const editor = { width: col2X(x2Col(props.main.width - acp.width - 8)), height: row2Y(y2Row(props.main.height - 8)) };

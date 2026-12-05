@@ -128,6 +128,7 @@ export class AcpV1 implements AcpAdapter {
       this.host.clearTools();
       this.host.cancelPendingRequests();
       this.host.setState({ ...this.host.getState(), status: "connected" });
+      this.host.onTurnEnd(sessionId, result.stopReason);
     });
   }
 
