@@ -5,7 +5,7 @@ import { newSession, toolKey, type AcpAdapter, type AcpHost } from "./adapter";
 import { Setting } from "main/setting";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
-import { IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession, IAcpAttention } from "common/interface";
+import { IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession, INotification } from "common/interface";
 
 import { Emit } from "main/emit";
 import { Workspace } from "main/envim/workspace";
@@ -652,11 +652,11 @@ export class Acp {
     this.workspace.emit.send("acp:message:added", notification);
   }
 
-  private notifyAttention(sessionId: string, kind: IAcpAttention["kind"], detail: string) {
+  private notifyAttention(sessionId: string, kind: INotification["kind"], detail: string) {
     const root = this.sessions[this.rootSessionId(sessionId)];
     if (!root) return;
 
-    Emit.send("acp:attention", this.workspace.id, { sessionId: root.id, name: root.name, kind, detail } satisfies IAcpAttention);
+    Emit.send("app:notification", this.workspace.id, { source: "agent", sessionId: root.id, name: root.name, kind, detail } satisfies INotification);
   }
 
   private notifySessionUpdate(): void {

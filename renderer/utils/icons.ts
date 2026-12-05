@@ -16,6 +16,7 @@ export const uiIcons = {
   edit: "󰏫",
   save: "",
   debug: "",
+  notification: "",
   agent: "",
   mcp: "",
   connected: "",

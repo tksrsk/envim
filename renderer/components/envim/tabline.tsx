@@ -8,11 +8,12 @@ import { useEditor } from "renderer/context/editor";
 import { useWorkspace } from "renderer/context/workspace";
 
 import { useApp } from "renderer/context/app";
+import { WorkspaceEmit } from "renderer/utils/emit";
 import { icons, uiIcons } from "renderer/utils/icons";
 
 import { SurfaceSwitchComponent, WorkspaceTabComponent } from "renderer/components/tab";
 import { BrowserTablineComponent } from "renderer/components/browser/tabline";
-import { AttentionComponent } from "renderer/components/acp/attention";
+import { NotificationComponent } from "renderer/components/notification";
 import { MenuComponent, SubMenuComponent, MenuItemComponent, MenuLabelComponent, TreeMenuItems } from "renderer/components/menu";
 
 interface Props {
@@ -206,7 +207,8 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
       <div className="space dragable" />
       { renderSubmenu(menus, []) }
       <Divider orientation="vertical" mx={6} my={8} />
-      <AttentionComponent />
+      <NotificationComponent />
+      <ActionIcon color="violet" title="Agent" aria-label="Agent" onClick={() => updateApp(app => ({ ...app, acp: { ...app.acp, visible: !app.acp.visible } }))}><i>{uiIcons.agent}</i></ActionIcon>
       <MenuComponent label={() => <ActionIcon title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
         <Menu.CheckboxItem checked={history} onChange={checked => updateApp(app => ({ ...app, history: checked }))}>Message history</Menu.CheckboxItem>
         <Menu.Divider />
@@ -220,6 +222,7 @@ export function TablineComponent({ onToggleSurface, onFocusEditor, ...props }: P
         </MenuItemComponent>
         <Menu.Divider />
         <MenuItemComponent color="red" leftSection={<i>{uiIcons.quit}</i>} onClick={e => runCommand(e, "confirm quitall")}>Quit all</MenuItemComponent>
+        <MenuItemComponent color="red" leftSection={<i>{uiIcons.quit}</i>} onClick={() => Object.keys(workspaces).forEach(id => new WorkspaceEmit(id).send("neovim:command", "confirm quitall"))}>Quit all workspaces</MenuItemComponent>
       </MenuComponent>
     </div>
   );

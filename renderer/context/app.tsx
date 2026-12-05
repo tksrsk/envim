@@ -1,14 +1,12 @@
 import React from "react";
 
-import type { IAcpAttention, IAcpRegistryAgent, IBrowserState } from "common/interface";
+import type { INotification, IAcpRegistryAgent, IBrowserState } from "common/interface";
 import { ISetting, settingSchema } from "common/setting";
 import { Emit } from "renderer/utils/emit";
 
 interface AcpState {
   visible: boolean;
   sessions: Record<string, string | undefined>;
-  attention: (IAcpAttention & { workspaceId: string })[];
-  attentionOpen: boolean;
   registry?: IAcpRegistryAgent[];
 }
 
@@ -17,6 +15,8 @@ interface AppState {
   mode: "editor" | "browser";
   browser: IBrowserState;
   acp: AcpState;
+  notifications: (INotification & { workspaceId: string })[];
+  notificationOpen: boolean;
   history: boolean;
   debugFilter?: RegExp;
 }
@@ -41,7 +41,7 @@ function gridSize({ width, height }: Pick<ISetting["font"], "width" | "height">)
 const AppContext = React.createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: { visible: false, sessions: {}, attention: [], attentionOpen: false }, history: false }));
+  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: { visible: false, sessions: {} }, notifications: [], notificationOpen: false, history: false }));
   const current = React.useRef(app);
 
   const receive = React.useCallback((next: AppState) => {

@@ -1,7 +1,7 @@
 import React from "react";
 import { ActionIcon, Badge, Box, Group, NavLink, Popover, Text } from "@mantine/core";
 
-import { IAcpAttention } from "common/interface";
+import { INotification } from "common/interface";
 
 import { useApp } from "renderer/context/app";
 import { useWorkspace } from "renderer/context/workspace";
@@ -10,42 +10,47 @@ import { uiIcons } from "renderer/utils/icons";
 
 import { trackMenu } from "renderer/components/menu";
 
-function attentionDetail({ kind, detail }: IAcpAttention) {
+type Item = INotification & { workspaceId: string };
+
+function itemKey({ workspaceId, source, sessionId }: Item) {
+  return `${workspaceId}:${source}:${sessionId ?? ""}`;
+}
+
+function notificationDetail({ kind, detail }: INotification) {
   return detail || (kind === "waiting" ? "Waiting for input" : "Completed");
 }
 
-export function AttentionComponent() {
-  const { setting, acp: { visible, sessions, attention, attentionOpen }, updateApp, connect } = useApp();
+export function NotificationComponent() {
+  const { setting, acp: { visible, sessions }, notifications, notificationOpen, updateApp, connect } = useApp();
   const { active, workspace, workspaces, emit } = useWorkspace();
   const [hover, setHover] = React.useState(false);
   const timer = React.useRef(0);
-  const items = attention.filter(item => workspaces[item.workspaceId]);
+  const items = notifications.filter(item => workspaces[item.workspaceId]);
   const viewing = visible ? sessions[emit.workspaceId] : undefined;
-  const isViewing = (workspaceId: string, sessionId: string) => workspaceId === emit.workspaceId && sessionId === viewing;
+  const isViewing = ({ workspaceId, source, sessionId }: Item) => workspaceId === emit.workspaceId && (source === "neovim" || sessionId === viewing);
 
   React.useEffect(() => {
     if (!active) return;
 
-    function onAcpAttention(workspaceId: string, item: IAcpAttention) {
-      if (isViewing(workspaceId, item.sessionId)) return;
+    function onNotification(workspaceId: string, notification: INotification) {
+      const item = { ...notification, workspaceId };
+      if (isViewing(item)) return;
 
-      updateApp(app => ({ ...app, acp: {
-        ...app.acp,
-        attentionOpen: true,
-        attention: [...app.acp.attention.filter(other => other.workspaceId !== workspaceId || other.sessionId !== item.sessionId), { ...item, workspaceId }],
-      } }));
+      updateApp(app => ({
+        ...app,
+        notificationOpen: true,
+        notifications: [...app.notifications.filter(other => itemKey(other) !== itemKey(item)), item],
+      }));
     }
 
-    Emit.on("acp:attention", onAcpAttention);
-    return () => Emit.off("acp:attention", onAcpAttention);
+    Emit.on("app:notification", onNotification);
+    return () => Emit.off("app:notification", onNotification);
   }, [active, viewing]);
 
   React.useEffect(() => {
-    if (!active || !viewing) return;
+    if (!active) return;
 
-    updateApp(app => app.acp.attention.some(item => isViewing(item.workspaceId, item.sessionId))
-      ? { ...app, acp: { ...app.acp, attention: app.acp.attention.filter(item => !isViewing(item.workspaceId, item.sessionId)) } }
-      : app);
+    updateApp(app => app.notifications.some(isViewing) ? { ...app, notifications: app.notifications.filter(item => !isViewing(item)) } : app);
   }, [active, viewing]);
 
   function onEnter() {
@@ -59,12 +64,14 @@ export function AttentionComponent() {
 
   function onClose() {
     setHover(false);
-    updateApp(app => app.acp.attentionOpen ? { ...app, acp: { ...app.acp, attentionOpen: false } } : app);
+    updateApp(app => app.notificationOpen ? { ...app, notificationOpen: false } : app);
   }
 
-  function onOpen({ workspaceId, sessionId }: typeof items[number]) {
+  function onOpen({ workspaceId, source, sessionId }: Item) {
     onClose();
     workspaceId === emit.workspaceId || connect(setting, workspaces[workspaceId]);
+    if (source === "neovim") return;
+
     updateApp(app => app.acp.visible ? app : { ...app, acp: { ...app.acp, visible: true } });
     sessions[workspaceId] === sessionId || new WorkspaceEmit(workspaceId).send("acp:session:switch", sessionId);
   }
@@ -75,26 +82,26 @@ export function AttentionComponent() {
   }
 
   return (
-    <Popover opened={items.length > 0 && (attentionOpen || hover)} onDismiss={onClose} position="bottom-end" withArrow shadow="md" width={280}>
+    <Popover opened={items.length > 0 && (notificationOpen || hover)} onDismiss={onClose} position="bottom-end" withArrow shadow="md" width={280}>
       <Popover.Target>
         <Group gap={2} wrap="nowrap" onMouseEnter={onEnter} onMouseLeave={onLeave}>
-          <ActionIcon color="violet" title="Agent" aria-label="Agent" onClick={() => updateApp(app => ({ ...app, acp: { ...app.acp, visible: !app.acp.visible } }))}>
-            <i>{uiIcons.agent}</i>
+          <ActionIcon color={items.length ? "yellow" : "gray"} title="Notifications" aria-label="Notifications" onClick={() => updateApp(app => ({ ...app, notificationOpen: !app.notificationOpen }))}>
+            <i>{uiIcons.notification}</i>
           </ActionIcon>
           {items.length > 0 && (
-            <Badge size="xs" color="yellow" variant="light" circle title={`${items.length} session${items.length === 1 ? "" : "s"} need attention`}>{items.length}</Badge>
+            <Badge size="xs" color="yellow" variant="light" circle title={`${items.length} notification${items.length === 1 ? "" : "s"}`}>{items.length}</Badge>
           )}
         </Group>
       </Popover.Target>
       <Popover.Dropdown ref={trackMenu} p={4} onMouseEnter={onEnter} onMouseLeave={onLeave}>
         {items.map(item => (
-          <NavLink key={`${item.workspaceId}:${item.sessionId}`} py={4} px={8} onClick={() => onOpen(item)}
+          <NavLink key={itemKey(item)} py={4} px={8} onClick={() => onOpen(item)}
             leftSection={<Box component="i" c={item.kind === "waiting" ? "yellow" : "green"}>{item.kind === "waiting" ? uiIcons.pending : uiIcons.success}</Box>}
             label={<>
               {workspaces[item.workspaceId] !== workspace && <Text span inherit c="blue">{workspaceName(item.workspaceId)} › </Text>}
               {item.name}
             </>}
-            description={attentionDetail(item)}
+            description={notificationDetail(item)}
             styles={{ label: { fontSize: "var(--mantine-font-size-xs)" }, description: { fontSize: "var(--mantine-font-size-xs)" } }}
           />
         ))}

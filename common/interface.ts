@@ -133,8 +133,9 @@ export interface IAcpSession {
   subagent?: AcpSDK.SubagentUpdate & { parentId: string };
 }
 
-export interface IAcpAttention {
-  sessionId: string;
+export interface INotification {
+  source: "agent" | "neovim";
+  sessionId?: string;
   name: string;
   kind: "waiting" | "done";
   detail: string;

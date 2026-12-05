@@ -1,7 +1,7 @@
 import { Response } from "neovim/lib/host";
 import { Tabpage, Buffer, Window } from "neovim/lib/api";
 
-import { ITab, IBuffer, IMode, IMenu, ISetting } from "common/interface";
+import { ITab, IBuffer, IMode, IMenu, ISetting, INotification } from "common/interface";
 
 import { Emit } from "main/emit";
 import { Workspace } from "main/envim/workspace";
@@ -324,6 +324,7 @@ export class App {
   }
 
   private cmdlineShow(content: string[][], pos: number, prompt: string, indent: number) {
+    prompt && Emit.send("app:notification", this.workspace.id, { source: "neovim", name: "Neovim", kind: "waiting", detail: prompt } satisfies INotification);
     this.workspace.emit.update("neovim:ui:cmdline:show", true, content, pos, prompt, indent);
   }
 

@@ -37,11 +37,11 @@ async function setup(t) {
   const cache = new Map();
   const globalHandlers = new Map();
   const app = {
-    setting: { acp: { customs: [], mcpServers: [] } }, acp: { visible: false, sessions: {}, attention: [], attentionOpen: false, registry: [] },
+    setting: { acp: { customs: [], mcpServers: [] }, bookmarks: [] }, acp: { visible: false, sessions: {}, registry: [] }, notifications: [], notificationOpen: false,
     updateApp: update => Object.assign(app, update(app)), connect() {},
   };
   function load(name) {
-    if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit, active: true, workspace: '/workspace', workspaces: { workspace: '/workspace' } }) };
+    if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit, active: true, workspace: '/workspace', workspaces: { workspace: '/workspace', other: '/other' } }) };
     if (name === 'renderer/context/app') return { useApp: () => app };
     if (name === 'renderer/utils/emit') return {
       Emit: { on: (event, handler) => globalHandlers.set(event, handler), off: event => globalHandlers.delete(event), share() {}, send() {} },
@@ -341,18 +341,18 @@ test('the session list distinguishes input wait from idle and counts background 
   assert.equal(ui.container.querySelector('button[title="Active session"] .mantine-Badge-root'), null);
 });
 
-test('attention is queued unless that session is on screen, and Open switches only when needed', async t => {
+test('notifications are queued unless that session is on screen, and Open switches only when needed', async t => {
   const ui = await setup(t);
-  const { AttentionComponent } = ui.load('renderer/components/acp/attention');
+  const { NotificationComponent } = ui.load('renderer/components/notification');
   const attention = document.createElement('div');
   document.body.append(attention);
   const root = createRoot(attention);
-  const render = () => React.act(async () => root.render(React.createElement(MantineProvider, { env: 'test', theme }, React.createElement(AttentionComponent))));
-  const receive = async (workspaceId, sessionId, kind) => {
-    await React.act(async () => ui.globalHandlers.get('acp:attention')(workspaceId, { sessionId, name: sessionId, kind, detail: '' }));
+  const render = () => React.act(async () => root.render(React.createElement(MantineProvider, { env: 'test', theme }, React.createElement(NotificationComponent))));
+  const receive = async (workspaceId, sessionId, kind, source = 'agent') => {
+    await React.act(async () => ui.globalHandlers.get('app:notification')(workspaceId, { source, sessionId, name: sessionId ?? 'Neovim', kind, detail: '' }));
     await render();
   };
-  const queued = () => ui.app.acp.attention.map(item => `${item.workspaceId}:${item.sessionId}:${item.kind}`);
+  const queued = () => ui.app.notifications.map(item => `${item.workspaceId}:${item.sessionId ?? item.source}:${item.kind}`);
   assert.deepEqual(ui.app.acp.sessions, { workspace: 'active' });
   await render();
 
@@ -370,5 +370,13 @@ test('attention is queued unless that session is on screen, and Open switches on
   const row = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('other'));
   await React.act(async () => row.click());
   assert.deepEqual(ui.sent.at(-1), ['workspace', 'acp:session:switch', 'other']);
+
+  await receive('workspace', undefined, 'waiting', 'neovim');
+  await receive('other', undefined, 'waiting', 'neovim');
+  assert.deepEqual(queued(), ['workspace:other:done', 'other:neovim:waiting']);
+  const sentCount = ui.sent.length;
+  const neovim = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('Neovim'));
+  await React.act(async () => neovim.click());
+  assert.equal(ui.sent.length, sentCount);
   await React.act(async () => root.unmount());
 });

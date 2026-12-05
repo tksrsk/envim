@@ -1030,15 +1030,15 @@ test('permission requests and finished turns announce attention on the root sess
   h.acp.sessions.root = { id: 'root', name: 'Root', plan: [] };
   h.acp.sessions.child = { id: 'child', name: 'Child', plan: [], subagent: { sessionId: 'child', parentId: 'root' } };
   globalSent.length = 0;
-  const attention = () => globalSent.filter(([event, workspaceId]) => event === 'acp:attention' && workspaceId === 'workspace').map(([, , item]) => item);
+  const attention = () => globalSent.filter(([event, workspaceId]) => event === 'app:notification' && workspaceId === 'workspace').map(([, , item]) => item);
 
   void h.acp.onRequestPermission({ sessionId: 'child', toolCall: { toolCallId: 'edit', title: 'Edit file' }, options: [] }, new AbortController().signal);
   h.setRequest(async () => ({ stopReason: 'max_tokens' }));
   h.handlers['acp:prompt:send']('root', 'Hello');
   await flush();
   assert.deepEqual(attention(), [
-    { sessionId: 'root', name: 'Root', kind: 'waiting', detail: 'Edit file' },
-    { sessionId: 'root', name: 'Root', kind: 'done', detail: 'max_tokens' },
+    { source: 'agent', sessionId: 'root', name: 'Root', kind: 'waiting', detail: 'Edit file' },
+    { source: 'agent', sessionId: 'root', name: 'Root', kind: 'done', detail: 'max_tokens' },
   ]);
 
   h.acp.adapter = h.acp.createAdapter(2);
@@ -1050,5 +1050,5 @@ test('permission requests and finished turns announce attention on the root sess
   h.acp.sessions.other.activity = 'running';
   h.acp.adapter.applyUpdate({ sessionId: 'other', update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } });
   h.acp.adapter.applyUpdate({ sessionId: 'other', update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } });
-  assert.deepEqual(attention().slice(2), [{ sessionId: 'other', name: 'Other', kind: 'done', detail: '' }]);
+  assert.deepEqual(attention().slice(2), [{ source: 'agent', sessionId: 'other', name: 'Other', kind: 'done', detail: '' }]);
 });
