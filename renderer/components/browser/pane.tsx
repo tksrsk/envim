@@ -52,7 +52,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
     };
   }, [tab.id, active, locked]);
 
-  useBrowserBounds(area, visible, tab.id, viewport, () => {
+  const snapshot = useBrowserBounds(area, visible, tab.id, viewport, tab.zoom, () => {
     if (document.activeElement === commandInput.current) void command("selection", mode.selectionRect());
   });
 
@@ -104,7 +104,9 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
             ? { color: `var(--mantine-color-${frameColor}-text)`, background: `var(--mantine-color-${frameColor}-light)` }
             : { borderColor: "transparent" }) }}>
           {viewport && <Box ta="center" pb={8}>{viewport.device ?? "Viewport"} · {viewport.style.width} × {viewport.style.height}</Box>}
-          <div ref={area} style={viewport ? { width: viewport.style.width, height: viewport.style.height, maxWidth: "100%", maxHeight: "100%", marginInline: "auto", flexShrink: 1, outline: "1px solid currentColor" } : { flex: 1 }} />
+          <div ref={area} style={viewport ? { width: viewport.style.width, height: viewport.style.height, maxWidth: "100%", maxHeight: "100%", marginInline: "auto", flexShrink: 1, outline: "1px solid currentColor" } : { flex: 1 }}>
+            {snapshot && <img src={snapshot} style={{ display: "block", width: "100%", height: "100%" }} />}
+          </div>
         </Stack>
       </Stack>
     </FocusProvider>

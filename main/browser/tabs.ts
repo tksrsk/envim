@@ -7,6 +7,7 @@ import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
 import { adjacentElementPoint, placeCaret } from "main/browser/cursor";
 import { Emit } from "main/emit";
+import { acquireDebugger } from "main/browser/mcp/cdp";
 import { emulateDevice, emulatedViewport, viewportDevices } from "main/browser/mcp/viewport";
 
 interface Tab {
@@ -37,6 +38,7 @@ class BrowserTabs {
     Emit.on("browser:bounds:update", this.onBrowserBoundsUpdate);
     Emit.on("browser:tab:command", this.onBrowserTabCommand);
     Emit.on("browser:devices", viewportDevices);
+    Emit.on("browser:snapshot", this.onBrowserSnapshot);
   }
 
   private onBrowserTabsGet = (): IBrowserState => {
@@ -108,6 +110,35 @@ class BrowserTabs {
     this.publish();
   };
 
+  private onBrowserSnapshot = async (id: number, bounds: Electron.Rectangle): Promise<string | undefined> => {
+    const tab = this.tabs.get(id);
+    const page = tab?.view.webContents;
+    if (!tab || !page || page.isDestroyed()) return;
+    if (this.visible !== tab) {
+      tab.view.setBounds(this.scaled(bounds));
+      const { send, release } = acquireDebugger(page);
+      try {
+        const timeout = new Promise<undefined>(resolve => setTimeout(resolve, 1000));
+        const shot = send("Page.captureScreenshot", { format: "jpeg", quality: 90 }) as Promise<{ data: string }>;
+        const result = await Promise.race([shot, timeout]).catch(() => undefined);
+        if (result) return `data:image/jpeg;base64,${result.data}`;
+      } finally {
+        release();
+      }
+    }
+    if (page.isDestroyed()) return;
+    const image = await page.capturePage();
+    return image.isEmpty() ? undefined : `data:image/jpeg;base64,${image.toJPEG(90).toString("base64")}`;
+  };
+
+  private scaled({ x, y, width, height }: Electron.Rectangle): Electron.Rectangle {
+    const zoom = Bootstrap.win?.webContents.getZoomFactor() ?? 1;
+    return {
+      x: Math.round(x * zoom), y: Math.round(y * zoom),
+      width: Math.max(1, Math.round(width * zoom)), height: Math.max(1, Math.round(height * zoom)),
+    };
+  }
+
   private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, viewer?: string) => {
     this.viewer = viewer;
     this.bounds = bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
@@ -128,12 +159,7 @@ class BrowserTabs {
     this.visible = tab;
     if (!tab || !window || !this.bounds) return;
 
-    const { x, y, width, height } = this.bounds;
-    const zoom = window.webContents.getZoomFactor();
-    tab.view.setBounds({
-      x: Math.round(x * zoom), y: Math.round(y * zoom),
-      width: Math.max(1, Math.round(width * zoom)), height: Math.max(1, Math.round(height * zoom)),
-    });
+    tab.view.setBounds(this.scaled(this.bounds));
     tab.view.setVisible(true);
     if (tab.owner) {
       if (!this.inputShield) {
