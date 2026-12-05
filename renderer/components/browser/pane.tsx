@@ -62,7 +62,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
     void command("navigate", value);
   }
 
-  const zoom = Math.round((1 + tab.zoom) * 100);
+  const zoom = Math.round(tab.zoom * 100);
   const frameColor = shared || mode.mode === "visual" ? "violet"
     : mode.mode === "command" ? "green" : tab.focused ? "blue" : undefined;
   return (
@@ -88,9 +88,9 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
                 <TextInput key={search} size="xs" ref={searchInput} onFocus={selectAll} onKeyDown={mode.onTextKey} defaultValue={search} />
               </form>
             </Box>
-            <ActionIcon onClick={() => void command("zoom", Math.max(-0.9, tab.zoom - 0.1))}><i></i></ActionIcon>
+            <ActionIcon onClick={() => void command("zoom", -0.1)}><i></i></ActionIcon>
             {zoom}%
-            <ActionIcon onClick={() => void command("zoom", Math.min(2, tab.zoom + 0.1))}><i></i></ActionIcon>
+            <ActionIcon onClick={() => void command("zoom", 0.1)}><i></i></ActionIcon>
             <ActionIcon onClick={() => void command("devtools")}><i>󱁤</i></ActionIcon>
           </div>
           <ActionIcon color={shared ? "violet" : "gray"} disabled={locked} onClick={() => void emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>

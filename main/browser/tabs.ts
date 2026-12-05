@@ -46,7 +46,7 @@ class BrowserTabs {
         if (!page || page.isDestroyed()) return [];
         return [{
           id, url: page.getURL(), title: page.getTitle(), favicon: tab.favicon, owner: tab.owner, search: tab.search,
-          focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomLevel(), viewport: emulatedViewport(page) ?? undefined,
+          focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomFactor(), viewport: emulatedViewport(page) ?? undefined,
         }];
       }),
     };
@@ -405,7 +405,7 @@ class BrowserTabs {
       case "send-escape":
         if (this.visible === tab) page.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
         break;
-      case "zoom": if (typeof arg === "number" && Number.isFinite(arg)) { page.setZoomLevel(arg); this.publish(); } break;
+      case "zoom": if (typeof arg === "number" && Number.isFinite(arg)) { page.setZoomFactor(Math.min(3, Math.max(0.3, Math.round((page.getZoomFactor() + arg) * 10) / 10))); this.publish(); } break;
       case "selection": return this.showSelection(tab, arg);
       case "capture": return this.capture(tab, arg);
       case "cursor": {

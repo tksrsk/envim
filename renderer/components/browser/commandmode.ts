@@ -130,8 +130,8 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
         }
         return;
       case "Y": if (!anchor) void command("capture"); return;
-      case "-": return void command("zoom", Math.max(-0.9, tab.zoom - 0.1));
-      case "+": return void command("zoom", Math.min(2, tab.zoom + 0.1));
+      case "-": return void command("zoom", -0.1);
+      case "+": return void command("zoom", 0.1);
       case "i": return void command("focus");
       case "q": return void Emit.send("browser:tabs:close", tab.id);
       case ":": return address.current?.focus();
