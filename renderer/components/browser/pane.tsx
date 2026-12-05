@@ -6,8 +6,10 @@ import { useWorkspace } from "renderer/context/workspace";
 import { Emit } from "renderer/utils/emit";
 import { FocusProvider } from "renderer/context/focus";
 import { uiIcons } from "renderer/utils/icons";
+import { MenuComponent, MenuItemComponent } from "renderer/components/menu";
 import { useBrowserBounds } from "renderer/components/browser/bounds";
 import { useCommandMode } from "renderer/components/browser/commandmode";
+import { ViewportMenuComponent } from "renderer/components/browser/viewport";
 import { SearchEngineMenuComponent, useSearchEngines } from "renderer/components/browser/engines";
 
 export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visible: boolean }) {
@@ -88,10 +90,13 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
                 <TextInput key={search} size="xs" ref={searchInput} onFocus={selectAll} onKeyDown={mode.onTextKey} defaultValue={search} />
               </form>
             </Box>
-            <ActionIcon onClick={() => void command("zoom", -0.1)}><i></i></ActionIcon>
-            {zoom}%
-            <ActionIcon onClick={() => void command("zoom", 0.1)}><i></i></ActionIcon>
-            <ActionIcon onClick={() => void command("devtools")}><i>󱁤</i></ActionIcon>
+            <MenuComponent label={() => <ActionIcon title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
+              <MenuItemComponent closeMenuOnClick={false} style={{ textAlign: "center" }}
+                leftSection={<ActionIcon size="sm" onClick={() => void command("zoom", -0.1)}><i></i></ActionIcon>}
+                rightSection={<ActionIcon size="sm" onClick={() => void command("zoom", 0.1)}><i></i></ActionIcon>}>{zoom}%</MenuItemComponent>
+              <ViewportMenuComponent viewport={viewport} onSelect={device => void command("viewport", device)} />
+              <MenuItemComponent leftSection={<i>󱁤</i>} onClick={() => void command("devtools")}>DevTools</MenuItemComponent>
+            </MenuComponent>
           </div>
           <ActionIcon color={shared ? "violet" : "gray"} disabled={locked} onClick={() => void emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
         </Group>

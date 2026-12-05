@@ -7,7 +7,7 @@ import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
 import { adjacentElementPoint, placeCaret } from "main/browser/cursor";
 import { Emit } from "main/emit";
-import { emulatedViewport } from "main/browser/mcp/viewport";
+import { emulateDevice, emulatedViewport, viewportDevices } from "main/browser/mcp/viewport";
 
 interface Tab {
   view: Electron.WebContentsView;
@@ -36,6 +36,7 @@ class BrowserTabs {
     Emit.on("browser:tabs:move", this.onBrowserTabsMove);
     Emit.on("browser:bounds:update", this.onBrowserBoundsUpdate);
     Emit.on("browser:tab:command", this.onBrowserTabCommand);
+    Emit.on("browser:devices", viewportDevices);
   }
 
   private onBrowserTabsGet = (): IBrowserState => {
@@ -406,6 +407,7 @@ class BrowserTabs {
         if (this.visible === tab) page.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
         break;
       case "zoom": if (typeof arg === "number" && Number.isFinite(arg)) { page.setZoomFactor(Math.min(3, Math.max(0.3, Math.round((page.getZoomFactor() + arg) * 10) / 10))); this.publish(); } break;
+      case "viewport": if (typeof arg === "string" || arg === null) void emulateDevice(page, arg).catch(() => {}); break;
       case "selection": return this.showSelection(tab, arg);
       case "capture": return this.capture(tab, arg);
       case "cursor": {

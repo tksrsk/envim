@@ -189,6 +189,7 @@ export type BrowserTabCommand =
   | [action: "navigate", url: string]
   | [action: "find", text: string, forward?: boolean, origin?: BrowserRectangle]
   | [action: "zoom", step: number]
+  | [action: "viewport", device: string | null]
   | [action: "selection", bounds: BrowserRectangle | null]
   | [action: "capture", bounds?: BrowserRectangle]
   | [action: "cursor", position: { point: BrowserRectangle; selection: BrowserRectangle }]

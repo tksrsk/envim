@@ -45,7 +45,6 @@ export class BrowserTools {
     this.shared = new SharedBrowser(workspace.id, guest => {
       this.playwrightConnection?.remove(guest);
       Dialogs.release(guest.id);
-      void this.viewports.reset(guest);
     }, guest => {
       this.downloads.watch(guest.session);
       Dialogs.claim(guest, {
