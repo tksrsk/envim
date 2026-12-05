@@ -37,6 +37,21 @@ _G.envim_open_file = function (src)
   return true
 end
 
+local follow_win
+
+_G.envim_follow_file = function (src)
+  if vim.fn.getftype(vim.uri_to_fname(src)) == "" then return false end
+
+  if follow_win and vim.api.nvim_win_is_valid(follow_win) then
+    vim.api.nvim_set_current_tabpage(vim.api.nvim_win_get_tabpage(follow_win))
+  else
+    vim.cmd("tab split")
+    follow_win = vim.api.nvim_get_current_win()
+  end
+
+  return vim.api.nvim_win_call(follow_win, function () return envim_open_file(src) end)
+end
+
 vim.cmd([[
   function! EnvimConnect(sync, ...)
     return v:lua.envim_connect(a:sync, a:000)
@@ -44,6 +59,10 @@ vim.cmd([[
 
   function! EnvimOpenFile(src)
     return v:lua.envim_open_file(a:src)
+  endfunction
+
+  function! EnvimFollowFile(src)
+    return v:lua.envim_follow_file(a:src)
   endfunction
 
   function! EnvimReadBlob(path)

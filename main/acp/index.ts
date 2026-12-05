@@ -189,7 +189,7 @@ export class Acp {
     if (this.state.follow === undefined || !uri || uri === this.state.follow || ["completed", "failed"].includes(toolCall.status || "")) return;
 
     this.state.follow = uri;
-    this.workspace.emit.share("neovim:function", "EnvimOpenFile", [uri]);
+    this.workspace.emit.share("neovim:function", "EnvimFollowFile", [uri]);
   }
 
   private onToolCallUpdate(params: AcpSDK.SessionNotification): boolean {
