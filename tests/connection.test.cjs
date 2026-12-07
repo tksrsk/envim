@@ -18,8 +18,8 @@ function setup(setting) {
   let saves = 0;
   let workspaceId = 0;
   const imports = {
-    electron: {},
-    child_process: { spawn: () => ({}) },
+    electron: { dialog: { showMessageBoxSync: () => 0 } },
+    child_process: { spawn: () => ({ once() {} }) },
     neovim: { NeovimClient: class {
       channelId = Promise.resolve(1);
       attach() {}
@@ -135,4 +135,18 @@ test('the last accessed bookmark survives reloading the saved settings file', as
     { name: 'First', path: '/first', selected: true },
     { name: 'Second', path: '/second', selected: false },
   ]);
+});
+
+test('a connection error offers to delete the preset saved under the connection path', async () => {
+  const removed = [];
+  const state = setup({
+    get: () => ({ presets: { '[address]:localhost:1': {} } }),
+    remove: (...args) => removed.push(args),
+  });
+
+  state.Connection.error('address', 'localhost:1');
+  state.Connection.error('address', '/first');
+  await new Promise(setImmediate);
+
+  assert.deepEqual(removed, [['address', 'localhost:1']]);
 });

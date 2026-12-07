@@ -28,44 +28,50 @@ export class Connection {
     return nvim;
   }
 
-  private static command(command: string, bookmark: string, callback: (nvim: NeovimClient) => void) {
+  private static command(command: string, callback: (nvim: NeovimClient) => void) {
     try {
-      const { stdout, stdin } = spawn(command || "nvim", ["--embed"]);
+      const child = spawn(command || "nvim", ["--embed"]);
 
-      callback(Connection.attach(stdout, stdin));
+      child.once("error", () => Connection.error("command", command));
+      callback(Connection.attach(child.stdout, child.stdin));
     } catch (e) {
-      Connection.error("command", bookmark);
+      Connection.error("command", command);
     }
   }
 
-  private static network(address: string, bookmark: string, callback: (nvim: NeovimClient) => void) {
+  private static network(address: string, callback: (nvim: NeovimClient) => void) {
     try {
       const [port, host] = address.split(":").reverse();
       const socket = createConnection({ port: +port, host });
 
+      socket.on("error", () => socket.connecting && Connection.error("address", address));
       socket.setNoDelay();
       callback(Connection.attach(socket, socket));
     } catch (e) {
-      Connection.error("network", bookmark);
+      Connection.error("address", address);
     }
   }
 
-  private static docker(id: string, bookmark: string, callback: (nvim: NeovimClient) => void) {
+  private static docker(id: string, callback: (nvim: NeovimClient) => void) {
     const docker = new Docker;
     const container = docker.getContainer(id);
 
     container.inspect(async (err, info) => {
-      if (err) return Connection.error("docker", bookmark);
+      if (err) return Connection.error("docker", id);
 
-      info?.State.Running || (await container.start());
+      try {
+        info?.State.Running || (await container.start());
+      } catch (e) {
+        return Connection.error("docker", id);
+      }
 
       container.exec({ Cmd: ["nvim", "--embed"], AttachStdin: true, AttachStdout: true }, (e, exec) => {
-        if (e) return Connection.error("docker", bookmark);
-        if (!exec) return Connection.error("docker", bookmark);
+        if (e) return Connection.error("docker", id);
+        if (!exec) return Connection.error("docker", id);
 
         exec.start({ hijack: true, stdin: true, Tty: true }, (e, stream) => {
-          if (e) return Connection.error("docker", bookmark);
-          if (!stream) return Connection.error("docker", bookmark);
+          if (e) return Connection.error("docker", id);
+          if (!stream) return Connection.error("docker", id);
 
           callback(Connection.attach(stream, stream));
         });
@@ -73,20 +79,20 @@ export class Connection {
     });
   }
 
-  private static ssh(uri: string, bookmark: string, callback: (nvim: NeovimClient) => void) {
+  private static ssh(uri: string, callback: (nvim: NeovimClient) => void) {
     const { protocol, hostname, port, username, password, searchParams } = new URL(uri);
     const ssh = new SSHClient;
 
     protocol === "ssh:" && ssh
       .on("ready", () => {
         ssh.exec("nvim --embed", {}, (e, stream) => {
-          if (e) return Connection.error("ssh", bookmark);
+          if (e) return Connection.error("ssh", uri);
 
           callback(Connection.attach(stream, stream));
           stream.on("exit", ssh.end);
         });
       })
-      .on("error", () => Connection.error("ssh", bookmark))
+      .on("error", () => Connection.error("ssh", uri))
       .connect({
         host: hostname,
         port: +(port || 22),
@@ -98,13 +104,13 @@ export class Connection {
       });
   }
 
-  static error(type: string, bookmark: string) {
+  static error(type: string, path: string) {
     const setting = Setting.get();
-    const message = `Connection error occurred : "[${type}]:${bookmark}".\nDelete preset?`;
+    const message = `Connection error occurred : "[${type}]:${path}".\nDelete preset?`;
 
-    if (!setting?.presets[`[${type}]:${bookmark}`]) return;
+    if (!setting?.presets[`[${type}]:${path}`]) return;
     if (Electron.dialog.showMessageBoxSync({ message, buttons: ["Yes", "No"], defaultId: 0 }) === 0) {
-      Setting.remove(type, bookmark);
+      Setting.remove(type, path);
       Emit.share("app:init");
     }
   }
@@ -124,10 +130,10 @@ export class Connection {
     if (next) return attach(next.nvim);
 
     switch (setting.type) {
-      case "command": return Connection.command(setting.path, bookmark, attach);
-      case "address": return Connection.network(setting.path, bookmark, attach);
-      case "docker": return Connection.docker(setting.path, bookmark, attach);
-      case "ssh": return Connection.ssh(setting.path, bookmark, attach);
+      case "command": return Connection.command(setting.path, attach);
+      case "address": return Connection.network(setting.path, attach);
+      case "docker": return Connection.docker(setting.path, attach);
+      case "ssh": return Connection.ssh(setting.path, attach);
     }
   }
 
