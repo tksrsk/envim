@@ -4,6 +4,8 @@ import { EventEmitter } from "events";
 import { Bootstrap } from "main/bootstrap";
 
 export class WorkspaceEmit {
+  private readonly disposed = Promise.withResolvers<undefined>();
+
   constructor(private readonly workspace: string) {}
 
   event(base: string) {
@@ -19,7 +21,11 @@ export class WorkspaceEmit {
   }
 
   on(event: string, callback: (...args: any[]) => unknown) {
-    return Emit.on(this.event(event), callback);
+    return Emit.on(this.event(event), (...args) => {
+      const result = callback(...args);
+
+      return result instanceof Promise ? Promise.race([result, this.disposed.promise]) : result;
+    });
   }
 
   off(event: string) {
@@ -31,6 +37,7 @@ export class WorkspaceEmit {
   }
 
   dispose() {
+    this.disposed.resolve(undefined);
     Emit.offByPrefix(this.workspace);
   }
 }
