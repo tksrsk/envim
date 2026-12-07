@@ -87,12 +87,7 @@ export class Envim {
     return theme;
   }
 
-  private onError = (e: Error | any) => {
-    if (e instanceof Error) {
-      Electron.dialog.showErrorBox("Error", `${e.message}\n${e.stack || ""}`);
-    } else if (e instanceof String) {
-      Electron.dialog.showErrorBox("Error", e.toString());
-    }
-    Connection.disconnect();
+  private onError = (e: unknown) => {
+    Emit.error("Uncaught", e);
   }
 }

@@ -7,22 +7,17 @@ import { useWorkspace } from "renderer/context/workspace";
 import { FocusProvider } from "renderer/context/focus";
 
 import { useApp } from "renderer/context/app";
-import { Emit } from "renderer/utils/emit";
 
-
-import { TablineComponent } from "renderer/components/envim/tabline";
+import { NeovimTablineComponent } from "renderer/components/envim/tabline";
 import { EditorComponent } from "renderer/components/envim/editor";
 import { MessagesComponent } from "renderer/components/envim/messages";
 import { CmdlineComponent } from "renderer/components/envim/cmdline";
 import { PopupmenuComponent } from "renderer/components/envim/popupmenu";
 import { AcpComponent } from "renderer/components/acp";
 import { InputComponent } from "renderer/components/envim/input";
-
-import { BrowserPaneComponent } from "renderer/components/browser/pane";
 import { FormHostComponent } from "renderer/components/form";
 
 interface Props {
-  header: { height: number; paddingLeft: number; paddingRight: number };
   main: { width: number; height: number; };
 }
 
@@ -56,14 +51,13 @@ const styles: { [k: string]: React.CSSProperties } = {
 export function EnvimComponent(props: Props) {
   const [state, setState] = React.useState<States>({ grids: {} });
   const { active, emit, highlights } = useWorkspace();
-  const { setting: { font, options }, grid, mode, browser: { tabs, selected }, acp: { visible: acpVisible }, updateApp } = useApp();
+  const { setting: { font, options }, grid, mode, acp: { visible: acpVisible }, updateApp } = useApp();
   const { col2X, row2Y, x2Col, y2Row } = grid;
   const acp = { width: acpVisible ? 400 : 0, height: props.main.height };
   const editor = { width: col2X(x2Col(props.main.width - acp.width - 8)), height: row2Y(y2Row(props.main.height - 8)) };
   const timer: React.RefObject<number> = React.useRef<number>(0);
   const editorInput = React.useRef<HTMLInputElement>(null);
   const browser = mode === "browser";
-  const tab = tabs.find(tab => tab.id === selected);
 
   React.useEffect(() => {
     highlights.setHighlight("0", true, {  });
@@ -78,33 +72,16 @@ export function EnvimComponent(props: Props) {
   }, []);
 
   React.useEffect(() => {
-    if (!active) return;
-    const show = () => setMode("browser");
-    Emit.on("browser:surface:show", show);
-    return () => Emit.off("browser:surface:show", show);
-  }, [active]);
-
-  React.useEffect(() => {
-    if (active && browser && !tabs.length) focusEditor();
-  }, [tabs.length]);
+    active && !browser && editorInput.current?.focus();
+  }, [browser]);
 
   React.useEffect(() => {
     emit.send("neovim:ui:resize", 0, x2Col(editor.width), y2Row(editor.height));
   }, [editor.width, editor.height]);
 
-  function setMode(next: typeof mode) {
-    updateApp(app => app.mode === next ? app : { ...app, mode: next });
-  }
-
   function focusEditor() {
     editorInput.current?.focus();
-    setMode("editor");
-  }
-
-  function toggleSurface() {
-    if (browser) return focusEditor();
-    if (!tabs.length) void Emit.send("browser:open", "");
-    setMode("browser");
+    updateApp(app => app.mode === "editor" ? app : { ...app, mode: "editor" });
   }
 
   function onNeovimUiHighlightSet(hls: {id: string, ui: boolean, hl: IHighlight}[]) {
@@ -148,10 +125,10 @@ export function EnvimComponent(props: Props) {
   }
 
   return (
-    <FocusProvider>
+    <FocusProvider delegate={active && !browser}>
       <EditorProvider>
         <div style={active ? undefined : styles.offscreen} inert={!active} onMouseUp={onMouseUp}>
-          <TablineComponent {...props.header} onToggleSurface={toggleSurface} onFocusEditor={focusEditor} />
+          <NeovimTablineComponent onFocusEditor={focusEditor} />
           <div className="envim-main" style={props.main}>
             <div className="envim-row">
               <div className="envim-row envim-workspace" style={{
@@ -165,11 +142,6 @@ export function EnvimComponent(props: Props) {
                   <PopupmenuComponent />
                   <InputComponent input={editorInput} />
                 </div>
-                {browser && (
-                  <div className="envim-row envim-surface envim-frame" style={{ ...editor, overflow: "hidden" }}>
-                    {tab && <BrowserPaneComponent key={tab.id} tab={tab} visible={active} />}
-                  </div>
-                )}
                 <CmdlineComponent />
                 <MessagesComponent />
               </div>
@@ -179,7 +151,7 @@ export function EnvimComponent(props: Props) {
             </div>
           </div>
         </div>
-        <FormHostComponent />
+        <FormHostComponent active={active} emit={emit} />
       </EditorProvider>
     </FocusProvider>
   );

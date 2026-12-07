@@ -3,7 +3,6 @@ import { ActionIcon } from "@mantine/core";
 
 import { IFormRequest, schema } from "common/schema";
 
-import { useWorkspace } from "renderer/context/workspace";
 import { Emit } from "renderer/utils/emit";
 import { useApp } from "renderer/context/app";
 import { uiIcons } from "renderer/utils/icons";
@@ -26,15 +25,14 @@ interface Props extends ReturnType<typeof useSearchEngines> {
 }
 
 export function SearchEngineMenuComponent({ url, engines, save, onNavigate, onFocusAddress }: Props) {
-  const { emit } = useWorkspace();
   const icon = engines.some(({ uri }) => uri === url)
     ? { font: "", color: "blue" }
     : { font: "", color: "gray" };
 
   React.useEffect(() => {
-    emit.on("searchengine:save", onEngineSave);
-    return () => emit.off("searchengine:save", onEngineSave);
-  }, [emit]);
+    Emit.on("app:form:searchengine:save", onEngineSave);
+    return () => Emit.off("app:form:searchengine:save", onEngineSave);
+  }, []);
 
   function onEngineSave(original: string | undefined, action?: string, values?: { name: string; uri: string }) {
     if (action !== "delete" && (action !== "save" || !values)) return;
@@ -52,7 +50,7 @@ export function SearchEngineMenuComponent({ url, engines, save, onNavigate, onFo
   function openEngineForm(e: React.MouseEvent, engine?: typeof engines[number]) {
     e.stopPropagation();
 
-    emit.share("form:open", {
+    Emit.share("app:form:open", {
       title: `${uiIcons.search} Search engine`,
       schema: schema.object({ name: schema.string("Name"), uri: schema.string("URI", { description: "Use ${query} for the search terms" }) }, ["name", "uri"]),
       values: engine ?? { name: "", uri: url },
@@ -60,7 +58,7 @@ export function SearchEngineMenuComponent({ url, engines, save, onNavigate, onFo
         { action: "save", name: "Save", color: "blue", font: uiIcons.save, submit: true },
         ...(engine ? [{ action: "delete", name: "Delete", color: "red", font: uiIcons.close }] : []),
       ],
-      reply: { event: "searchengine:save", via: "share", args: [engine?.name] },
+      reply: { event: "app:form:searchengine:save", via: "share", args: [engine?.name] },
     } satisfies IFormRequest);
   }
 

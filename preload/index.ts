@@ -24,9 +24,8 @@ const send = async (event: string, ...args: any[]) => {
     return await Electron.ipcRenderer.invoke(event, ...args);
   } catch (e: any) {
     if (e instanceof Error) {
-      const reg = /^Error invoking remote method '[^']+': /;
-      const contents = [{ hl: "red", content: e.message.replace(reg, "") }];
-      share("neovim:ui:messages:show", [{ kind: "debug", contents }], true);
+      const detail = e.message.replace(/^Error invoking remote method '[^']+': /, "");
+      share("app:notification", "", { source: "app", name: event, kind: "error", detail });
     }
   }
 };

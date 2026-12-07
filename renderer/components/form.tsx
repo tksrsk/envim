@@ -2,7 +2,7 @@ import React from "react";
 import { Button, Checkbox, CloseButton, Group, Modal, NumberInput, PasswordInput, Radio, Stack, Text, TextInput } from "@mantine/core";
 
 import { FocusProvider } from "renderer/context/focus";
-import { useWorkspace } from "renderer/context/workspace";
+import { Emit, WorkspaceEmit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
 
 import { trackMenu } from "renderer/components/menu";
@@ -16,8 +16,7 @@ interface FormProps extends Omit<IFormRequest, "reply"> {
   onReply: (action?: string, values?: unknown) => void;
 }
 
-export function FormHostComponent() {
-  const { active, emit } = useWorkspace();
+export function FormHostComponent({ active, emit, event = "form:open" }: { active: boolean; emit: WorkspaceEmit | typeof Emit; event?: string }) {
   const [queue, setQueue] = React.useState<{ id: number; request: IFormRequest }[]>([]);
   const current = queue[0];
 
@@ -25,9 +24,9 @@ export function FormHostComponent() {
     let id = 0;
     const open = (request: IFormRequest) => setQueue(queue => [...queue, { id: ++id, request }]);
 
-    emit.on("form:open", open);
-    return () => emit.off("form:open", open);
-  }, [emit]);
+    emit.on(event, open);
+    return () => emit.off(event, open);
+  }, [emit, event]);
 
   function reply(action?: string, values?: unknown) {
     const { event, via, args = [] } = current.request.reply;

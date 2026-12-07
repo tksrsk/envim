@@ -2,11 +2,15 @@ import * as McpAppBridge from "@modelcontextprotocol/ext-apps/app-bridge";
 import React from "react";
 import { Anchor, Modal } from "@mantine/core";
 
-import { IMcpApp } from "common/interface";
+import { IMcpApp, INotification } from "common/interface";
 
 import { useWorkspace } from "renderer/context/workspace";
 
 import { Emit } from "renderer/utils/emit";
+
+function notifyError(error: unknown) {
+  Emit.share("app:notification", "", { source: "app", name: "MCP App", kind: "error", detail: error instanceof Error ? error.stack || error.message : String(error) } satisfies INotification);
+}
 
 const SANDBOX_PROXY_HTML = `<!doctype html>
 <html>
@@ -103,7 +107,7 @@ const McpAppFrame = React.memo(({ app, sessionId, onClose }: { app: IMcpApp; ses
 
     nextBridge.connect(new McpAppBridge.PostMessageTransport(contentWindow, contentWindow))
       .then(() => nextBridge.sendSandboxResourceReady({ html: app.resource.text }))
-      .catch(error => console.error("Failed to connect MCP App bridge", error));
+      .catch(notifyError);
   }, [app.resource.text, app.upstreamId, sessionId, onClose, emit]);
 
   React.useEffect(() => {
@@ -145,7 +149,7 @@ const McpAppFrame = React.memo(({ app, sessionId, onClose }: { app: IMcpApp; ses
     sendQueue.current = sendQueue.current
       .then(() => bridge.sendToolInput({ arguments: app.request.arguments || {} }))
       .then(() => bridge.sendToolResult(app.result))
-      .catch(error => console.error("Failed to update MCP App", error));
+      .catch(notifyError);
   }, [app.request, app.result, bridge]);
 
   return <iframe ref={iframe} onLoad={onLoad} sandbox="allow-scripts" srcDoc={SANDBOX_PROXY_HTML} />;

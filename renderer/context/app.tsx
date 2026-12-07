@@ -18,6 +18,11 @@ interface AppState {
   notifications: (INotification & { workspaceId: string })[];
   notificationOpen: boolean;
   history: boolean;
+  workspaces: Record<string, string>;
+  workspaceId: string;
+  cwd: string;
+  tabSlot?: HTMLElement;
+  menuSlot?: HTMLElement;
   debugFilter?: RegExp;
 }
 
@@ -41,7 +46,7 @@ function gridSize({ width, height }: Pick<ISetting["font"], "width" | "height">)
 const AppContext = React.createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: { visible: false, sessions: {} }, notifications: [], notificationOpen: false, history: false }));
+  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: { visible: false, sessions: {} }, notifications: [], notificationOpen: false, history: false, workspaces: {}, workspaceId: "", cwd: "" }));
   const current = React.useRef(app);
 
   const receive = React.useCallback((next: AppState) => {
@@ -51,9 +56,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     const onSetting = (setting: ISetting) => receive({ ...current.current, setting });
+    const onWorkspace = (workspaces: Record<string, string>, workspaceId: string) => receive({ ...current.current, workspaces, workspaceId });
     Emit.on("app:setting", onSetting);
+    Emit.on("app:workspace", onWorkspace);
     Emit.send("app:init");
-    return () => Emit.off("app:setting", onSetting);
+    return () => {
+      Emit.off("app:setting", onSetting);
+      Emit.off("app:workspace", onWorkspace);
+    };
   }, [receive]);
 
   React.useEffect(() => {

@@ -5,6 +5,8 @@ import { rename, writeFile } from "fs/promises";
 
 import { ISetting, settingSchema } from "common/setting";
 
+import { Emit } from "main/emit";
+
 export class Setting {
   private static item: ISetting;
   private static init: boolean = false;
@@ -19,7 +21,7 @@ export class Setting {
       .then(() => writeFile(tmp, json, { encoding: "utf8" }))
       .then(() => rename(tmp, Setting.path));
 
-    Setting.queue = saving.catch(error => console.error("Could not save settings", error));
+    Setting.queue = saving.catch(error => Emit.error("Settings", error));
     return saving;
   }
 
@@ -49,7 +51,7 @@ export class Setting {
           const item: unknown = JSON.parse(readFileSync(Setting.path, "utf8"));
           Setting.item = settingSchema.parse(item);
         } catch (error) {
-          console.error("Could not load settings", error);
+          Emit.error("Settings", error);
         }
       }
     }

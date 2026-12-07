@@ -4,7 +4,6 @@ import { ActionIcon, Badge, Box, Group, NavLink, Popover, Text } from "@mantine/
 import { INotification } from "common/interface";
 
 import { useApp } from "renderer/context/app";
-import { useWorkspace } from "renderer/context/workspace";
 import { Emit, WorkspaceEmit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
 
@@ -12,26 +11,27 @@ import { trackMenu } from "renderer/components/menu";
 
 type Item = INotification & { workspaceId: string };
 
-function itemKey({ workspaceId, source, sessionId }: Item) {
-  return `${workspaceId}:${source}:${sessionId ?? ""}`;
+function itemKey({ workspaceId, source, sessionId, kind, detail }: Item) {
+  return `${workspaceId}:${source}:${sessionId ?? ""}:${kind === "error" ? detail : ""}`;
 }
+
+const kindColors = { waiting: "yellow", done: "green", error: "red" };
+const kindIcons = { waiting: uiIcons.pending, done: uiIcons.success, error: uiIcons.error };
 
 function notificationDetail({ kind, detail }: INotification) {
   return detail || (kind === "waiting" ? "Waiting for input" : "Completed");
 }
 
 export function NotificationComponent() {
-  const { setting, acp: { visible, sessions }, notifications, notificationOpen, updateApp, connect } = useApp();
-  const { active, workspace, workspaces, emit } = useWorkspace();
+  const { setting, acp: { visible, sessions }, notifications, notificationOpen, workspaces, workspaceId: current, updateApp, connect } = useApp();
   const [hover, setHover] = React.useState(false);
   const timer = React.useRef(0);
-  const items = notifications.filter(item => workspaces[item.workspaceId]);
-  const viewing = visible ? sessions[emit.workspaceId] : undefined;
-  const isViewing = ({ workspaceId, source, sessionId }: Item) => workspaceId === emit.workspaceId && (source === "neovim" || sessionId === viewing);
+  const items = notifications.filter(item => !item.workspaceId || workspaces[item.workspaceId]);
+  const viewing = visible ? sessions[current] : undefined;
+  const color = items.some(item => item.kind === "error") ? "red" : "yellow";
+  const isViewing = ({ workspaceId, source, sessionId }: Item) => !!workspaceId && workspaceId === current && (source === "neovim" || sessionId === viewing);
 
   React.useEffect(() => {
-    if (!active) return;
-
     function onNotification(workspaceId: string, notification: INotification) {
       const item = { ...notification, workspaceId };
       if (isViewing(item)) return;
@@ -45,13 +45,11 @@ export function NotificationComponent() {
 
     Emit.on("app:notification", onNotification);
     return () => Emit.off("app:notification", onNotification);
-  }, [active, viewing]);
+  }, [current, viewing]);
 
   React.useEffect(() => {
-    if (!active) return;
-
     updateApp(app => app.notifications.some(isViewing) ? { ...app, notifications: app.notifications.filter(item => !isViewing(item)) } : app);
-  }, [active, viewing]);
+  }, [current, viewing]);
 
   function onEnter() {
     clearTimeout(timer.current);
@@ -67,9 +65,15 @@ export function NotificationComponent() {
     updateApp(app => app.notificationOpen ? { ...app, notificationOpen: false } : app);
   }
 
-  function onOpen({ workspaceId, source, sessionId }: Item) {
+  function onOpen(item: Item) {
+    const { workspaceId, source, sessionId } = item;
+
     onClose();
-    workspaceId === emit.workspaceId || connect(setting, workspaces[workspaceId]);
+    if (source === "app") {
+      updateApp(app => ({ ...app, notifications: app.notifications.filter(other => itemKey(other) !== itemKey(item)) }));
+      return;
+    }
+    workspaceId === current || connect(setting, workspaces[workspaceId]);
     if (source === "neovim") return;
 
     updateApp(app => app.acp.visible ? app : { ...app, acp: { ...app.acp, visible: true } });
@@ -85,23 +89,24 @@ export function NotificationComponent() {
     <Popover opened={items.length > 0 && (notificationOpen || hover)} onDismiss={onClose} position="bottom-end" withArrow shadow="md" width={280}>
       <Popover.Target>
         <Group gap={2} wrap="nowrap" onMouseEnter={onEnter} onMouseLeave={onLeave}>
-          <ActionIcon color={items.length ? "yellow" : "gray"} title="Notifications" aria-label="Notifications" onClick={() => updateApp(app => ({ ...app, notificationOpen: !app.notificationOpen }))}>
+          <ActionIcon color={items.length ? color : "gray"} title="Notifications" aria-label="Notifications" onClick={() => updateApp(app => ({ ...app, notificationOpen: !app.notificationOpen }))}>
             <i>{uiIcons.notification}</i>
           </ActionIcon>
           {items.length > 0 && (
-            <Badge size="xs" color="yellow" variant="light" circle title={`${items.length} notification${items.length === 1 ? "" : "s"}`}>{items.length}</Badge>
+            <Badge size="xs" color={color} variant="light" circle title={`${items.length} notification${items.length === 1 ? "" : "s"}`}>{items.length}</Badge>
           )}
         </Group>
       </Popover.Target>
       <Popover.Dropdown ref={trackMenu} p={4} onMouseEnter={onEnter} onMouseLeave={onLeave}>
         {items.map(item => (
           <NavLink key={itemKey(item)} py={4} px={8} onClick={() => onOpen(item)}
-            leftSection={<Box component="i" c={item.kind === "waiting" ? "yellow" : "green"}>{item.kind === "waiting" ? uiIcons.pending : uiIcons.success}</Box>}
+            leftSection={<Box component="i" c={kindColors[item.kind]}>{kindIcons[item.kind]}</Box>}
             label={<>
-              {workspaces[item.workspaceId] !== workspace && <Text span inherit c="blue">{workspaceName(item.workspaceId)} › </Text>}
+              {item.workspaceId && item.workspaceId !== current && <Text span inherit c="blue">{workspaceName(item.workspaceId)} › </Text>}
               {item.name}
             </>}
-            description={notificationDetail(item)}
+            title={item.kind === "error" ? item.detail : undefined}
+            description={<Text inherit lineClamp={3}>{notificationDetail(item)}</Text>}
             styles={{ label: { fontSize: "var(--mantine-font-size-xs)" }, description: { fontSize: "var(--mantine-font-size-xs)" } }}
           />
         ))}

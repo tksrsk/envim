@@ -1,19 +1,19 @@
 import React from "react";
 
 import type { IBrowserViewport } from "common/interface";
-import { useWorkspace } from "renderer/context/workspace";
+import { useApp } from "renderer/context/app";
 import { Emit } from "renderer/utils/emit";
 import { menuLayoutEvent, menuOverlaps } from "renderer/components/menu";
 
-export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, visible: boolean, tabId: number,
+export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, tabId: number,
   viewport: IBrowserViewport | undefined, zoom: number, onReveal: () => void) {
-  const { active, emit } = useWorkspace();
+  const { workspaceId } = useApp();
   const [snapshot, setSnapshot] = React.useState<{ tabId: number; image: string }>();
   const recapture = React.useRef<() => void>(undefined);
 
   React.useLayoutEffect(() => {
     const element = slot.current;
-    if (!visible || !active || !element) return;
+    if (!element) return;
     let last = "";
     let capturing = false;
     let disposed = false;
@@ -22,7 +22,7 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, v
       if (last === key) return;
       const reveal = last === "null" && rect;
       last = key;
-      void Emit.send("browser:bounds:update", rect, emit.workspaceId).then(() => rect && setSnapshot(undefined));
+      void Emit.send("browser:bounds:update", rect, workspaceId || undefined).then(() => rect && setSnapshot(undefined));
       if (reveal) onReveal();
     }
     function capture(): Promise<void> {
@@ -58,7 +58,7 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, v
       document.removeEventListener(menuLayoutEvent, layout);
       void Emit.send("browser:bounds:update", null);
     };
-  }, [visible, active, tabId, viewport]);
+  }, [workspaceId, tabId, viewport]);
 
   React.useEffect(() => { recapture.current?.(); }, [zoom]);
 

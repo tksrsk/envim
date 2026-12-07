@@ -6,8 +6,6 @@ import { Highlights } from "renderer/utils/highlight";
 import { Canvas } from "renderer/utils/canvas";
 
 interface WorkspaceContextType {
-  workspace: string;
-  workspaces: { [id: string]: string };
   active: boolean;
   emit: WorkspaceEmit;
   highlights: Highlights;
@@ -16,7 +14,7 @@ interface WorkspaceContextType {
 
 const WorkspaceContext = React.createContext<WorkspaceContextType | null>(null);
 
-export const WorkspaceProvider: React.FC<{ workspace: string; workspaces: { [id: string]: string }; active: boolean; workspaceId: string; children: React.ReactNode }> = ({ workspace, workspaces, active, workspaceId, children }) => {
+export const WorkspaceProvider: React.FC<{ active: boolean; workspaceId: string; children: React.ReactNode }> = ({ active, workspaceId, children }) => {
   const { setting: { opacity, options } } = useApp();
   const emit = React.useMemo(() => new WorkspaceEmit(workspaceId), [workspaceId]);
   const [highlights] = React.useState(() => new Highlights(opacity, options.ext_multigrid));
@@ -24,7 +22,7 @@ export const WorkspaceProvider: React.FC<{ workspace: string; workspaces: { [id:
   const canvas = React.useMemo(() => new Canvas(highlights), [highlights]);
 
   return (
-    <WorkspaceContext.Provider value={{ workspace, workspaces, active, emit, highlights, canvas }}>
+    <WorkspaceContext.Provider value={{ active, emit, highlights, canvas }}>
       {children}
     </WorkspaceContext.Provider>
   );

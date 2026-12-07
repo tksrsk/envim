@@ -1,7 +1,5 @@
 import React from "react";
 
-import { useWorkspace } from "renderer/context/workspace";
-
 type FocusTarget = React.RefObject<HTMLElement | null>;
 
 interface FocusContextType {
@@ -46,7 +44,6 @@ let pressed = false;
 export const useFocus = () => React.useContext(FocusContext);
 
 export const FocusProvider: React.FC<FocusProviderProps> = ({ targets, initial, delegate, children }) => {
-  const { active } = useWorkspace();
   const parent = React.useContext(FocusNodeContext);
   const context = React.useContext(FocusContext);
   const node = React.useRef<FocusNode>({ parent, targets: targets ?? [], delegate: null }).current;
@@ -59,7 +56,7 @@ export const FocusProvider: React.FC<FocusProviderProps> = ({ targets, initial, 
   node.initial = initial;
 
   React.useEffect(() => {
-    if (parent || !active) return;
+    if (parent) return;
 
     fallback(node);
     onDocumentFocusChange();
@@ -70,7 +67,7 @@ export const FocusProvider: React.FC<FocusProviderProps> = ({ targets, initial, 
       document.removeEventListener("focus", onDocumentFocusChange, true);
       document.removeEventListener("blur", onDocumentFocusChange, true);
     };
-  }, [active]);
+  }, []);
 
   React.useEffect(() => {
     if (!parent || !delegate) return;

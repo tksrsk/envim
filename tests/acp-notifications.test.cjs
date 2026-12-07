@@ -37,11 +37,11 @@ async function setup(t) {
   const cache = new Map();
   const globalHandlers = new Map();
   const app = {
-    setting: { acp: { customs: [], mcpServers: [] }, bookmarks: [] }, acp: { visible: false, sessions: {}, registry: [] }, notifications: [], notificationOpen: false,
+    setting: { acp: { customs: [], mcpServers: [] }, bookmarks: [] }, acp: { visible: false, sessions: {}, registry: [] }, notifications: [], notificationOpen: false, workspaceId: 'workspace', workspaces: { workspace: '/workspace', other: '/other' },
     updateApp: update => Object.assign(app, update(app)), connect() {},
   };
   function load(name) {
-    if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit, active: true, workspace: '/workspace', workspaces: { workspace: '/workspace', other: '/other' } }) };
+    if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit, active: true }) };
     if (name === 'renderer/context/app') return { useApp: () => app };
     if (name === 'renderer/utils/emit') return {
       Emit: { on: (event, handler) => globalHandlers.set(event, handler), off: event => globalHandlers.delete(event), share() {}, send() {} },
@@ -377,6 +377,37 @@ test('notifications are queued unless that session is on screen, and Open switch
   const sentCount = ui.sent.length;
   const neovim = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('Neovim'));
   await React.act(async () => neovim.click());
+  assert.equal(ui.sent.length, sentCount);
+  await React.act(async () => root.unmount());
+});
+
+test('app errors are listed without a workspace and Open only dismisses them', async t => {
+  const ui = await setup(t);
+  const { NotificationComponent } = ui.load('renderer/components/notification');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = () => React.act(async () => root.render(React.createElement(MantineProvider, { env: 'test', theme }, React.createElement(NotificationComponent))));
+  const error = async detail => {
+    await React.act(async () => ui.globalHandlers.get('app:notification')('', { source: 'app', name: 'Settings', kind: 'error', detail }));
+    await render();
+  };
+  ui.app.workspaceId = '';
+  ui.app.workspaces = {};
+  await render();
+
+  await error('Error: first\n    at stack');
+  await error('Error: second');
+  await error('Error: first\n    at stack');
+  assert.deepEqual(ui.app.notifications.map(item => item.detail), ['Error: second', 'Error: first\n    at stack']);
+  assert.ok(ui.app.notificationOpen);
+
+  const rows = [...document.querySelectorAll('.mantine-NavLink-root')];
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].getAttribute('title'), 'Error: first\n    at stack');
+  const sentCount = ui.sent.length;
+  await React.act(async () => rows[1].click());
+  assert.deepEqual(ui.app.notifications.map(item => item.detail), ['Error: second']);
   assert.equal(ui.sent.length, sentCount);
   await React.act(async () => root.unmount());
 });

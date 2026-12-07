@@ -1,5 +1,5 @@
 import React from "react";
-import { Box, Button, Checkbox, Group, Paper, Radio, ScrollArea, SegmentedControl, SimpleGrid, Slider, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Box, Button, Group, Paper, Radio, ScrollArea, SegmentedControl, SimpleGrid, Slider, Stack, Text, TextInput, Title } from "@mantine/core";
 
 import { ISetting } from "common/interface";
 
@@ -12,6 +12,8 @@ interface Props {
   height: number;
 }
 
+type States = Partial<Pick<ISetting, "type" | "path" | "font" | "opacity">>;
+
 const connectionLabels = [
   { value: "command", label: "Command" },
   { value: "address", label: "Server" },
@@ -21,47 +23,33 @@ const connectionLabels = [
 
 export function SettingComponent (props: Props) {
   const { setting: saved, connect } = useApp();
-  const [state, setState] = React.useState(saved);
-
-  React.useEffect(() => setState(saved), [saved]);
+  const [state, setState] = React.useState<States>({});
+  const setting = { ...saved, ...state };
 
   function onChangeConnection (type: ISetting["type"], path: string) {
-    setState(state => {
-      const { presets, searchengines, ...rest } = state.presets[`[${type}]:${path}`] || { type, path };
+    const { font, opacity } = saved.presets[`[${type}]:${path}`] ?? setting;
 
-      return { ...state, ...rest };
-    });
+    setState({ type, path, font, opacity });
   }
 
   function onChangeFont (font: Partial<ISetting["font"]>) {
-    setState(state => ({ ...state, font: { ...state.font, ...font } }));
-  }
-
-  function onToggleOption (name: string, checked: boolean) {
-    setState(state => ({ ...state, options: { ...state.options, [name]: checked } }));
-  }
-
-  function onSelectBookmark(index: number) {
-    setState(state => ({
-      ...state,
-      bookmarks: state.bookmarks.map((bookmark, i) => ({ ...bookmark, selected: i === index }))
-    }));
+    setState(state => ({ ...state, font: { ...setting.font, ...font } }));
   }
 
   function onSelectPreset(key: string) {
-    setState(({ searchengines, presets, ...state }) => ({ ...state, ...presets[key], searchengines, presets }));
+    onChangeConnection(saved.presets[key].type, saved.presets[key].path);
   }
 
   function onSubmit (e: React.FormEvent) {
-    const { font, bookmarks } = state;
+    const { font } = setting;
 
     e.stopPropagation();
     e.preventDefault();
 
     connect({
-      ...state,
+      ...setting,
       font: { size: font.size, width: Math.floor(font.size * 0.6), height: font.size + font.lspace, lspace: font.lspace, scale: Math.ceil(window.devicePixelRatio) },
-    }, bookmarks.find(({ selected }) => selected)?.path);
+    }, setting.bookmarks.find(({ selected }) => selected)?.path);
   }
 
   function renderSection(title: string, description: string, children: React.ReactNode, span = 1) {
@@ -86,11 +74,9 @@ export function SettingComponent (props: Props) {
     );
   }
 
-  const selectedBookmark = state.bookmarks.findIndex(({ selected }) => selected);
-
   return (
     <ScrollArea style={props}>
-      <Box pos="fixed" inset={0} bg="var(--mantine-color-body)" style={{ zIndex: -1, pointerEvents: "none", opacity: (100 - state.opacity) / 100 }} />
+      <Box pos="fixed" inset={0} bg="var(--mantine-color-body)" style={{ zIndex: -1, pointerEvents: "none", opacity: (100 - setting.opacity) / 100 }} />
       <form style={{ maxWidth: 880, margin: "0 auto", padding: "48px 28px 28px" }} onSubmit={onSubmit}>
         <Group gap={18} mb={28} wrap="nowrap">
           <img src={envimIconUrl} alt="" width={56} height={56} draggable={false} />
@@ -102,43 +88,28 @@ export function SettingComponent (props: Props) {
 
         <SimpleGrid cols={2} spacing="md">
           {renderSection("Connection", "Choose how to connect to Neovim.", <Stack>
-            <SegmentedControl data={connectionLabels} value={state.type} onChange={type => onChangeConnection(type as ISetting["type"], state.path)} style={{ alignSelf: "flex-start" }} />
-            <TextInput label="Neovim path" value={state.path} onChange={e => onChangeConnection(state.type, e.currentTarget.value)} autoFocus spellCheck={false} />
+            <SegmentedControl data={connectionLabels} value={setting.type} onChange={type => onChangeConnection(type as ISetting["type"], setting.path)} style={{ alignSelf: "flex-start" }} />
+            <TextInput label="Neovim path" value={setting.path} onChange={e => onChangeConnection(setting.type, e.currentTarget.value)} autoFocus spellCheck={false} />
           </Stack>, 2)}
 
           {renderSection("Appearance", "Fine-tune your editor’s reading comfort.", <>
-            {renderSlider("Font size", state.font.size, "px", 5, 20, size => onChangeFont({ size }))}
-            {renderSlider("Line spacing", state.font.lspace, "px", 0, 10, lspace => onChangeFont({ lspace }))}
+            {renderSlider("Font size", setting.font.size, "px", 5, 20, size => onChangeFont({ size }))}
+            {renderSlider("Line spacing", setting.font.lspace, "px", 0, 10, lspace => onChangeFont({ lspace }))}
             <Paper bg="var(--mantine-color-default)" p="sm" mb="md">
               <Text size="xs" c="dimmed" mb={8} style={{ letterSpacing: ".12em" }}>PREVIEW</Text>
-              <div style={{ fontFamily: "var(--mantine-font-family-monospace)", overflowWrap: "anywhere", fontSize: state.font.size, lineHeight: `${state.font.size + state.font.lspace}px` }}>
+              <div style={{ fontFamily: "var(--mantine-font-family-monospace)", overflowWrap: "anywhere", fontSize: setting.font.size, lineHeight: `${setting.font.size + setting.font.lspace}px` }}>
                 The quick brown fox<br />
                 jumps over the lazy dog.
               </div>
             </Paper>
-            {renderSlider("Transparency", state.opacity, "%", 0, 50, opacity => setState(state => ({ ...state, opacity })))}
+            {renderSlider("Transparency", setting.opacity, "%", 0, 50, opacity => setState(state => ({ ...state, opacity })))}
           </>)}
 
-          {renderSection("Options", "Choose the Neovim UI features to enable.", <Stack gap="xs">
-            {Object.keys(state.options).map(key => (
-              <Checkbox key={key} label={key} checked={state.options[key]} onChange={e => onToggleOption(key, e.currentTarget.checked)} ff="monospace" />
-            ))}
-          </Stack>)}
-
-          {renderSection("Bookmarks", "Pick a workspace to open.", <ScrollArea.Autosize mah={180}>
-            <Radio.Group value={`${selectedBookmark}`} onChange={value => onSelectBookmark(+value)}>
-              <Stack gap="xs">
-                <Radio value="-1" label="Default workspace" />
-                {state.bookmarks.map((bookmark, i) => <Radio key={i} value={`${i}`} label={bookmark.name.replace(/\//g, " / ")} />)}
-              </Stack>
-            </Radio.Group>
-          </ScrollArea.Autosize>)}
-
           {renderSection("Presets", "Reuse a saved connection setup.", <ScrollArea.Autosize mah={180}>
-            {Object.keys(state.presets).length === 0 && <Text size="sm" c="dimmed">No saved presets yet.</Text>}
-            <Radio.Group value={`[${state.type}]:${state.path}`} onChange={onSelectPreset}>
+            {Object.keys(setting.presets).length === 0 && <Text size="sm" c="dimmed">No saved presets yet.</Text>}
+            <Radio.Group value={`[${setting.type}]:${setting.path}`} onChange={onSelectPreset}>
               <Stack gap="xs">
-                {Object.keys(state.presets).map(key => <Radio key={key} value={key} label={key} />)}
+                {Object.keys(setting.presets).map(key => <Radio key={key} value={key} label={key} />)}
               </Stack>
             </Radio.Group>
           </ScrollArea.Autosize>)}

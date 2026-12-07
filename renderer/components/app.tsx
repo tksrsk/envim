@@ -2,23 +2,26 @@ import React from "react";
 import { MantineProvider } from "@mantine/core";
 
 import { WorkspaceProvider } from "renderer/context/workspace";
+import { FocusProvider } from "renderer/context/focus";
+import { useApp } from "renderer/context/app";
 
 import { Emit } from "renderer/utils/emit";
 import { theme } from "renderer/utils/theme";
 
 import { SettingComponent } from "renderer/components/setting";
 import { EnvimComponent } from "renderer/components/envim";
+import { TablineComponent } from "renderer/components/tabline";
+import { BrowserPaneComponent } from "renderer/components/browser/pane";
+import { FormHostComponent } from "renderer/components/form";
 
 interface States {
-  init: boolean;
   theme: "dark" | "light";
   window: { width: number; height: number; };
-  workspaces: { [id: string]: string };
-  selected: string;
 }
 
 export function AppComponent() {
-  const [state, setState] = React.useState<States>({ init: false, theme: "dark", window: { width: window.innerWidth, height: window.innerHeight }, workspaces: {}, selected: "" });
+  const { workspaces, workspaceId, mode, browser: { tabs, selected }, acp, grid: { col2X, row2Y, x2Col, y2Row }, updateApp } = useApp();
+  const [state, setState] = React.useState<States>({ theme: "dark", window: { width: window.innerWidth, height: window.innerHeight } });
   const overlay = navigator.windowControlsOverlay;
   const [titlebar, setTitlebar] = React.useState(() => overlay?.getTitlebarAreaRect());
   const header = {
@@ -27,6 +30,8 @@ export function AppComponent() {
     paddingRight: (titlebar?.width ? Math.max(0, window.innerWidth - titlebar.right) : 0) + 6,
   };
   const main = { width: state.window.width, height: Math.max(0, state.window.height - header.height) };
+  const surface = { width: main.width - (workspaceId && acp.visible ? 400 : 0), height: main.height };
+  const tab = mode === "browser" ? tabs.find(tab => tab.id === selected) : undefined;
 
   React.useEffect(() => {
     if (!overlay) return;
@@ -46,9 +51,13 @@ export function AppComponent() {
     document.fonts.load("10px Git").then();
     Emit.on("app:resize", onAppResize);
     Emit.on("app:theme", onAppTheme);
-    Emit.on("app:workspace", onAppWorkspace);
+    Emit.on("browser:surface:show", () => updateApp(app => ({ ...app, mode: "browser" })));
     Emit.on("console:log", console.log);
   }, []);
+
+  React.useEffect(() => {
+    tabs.length || updateApp(app => app.mode === "editor" ? app : { ...app, mode: "editor" });
+  }, [tabs.length]);
 
   function onAppResize (width: number, height: number) {
     setState(state => ({ ...state, window: { width, height } }));
@@ -58,23 +67,28 @@ export function AppComponent() {
     setState(state => ({ ...state, theme }));
   }
 
-  function onAppWorkspace(workspaces: { [id: string]: string }, selected: string) {
-    const init = Object.keys(workspaces).length > 0;
-
-    setState(state => ({ ...state, workspaces, selected, init }));
-  }
-
   return (
     <MantineProvider theme={theme} forceColorScheme={state.theme}>
       <div id="theme" className={`theme-${state.theme}`}>
-        {state.init
-          ? Object.entries(state.workspaces).sort(([a], [b]) => a.localeCompare(b)).map(([id, bookmark]) => (
-            <WorkspaceProvider key={id} workspace={bookmark} workspaces={state.workspaces} active={id === state.selected} workspaceId={id}>
-              <EnvimComponent { ...{ header, main } } />
-            </WorkspaceProvider>
-          ))
-          : <SettingComponent {...state.window} />
-        }
+        <FocusProvider>
+          <TablineComponent {...header} theme={state.theme} />
+          {workspaceId
+            ? Object.keys(workspaces).sort().map(id => (
+              <WorkspaceProvider key={id} active={id === workspaceId} workspaceId={id}>
+                <EnvimComponent main={main} />
+              </WorkspaceProvider>
+            ))
+            : <SettingComponent {...main} />
+          }
+          {tab && (
+            <div className="envim-row envim-workspace" style={{ position: "absolute", top: header.height, left: 0, ...surface }}>
+              <div className="envim-row envim-surface envim-frame" style={{ width: col2X(x2Col(surface.width - 8)), height: row2Y(y2Row(surface.height - 8)), overflow: "hidden" }}>
+                <BrowserPaneComponent key={tab.id} tab={tab} />
+              </div>
+            </div>
+          )}
+          <FormHostComponent active emit={Emit} event="app:form:open" />
+        </FocusProvider>
       </div>
     </MantineProvider>
   );

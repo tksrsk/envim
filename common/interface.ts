@@ -134,10 +134,10 @@ export interface IAcpSession {
 }
 
 export interface INotification {
-  source: "agent" | "neovim";
+  source: "agent" | "neovim" | "app";
   sessionId?: string;
   name: string;
-  kind: "waiting" | "done";
+  kind: "waiting" | "done" | "error";
   detail: string;
 }
 

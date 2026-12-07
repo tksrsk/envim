@@ -113,7 +113,7 @@ test('the last accessed bookmark survives reloading the saved settings file', as
   }
 
   const { settingSchema } = load('common/setting.ts', {});
-  const aliases = { electron: { app: { getPath: () => appData } }, 'common/setting': { settingSchema } };
+  const aliases = { electron: { app: { getPath: () => appData } }, 'common/setting': { settingSchema }, 'main/emit': { Emit: { error() {} } } };
   const { Setting } = load('main/setting.ts', aliases);
   const writes = [];
   const { Connection } = setup({

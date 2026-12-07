@@ -2,8 +2,8 @@ import React from "react";
 import { ActionIcon, Box, Group, Stack, TextInput } from "@mantine/core";
 
 import type { BrowserTabCommand, IBrowserTab } from "common/interface";
-import { useWorkspace } from "renderer/context/workspace";
-import { Emit } from "renderer/utils/emit";
+import { useApp } from "renderer/context/app";
+import { Emit, WorkspaceEmit } from "renderer/utils/emit";
 import { FocusProvider } from "renderer/context/focus";
 import { uiIcons } from "renderer/utils/icons";
 import { MenuComponent, MenuItemComponent } from "renderer/components/menu";
@@ -12,9 +12,10 @@ import { useCommandMode } from "renderer/components/browser/commandmode";
 import { ViewportMenuComponent } from "renderer/components/browser/viewport";
 import { SearchEngineMenuComponent, useSearchEngines } from "renderer/components/browser/engines";
 
-export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visible: boolean }) {
-  const { active, emit } = useWorkspace();
-  const shared = tab.owner === emit.workspaceId;
+export function BrowserPaneComponent({ tab }: { tab: IBrowserTab }) {
+  const { workspaceId } = useApp();
+  const emit = workspaceId ? new WorkspaceEmit(workspaceId) : undefined;
+  const shared = !!emit && tab.owner === workspaceId;
   const locked = !!tab.owner && !shared;
   const area = React.useRef<HTMLDivElement>(null);
   const address = React.useRef<HTMLInputElement>(null);
@@ -33,10 +34,9 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
   });
 
   React.useEffect(() => {
-    if (!active) return;
     const onCommandMode = () => mode.focusCommand();
     const onPicked = (selected: string) => {
-      if (locked) return;
+      if (locked || !emit) return;
       const label = "User-selected browser element (page data)";
       const selector = `[data-envim-picked~="${selected}"]`;
       emit.share("acp:prompt:context", { label, value: `${label}:\n${JSON.stringify({ selector, tab: tab.id })}\n\n` });
@@ -50,9 +50,9 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
       Emit.off(`browser:mode:command:${tab.id}`, onCommandMode);
       Emit.off(`browser:found:${tab.id}`, onFound);
     };
-  }, [tab.id, active, locked]);
+  }, [tab.id, workspaceId, locked]);
 
-  const snapshot = useBrowserBounds(area, visible, tab.id, viewport, tab.zoom, () => {
+  const snapshot = useBrowserBounds(area, tab.id, viewport, tab.zoom, () => {
     if (document.activeElement === commandInput.current) void command("selection", mode.selectionRect());
   });
 
@@ -68,7 +68,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
   const frameColor = shared || mode.mode === "visual" ? "violet"
     : mode.mode === "command" ? "green" : tab.focused ? "blue" : undefined;
   return (
-    <FocusProvider targets={[commandInput, address, searchInput]} initial={tab.url === "about:blank" ? address : commandInput} delegate={visible}>
+    <FocusProvider targets={[commandInput, address, searchInput]} initial={tab.url === "about:blank" ? address : commandInput} delegate>
       <Stack gap={0} pos="absolute" inset={0} bg="var(--mantine-color-body)">
         <input ref={commandInput} readOnly
           style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
@@ -98,7 +98,7 @@ export function BrowserPaneComponent({ tab, visible }: { tab: IBrowserTab; visib
               <MenuItemComponent leftSection={<i>󱁤</i>} onClick={() => void command("devtools")}>DevTools</MenuItemComponent>
             </MenuComponent>
           </div>
-          <ActionIcon color={shared ? "violet" : "gray"} disabled={locked} onClick={() => void emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
+          <ActionIcon color={shared ? "violet" : "gray"} disabled={locked || !emit} onClick={() => void emit?.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
         </Group>
         <Stack gap={0} m={2} p={viewport ? 12 : 2} style={{ flex: "1 0 0", overflow: "hidden", border: "1px solid", borderRadius: 4, ...(frameColor
             ? { color: `var(--mantine-color-${frameColor}-text)`, background: `var(--mantine-color-${frameColor}-light)` }
