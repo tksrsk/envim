@@ -31,7 +31,7 @@ export class MockPreview {
   html?: string;
   private pending: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly shared: SharedBrowser, private readonly origin: () => Promise<string>) {}
+  constructor(private readonly shared: SharedBrowser, private readonly url: () => Promise<string>) {}
 
   show(html: unknown, signal: AbortSignal): Promise<string> {
     if (typeof html !== "string" || !html.trim() || Buffer.byteLength(html) > MAX_HTML_BYTES) {
@@ -44,7 +44,7 @@ export class MockPreview {
   }
 
   private async update(html: string, signal: AbortSignal): Promise<string> {
-    const url = `${await this.origin()}${MOCK_PATH}`;
+    const url = await this.url();
     signal.throwIfAborted();
 
     this.html = html;

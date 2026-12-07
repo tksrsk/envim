@@ -49,24 +49,14 @@ test('file tools pass decoded files with their original names and clean up after
   }
 });
 
-test('recordings can be read by ID as consecutive binary chunks', async () => {
+test('recordings are handed over as provided files', async () => {
   const { Downloads } = loadModule('main/browser/mcp/downloads.ts');
-  const downloads = new Downloads(() => {}, () => false);
-  const directory = await mkdtemp(path.join(tmpdir(), 'envim-video-test-'));
-  try {
-    const file = path.join(directory, 'recording.webm');
-    const bytes = Buffer.concat([Buffer.alloc(256 * 1024, 42), Buffer.from('final bytes')]);
-    await writeFile(file, bytes);
-    const [recording] = await downloads.registerVideos([file], new AbortController().signal);
-    assert.deepEqual(downloads.list(), [recording]);
-    const [first, firstData] = await downloads.read(recording.id);
-    const [last, lastData] = await downloads.read(recording.id, JSON.parse(first.text).nextOffset);
-    assert.equal(JSON.parse(last.text).nextOffset, null);
-    assert.deepEqual(Buffer.concat([firstData, lastData].map(item => Buffer.from(item.resource.blob, 'base64'))), bytes);
-    await assert.rejects(downloads.read(recording.id, bytes.length + 1), /within the recording/);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  const provided = [];
+  const downloads = new Downloads(() => {}, () => false, async (file, filename) => { provided.push([file, filename]); return `/nvim/0/${filename}`; });
+  const [recording] = await downloads.registerVideos([__filename], new AbortController().signal);
+  assert.deepEqual(provided, [[__filename, path.basename(__filename)]]);
+  assert.equal(recording.path, `/nvim/0/${path.basename(__filename)}`);
+  assert.deepEqual(downloads.list(), [recording]);
 });
 
 function createTab(url) {
@@ -86,7 +76,7 @@ function createTab(url) {
 class FakePlaywrightWorkspace {
   guests = [];
   selected;
-  constructor(available, open) { this.open = () => open(new AbortController().signal); }
+  constructor(available, open) { this.open = () => open(new AbortController().signal); FakePlaywrightWorkspace.last = this; }
   async sync(guests) {
     this.guests = guests;
     if (!guests.includes(this.selected)) this.selected = guests[0];
@@ -98,8 +88,11 @@ class FakePlaywrightWorkspace {
     if (this.selected === guest) this.selected = this.guests[Math.min(index, this.guests.length - 1)];
   }
   close() {}
+  videos = [];
+  async takeVideoFiles() { return this.videos.splice(0); }
   async callTool(name, args = {}) {
     const { action, index, url, maxResults } = args;
+    if (name === 'browser_start_video' || name === 'browser_stop_video') return { content: [] };
     if (name === 'browser_find') return { content: [{ type: 'text', text: String(maxResults) }] };
     if (name !== 'browser_tabs') return { content: [{ type: 'text', text: this.selected.getURL() }] };
     if (action === 'new' || (action === 'list' && !this.guests.length)) {
@@ -143,20 +136,23 @@ function setup({ openLater = false } = {}) {
   const overrides = {
     electron: { webContents: { fromId: id => tabs[id], getAllWebContents: () => tabs } },
     'main/browser/tabs': { browserTabs },
-    'main/emit': { Emit: { send() {} } },
+    'main/emit': { Emit: { send() {} }, WorkspaceEmit: class {
+      update() {}
+      share(_event, name, args) { return neovim[name](...args); }
+    } },
   };
   overrides['main/browser/mcp/playwright'] = { PlaywrightWorkspace: FakePlaywrightWorkspace };
   const { BrowserTools } = loadModule('main/browser/mcp/tools.ts', overrides, cache);
-  const listeners = {};
   const files = {};
-  const neovim = { tempname: () => `/nvim/${Object.keys(files).length}`, writefile: (lines, file, flags) => { files[file] = [...(flags === 'a' && files[file] || []), ...lines]; } };
-  const service = new BrowserTools({
-    id: 'workspace',
-    emit: {
-      on: (event, listener) => { listeners[event] = listener; }, send() {}, update() {},
-      share: async (event, name, args) => event === 'neovim:function' ? neovim[name](...args) : undefined,
-    },
-  }, async () => 'http://127.0.0.1:1');
+  let temp = 0;
+  const neovim = {
+    tempname: async () => `/nvim/${temp++}`,
+    writefile: (lines, file, flags) => { files[file] = [...(flags === 'a' && files[file] || []), ...lines]; },
+    envim_write_blob: (file, data, append) => { files[file] = Buffer.concat([append ? files[file] : Buffer.alloc(0), Buffer.from(data, 'base64')]); },
+  };
+  const create = id => new BrowserTools(id, async () => 'http://127.0.0.1:1');
+  const service = create('workspace');
+  const listeners = { 'browser:share:toggle': (id, share) => service.toggle(id, share) };
 
   function connect() {
     const handlers = {};
@@ -165,7 +161,7 @@ function setup({ openLater = false } = {}) {
     return Object.assign(html => call('show_mock', { html }), { call });
   }
 
-  return { service, tabs, connect, listeners, owners, files };
+  return { service, tabs, connect, listeners, owners, files, create };
 }
 
 function loadSharedBrowser(guests, open) {
@@ -188,7 +184,7 @@ test('show_mock opens a shared tab on the served page and updates it in place wi
   assert.match(opened.content[0].text, /in new shared tab 0/);
   assert.equal(service.mock.html, '<button>Settings</button>');
   const [tab] = tabs;
-  assert.equal(tab.url, 'http://127.0.0.1:1/mock');
+  assert.equal(tab.url, 'http://127.0.0.1:1/mock/workspace');
   assert.match((await show.call('browser_tabs', { action: 'list' })).content[0].text, /current.*\/mock/);
 
   // Updating reloads the tab at a new revision and keeps the page's state in the fragment.
@@ -196,7 +192,7 @@ test('show_mock opens a shared tab on the served page and updates it in place wi
   assert.match((await show('<button>Preferences</button>')).content[0].text, /Updated the mock preview in shared tab 0/);
   assert.equal(tabs.length, 1);
   assert.equal(tab.reloads, 1);
-  assert.match(tab.url, /\/mock\?revision=[^#]+#settings=open$/);
+  assert.match(tab.url, /\/mock\/workspace\?revision=[^#]+#settings=open$/);
 
   // A tab that is no longer shared is shared again, not duplicated.
   listeners['browser:share:toggle'](tab.id, false);
@@ -442,13 +438,14 @@ test('the workspace browser server serves the tools over MCP to the gateway only
     electron: { webContents: { fromId: () => undefined } },
   };
   overrides['main/browser/tabs'] = { browserTabs: {} };
+  overrides['main/emit'] = { Emit: { on() {} }, WorkspaceEmit: class {} };
   const { BrowserServer } = loadModule('main/browser/mcp/server.ts', overrides);
-  const server = new BrowserServer({ id: 'workspace', emit: { on() {}, send() {} } });
+  const server = new BrowserServer();
 
   try {
-    const url = await server.url();
-    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/browser$/);
-    assert.equal(await server.url(), url);
+    const url = await server.url('workspace');
+    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/browser\/workspace$/);
+    assert.equal(await server.url('workspace'), url);
 
     const client = new Client({ name: 'test', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
@@ -481,22 +478,26 @@ test('the workspace browser server serves the tools over MCP to the gateway only
     await client.close();
 
     // The mock preview is served only once there is one, sandboxed and offline.
-    const origin = url.replace('/mcp/browser', '');
-    assert.equal((await fetch(`${origin}/mock`)).status, 404);
-    server.tools.mock.html = '<p>Mock</p>';
-    const mock = await fetch(`${origin}/mock?revision=1`);
+    const origin = url.replace('/mcp/browser/workspace', '');
+    assert.equal((await fetch(`${origin}/mock/workspace`)).status, 404);
+    server.tools('workspace').mock.html = '<p>Mock</p>';
+    assert.equal((await fetch(`${origin}/mock/other`)).status, 404);
+    const mock = await fetch(`${origin}/mock/workspace?revision=1`);
     assert.equal(mock.status, 200);
     assert.equal(await mock.text(), '<p>Mock</p>');
     assert.match(mock.headers.get('content-security-policy'), /^sandbox allow-scripts; default-src 'none'/);
-    assert.equal((await fetch(`${origin}/mock`, { method: 'POST' })).status, 404);
+    assert.equal((await fetch(`${origin}/mock/workspace`, { method: 'POST' })).status, 404);
 
     // Pages in a browser send Origin, and cannot reach the tools.
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal((await fetch(url, { method: 'POST', headers: { ...headers, Origin: 'https://example.com' }, body })).status, 404);
     assert.equal((await fetch(url.replace('/browser', '/other'), { method: 'POST', headers, body })).status, 404);
+    assert.equal((await fetch(url.replace('/workspace', '/unknown'), { method: 'POST', headers, body })).status, 404);
+    server.release('workspace');
+    assert.equal((await fetch(url, { method: 'POST', headers, body })).status, 404);
   } finally {
-    server.dispose();
+    server.release('workspace');
   }
 });
 
@@ -505,13 +506,12 @@ test('MCP servers pass the browser tools through the gateway only when asked for
     'main/setting': { Setting: { get: () => ({ acp: { mcpServers: [{ enabled: true, server: { name: 'stdio', command: 'tool', args: [], env: [] } }] } }) } },
     'main/envim/workspace': {},
     'main/browser/mcp/tools': { BROWSER_TOOLS_SERVER_NAME: 'envim-browser' },
+    'main/browser/mcp/server': { browserServer: { url: async id => { started++; return `http://127.0.0.1:1/mcp/browser/${id}`; } } },
   });
   const synced = [];
   let started = 0;
   const workspace = {
-    browser: {
-      url: async () => { started++; return 'http://127.0.0.1:1/mcp/browser'; },
-    },
+    id: 'workspace',
     mcpGateway: {
       upstreams: { sync: async servers => { synced.push(servers); return new Map(servers.map((server, i) => [server, { id: `up${i}` }])); } },
       app: { onUpstreamsChanged() {} },
@@ -523,12 +523,44 @@ test('MCP servers pass the browser tools through the gateway only when asked for
     { name: 'stdio', command: 'tool', args: [], env: [] },
     { type: 'http', name: 'envim-browser', url: 'http://127.0.0.1:2/mcp/up0', headers: [] },
   ]);
-  assert.deepEqual(synced[0].map(server => server.url), ['http://127.0.0.1:1/mcp/browser']);
+  assert.deepEqual(synced[0].map(server => server.url), ['http://127.0.0.1:1/mcp/browser/workspace']);
 
   const stdio = [{ name: 'stdio', command: 'tool', args: [], env: [] }];
   assert.deepEqual(await Mcp.servers(workspace, { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: false } } }), stdio);
   assert.deepEqual(await Mcp.servers(workspace), stdio);
   assert.equal(started, 1);
+});
+
+test('each workspace hands over only its own recordings as Neovim files', async () => {
+  const { service, create, files } = setup();
+  const other = create('other');
+  const agent = tools => {
+    const handlers = {};
+    tools.registerTools({ setRequestHandler: (name, handler) => { handlers[name] = handler; } });
+    return name => handlers['tools/call']({ params: { name, arguments: {} } });
+  };
+  const directory = await mkdtemp(path.join(tmpdir(), 'envim-video-test-'));
+  try {
+    const bytes = Buffer.concat([Buffer.alloc(1024 * 1024, 42), Buffer.from('final bytes')]);
+    const file = path.join(directory, 'recording.webm');
+    await writeFile(file, bytes);
+    const call = agent(service);
+    await call('browser_start_video');
+    FakePlaywrightWorkspace.last.videos.push(file);
+    const otherCall = agent(other);
+    await otherCall('browser_start_video');
+
+    assert.equal((await otherCall('browser_stop_video')).content[0].text, 'No videos were recorded.');
+    const { recordings: [recording] } = JSON.parse((await call('browser_stop_video')).content[0].text);
+    assert.match(recording.path, /^\/nvim\/\d+\/recording\.webm$/);
+    assert.deepEqual(files[recording.path], bytes);
+    await assert.rejects(readFile(file), { code: 'ENOENT' });
+    assert.deepEqual(JSON.parse((await call('downloads')).content[0].text), [recording]);
+  } finally {
+    service.dispose();
+    other.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('viewport reads, sets and resets the shared tab size', async () => {

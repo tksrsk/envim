@@ -1,5 +1,5 @@
 import type * as Electron from "electron";
-import { readFile } from "fs/promises";
+import { open, readFile, rm } from "fs/promises";
 import { isCallToolResult, type CallToolResult } from "@modelcontextprotocol/client";
 import type { Server } from "@modelcontextprotocol/server";
 import type { Locator, Page } from "playwright-core";
@@ -9,11 +9,11 @@ import { Downloads, downloadsTool } from "main/browser/mcp/downloads";
 import { runInPage } from "main/browser/mcp/inject";
 import { PlaywrightWorkspace } from "main/browser/mcp/playwright";
 import { defaultFindMaxResults, isFileTool, listPlaywrightTools, playwrightToolNames } from "main/browser/mcp/playwright-tools";
-import { EMPTY_TAB_PATH, MockPreview, showMockTool } from "main/browser/mcp/preview";
+import { EMPTY_TAB_PATH, MOCK_PATH, MockPreview, showMockTool } from "main/browser/mcp/preview";
 import { SharedBrowser, webOrigin } from "main/browser/mcp/sharedbrowser";
 import { BrowserViewports, browserViewportTool } from "main/browser/mcp/viewport";
 import { waitForLoadOrThrow } from "main/browser/mcp/wait";
-import type { Workspace } from "main/envim/workspace";
+import { WorkspaceEmit } from "main/emit";
 
 interface BrowserTab {
   id: number;
@@ -21,6 +21,7 @@ interface BrowserTab {
 }
 
 export const BROWSER_TOOLS_SERVER_NAME = "envim-browser";
+const FILE_CHUNK_BYTES = 1024 * 1024;
 
 function textResult(value: unknown, isError = false): CallToolResult {
   const text = value instanceof Error ? value.message : typeof value === "string" ? value : JSON.stringify(value);
@@ -38,11 +39,14 @@ export class BrowserTools {
   private readonly notify: (message: string) => void;
   private readonly consoleLogs = new Map<string, { path: string; lines: number }>();
 
-  constructor(private readonly workspace: Workspace, private readonly origin: () => Promise<string>) {
+  private readonly emit: WorkspaceEmit;
+
+  constructor(workspaceId: string, private readonly origin: () => Promise<string>) {
+    this.emit = new WorkspaceEmit(workspaceId);
     this.viewports = new BrowserViewports(id => this.shared.has(id));
-    this.notify = title => workspace.emit.update("acp:notice:changed", false, { severity: "info", title });
-    this.downloads = new Downloads(this.notify, guestId => this.shared.has(guestId));
-    this.shared = new SharedBrowser(workspace.id, guest => {
+    this.notify = title => this.emit.update("acp:notice:changed", false, { severity: "info", title });
+    this.downloads = new Downloads(this.notify, guestId => this.shared.has(guestId), (path, filename) => this.neovimFile(path, filename));
+    this.shared = new SharedBrowser(workspaceId, guest => {
       this.playwrightConnection?.remove(guest);
       Dialogs.release(guest.id);
     }, guest => {
@@ -52,17 +56,17 @@ export class BrowserTools {
         onHold: dialog => this.notify(`The agent is answering ${Dialogs.describe(dialog)} in tab ${guest.id}. Stop sharing the tab to answer it yourself.`),
       });
     });
-    this.mock = new MockPreview(this.shared, origin);
+    this.mock = new MockPreview(this.shared, async () => `${await origin()}${MOCK_PATH}/${workspaceId}`);
+  }
 
-    workspace.emit.on("browser:share:toggle", (guestId: number, share: boolean) => {
-      if (!share) return this.shared.revoke(guestId);
+  toggle(guestId: number, share: boolean): void {
+    if (!share) return this.shared.revoke(guestId);
 
-      try {
-        this.shared.share(guestId);
-      } catch (error) {
-        workspace.emit.update("acp:notice:changed", false, { severity: "warning", title: error instanceof Error ? error.message : String(error) });
-      }
-    });
+    try {
+      this.shared.share(guestId);
+    } catch (error) {
+      this.emit.update("acp:notice:changed", false, { severity: "warning", title: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   dispose(): void {
@@ -191,7 +195,7 @@ export class BrowserTools {
       const result = await connection.callTool(name, args);
       if (result.isError) return result;
       const recordings = await this.downloads.registerVideos(await connection.takeVideoFiles(), signal);
-      return textResult(recordings.length ? { recordings, message: "Call downloads with a recording ID to read it." } : "No videos were recorded.");
+      return textResult(recordings.length ? { recordings } : "No videos were recorded.");
     }
     if (name === "browser_stop_recording") return connection.callTool(name, args);
     if (name === "browser_navigate" && !connection.selected) {
@@ -262,7 +266,26 @@ export class BrowserTools {
   }
 
   private neovim(name: string, args: unknown[] = []): Promise<unknown> {
-    return this.workspace.emit.share("neovim:function", name, args);
+    return this.emit.share("neovim:function", name, args);
+  }
+
+  private async neovimFile(source: string, filename: string): Promise<string> {
+    const path = `${await this.neovim("tempname")}/${filename}`;
+    const file = await open(source, "r");
+    try {
+      const buffer = Buffer.alloc(FILE_CHUNK_BYTES);
+      let append = false;
+      for (;;) {
+        const { bytesRead } = await file.read(buffer, 0, buffer.length);
+        if (bytesRead === 0 && append) break;
+        await this.emit.share("neovim:lua", "envim_write_blob", [path, buffer.subarray(0, bytesRead).toString("base64"), append]);
+        append = true;
+      }
+    } finally {
+      await file.close();
+      await rm(source, { force: true });
+    }
+    return path;
   }
 
   registerTools(server: Server): void {
@@ -299,12 +322,7 @@ export class BrowserTools {
         const result = await this.handleDialog(signal, args);
         return isCallToolResult(result) ? result : textResult(result);
       }
-      case downloadsTool.name: {
-        const id = args?.id;
-        if (id === undefined) return textResult(this.downloads.list());
-        if (typeof id !== "string") return textResult("Id must be a download id such as d1.", true);
-        return { content: await this.downloads.read(id, args?.offset) };
-      }
+      case downloadsTool.name: return textResult(this.downloads.list());
       default:
         return playwrightToolNames.has(name) ? this.callPlaywrightTool(signal, name, args ?? {}) :
           textResult(`Unknown tool: ${name}`, true);

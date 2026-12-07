@@ -14,7 +14,7 @@ import { Function } from "main/envim/function";
 import { Grids } from "main/envim/grid";
 import { Messages } from "main/envim/message";
 import { Highlights } from "main/envim/highlight";
-import { BrowserServer } from "main/browser/mcp/server";
+import { browserServer } from "main/browser/mcp/server";
 import { McpGateway } from "main/mcp/gateway";
 
 export class Workspace {
@@ -28,7 +28,6 @@ export class Workspace {
   public readonly clipboard: Clipboard;
   public readonly function: Function;
   public readonly mcpGateway: McpGateway;
-  public readonly browser: BrowserServer;
   public readonly app: App;
   public cwd = "";
 
@@ -62,7 +61,6 @@ export class Workspace {
     this.grids = new Grids(this);
     this.acp = new Acp(this);
     this.mcpGateway = new McpGateway(this);
-    this.browser = new BrowserServer(this);
   }
 
   private onNeovimApi = (fname: string, args: any[]) => {
@@ -130,7 +128,7 @@ export class Workspace {
 
   dispose() {
     this.emit.dispose();
-    this.browser.dispose();
+    browserServer.release(this.id);
     this.mcpGateway.dispose();
   }
 }

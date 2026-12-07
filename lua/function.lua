@@ -55,3 +55,10 @@ end
 _G.envim_read_blob = function (path)
   return vim.base64.encode(vim.fn.readblob(path))
 end
+
+_G.envim_write_blob = function (path, data, append)
+  vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
+  local file = assert(io.open(path, append and "ab" or "wb"))
+  file:write(vim.base64.decode(data))
+  file:close()
+end
