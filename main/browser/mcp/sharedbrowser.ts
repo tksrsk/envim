@@ -50,7 +50,6 @@ export class SharedBrowser {
   share(guestId: number): void {
     const guest = Electron.webContents.fromId(guestId);
     if (!guest || guest.isDestroyed() || !browserTabs.has(guestId)) throw new Error("The browser tab is unavailable.");
-    if (!this.shareable(guest)) throw new Error("This tab is shared with another workspace.");
     if (!this.tabs.has(guestId)) {
       const close = () => this.revoke(guestId);
       this.tabs.set(guestId, { id: guestId, guest,

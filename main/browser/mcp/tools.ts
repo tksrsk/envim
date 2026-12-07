@@ -61,13 +61,8 @@ export class BrowserTools {
   }
 
   toggle(guestId: number, share: boolean): void {
-    if (!share) return this.shared.revoke(guestId);
-
-    try {
-      this.shared.share(guestId);
-    } catch (error) {
-      this.emit.update("acp:notice:changed", false, { severity: "warning", title: error instanceof Error ? error.message : String(error) });
-    }
+    if (share) this.shared.share(guestId);
+    else this.shared.revoke(guestId);
   }
 
   dispose(): void {

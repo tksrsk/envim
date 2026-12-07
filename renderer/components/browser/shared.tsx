@@ -1,5 +1,5 @@
 import React from "react";
-import { Box, Group, Stack, Text, ThemeIcon } from "@mantine/core";
+import { ActionIcon, Box, Group, Stack, Text, ThemeIcon } from "@mantine/core";
 
 import type { IBrowserState, IBrowserTab } from "common/interface";
 import { useApp } from "renderer/context/app";
@@ -16,7 +16,7 @@ export function browserView({ tabs, selected }: IBrowserState, group: string | u
 }
 
 function ThumbnailComponent({ tab, selected, area }: { tab: IBrowserTab; selected: boolean; area: React.RefObject<HTMLDivElement | null> }) {
-  const { updateApp } = useApp();
+  const { workspaceId, updateApp } = useApp();
   const [image, setImage] = React.useState<string>();
 
   React.useEffect(() => {
@@ -43,9 +43,11 @@ function ThumbnailComponent({ tab, selected, area }: { tab: IBrowserTab; selecte
   return (
     <Box pos="relative" h={104} title={tab.title || tab.url} onClick={focus}
       style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6, border: "1px solid var(--mantine-color-default-border)",
-        ...(selected && { borderColor: "var(--mantine-color-blue-filled)", boxShadow: "0 0 0 1px var(--mantine-color-blue-filled)" }) }}>
+        ...(tab.active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
       {image && <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />}
-      {tab.active && <ThemeIcon size="sm" radius="xl" color="violet" pos="absolute" top={4} right={4} title="The agent is working on this tab"><i>{uiIcons.agent}</i></ThemeIcon>}
+      {selected && <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4}><i>󰈈</i></ThemeIcon>}
+      <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={tab.owner !== workspaceId}
+        onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", workspaceId, tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>
     </Box>
   );
 }
