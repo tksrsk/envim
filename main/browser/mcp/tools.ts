@@ -13,6 +13,7 @@ import { EMPTY_TAB_PATH, MOCK_PATH, MockPreview, showMockTool } from "main/brows
 import { SharedBrowser, webOrigin } from "main/browser/mcp/sharedbrowser";
 import { BrowserViewports, browserViewportTool } from "main/browser/mcp/viewport";
 import { waitForLoadOrThrow } from "main/browser/mcp/wait";
+import { browserTabs } from "main/browser/tabs";
 import { WorkspaceEmit } from "main/emit";
 
 interface BrowserTab {
@@ -100,6 +101,7 @@ export class BrowserTools {
     if (!guest || !this.shared.has(guest.id)) {
       throw new Error("No shared tab is selected. Use browser_tabs to open or select one.");
     }
+    browserTabs.setActive(guest.id);
     return { id: guest.id, guest };
   }
 
@@ -126,6 +128,7 @@ export class BrowserTools {
     const connection = await this.playwright(signal);
     const result = await connection.callTool("browser_tabs", params);
     if (result.isError) return result;
+    if (connection.selected) browserTabs.setActive(connection.selected.id);
 
     const ids = connection.guests.map((guest, index) => `${index}: ${guest.id}`).join(", ");
     return ids ? { ...result, content: [...result.content, { type: "text", text: `Envim tab IDs by index: ${ids}` }] } : result;

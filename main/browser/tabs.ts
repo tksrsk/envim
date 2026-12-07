@@ -28,6 +28,7 @@ class BrowserTabs {
   private inputShield?: Electron.WebContentsView;
   private bounds?: Electron.Rectangle;
   private viewer?: string;
+  private readonly active = new Map<string, number>();
 
   constructor() {
     Emit.on("browser:open", async (url: string) => { await this.open(url); });
@@ -49,6 +50,7 @@ class BrowserTabs {
         if (!page || page.isDestroyed()) return [];
         return [{
           id, url: page.getURL(), title: page.getTitle(), favicon: tab.favicon, owner: tab.owner, search: tab.search,
+          active: !!tab.owner && this.active.get(tab.owner) === id,
           focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomFactor(), viewport: emulatedViewport(page) ?? undefined,
         }];
       }),
@@ -67,12 +69,21 @@ class BrowserTabs {
     const tab = this.tabs.get(id);
     if (!tab || tab.owner === owner) return;
 
+    if (tab.owner && this.active.get(tab.owner) === id) this.active.delete(tab.owner);
     tab.owner = owner;
     if (!owner) this.pickAt(tab, undefined, true);
     if (this.visible === tab) {
       if (owner && tab.view.webContents.isFocused()) Bootstrap.win?.webContents.focus();
       this.updateVisibility();
     }
+    this.publish();
+  }
+
+  setActive(id: number): void {
+    const owner = this.tabs.get(id)?.owner;
+    if (!owner || this.active.get(owner) === id) return;
+
+    this.active.set(owner, id);
     this.publish();
   }
 
@@ -229,7 +240,8 @@ class BrowserTabs {
           const child = this.create(options).view.webContents;
           setImmediate(() => {
             if (child.isDestroyed()) return;
-            if (!tab.owner && details.disposition !== "background-tab" && this.visible === tab) this.select(child.id, true);
+            if (tab.owner) void Emit.share("browser:share:toggle", tab.owner, child.id, true);
+            else if (details.disposition !== "background-tab" && this.visible === tab) this.select(child.id, true);
             else this.publish();
           });
           return child;

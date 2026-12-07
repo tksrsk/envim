@@ -14,6 +14,8 @@ interface AppState {
   setting: ISetting;
   mode: "editor" | "browser";
   browser: IBrowserState;
+  browserGroup?: string;
+  browserFocus: Record<string, number>;
   acp: AcpState;
   notifications: (INotification & { workspaceId: string })[];
   notificationOpen: boolean;
@@ -46,7 +48,7 @@ function gridSize({ width, height }: Pick<ISetting["font"], "width" | "height">)
 const AppContext = React.createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, acp: { visible: false, sessions: {} }, notifications: [], notificationOpen: false, history: false, workspaces: {}, workspaceId: "", cwd: "" }));
+  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, browserFocus: {}, acp: { visible: false, sessions: {} }, notifications: [], notificationOpen: false, history: false, workspaces: {}, workspaceId: "", cwd: "" }));
   const current = React.useRef(app);
 
   const receive = React.useCallback((next: AppState) => {

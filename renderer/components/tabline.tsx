@@ -9,6 +9,7 @@ import { Emit, WorkspaceEmit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
 
 import { NotificationComponent } from "renderer/components/notification";
+import { browserView } from "renderer/components/browser/shared";
 import { MenuComponent, MenuItemComponent, TreeMenuItems } from "renderer/components/menu";
 
 const envimIconUrl = new URL("../../assets/envim-icon.png", import.meta.url).href;
@@ -64,7 +65,7 @@ export function TabsComponent({ items, onMove, onAdd }: { items: TabItem[]; onMo
 }
 
 export function TablineComponent({ theme, ...props }: Props) {
-  const { setting, mode, browser, history, workspaces, workspaceId, cwd, updateApp } = useApp();
+  const { setting, mode, browser, browserGroup, browserFocus, history, workspaces, workspaceId, cwd, updateApp } = useApp();
   const { bookmarks, options } = setting;
   const workspace = workspaces[workspaceId];
   const emit = workspaceId ? new WorkspaceEmit(workspaceId) : undefined;
@@ -152,17 +153,26 @@ export function TablineComponent({ theme, ...props }: Props) {
     );
   }
 
-  const browserTabs = browser.tabs.map(tab => {
-    const title = tab.title || "New tab";
+  const view = browserView(browser, browserGroup, browserFocus);
+  const browserTabs = browser.tabs.flatMap((tab, i): (TabItem & { tabId: number })[] => {
+    const { owner } = tab;
+    if (owner === undefined) {
+      const title = tab.title || "New tab";
+      return [{
+        key: tab.id, tabId: tab.id, active: view.group === undefined && browser.selected === tab.id, font: "󰖟", text: title, title,
+        glyph: tab.loading ? <Loader size="1em" /> : <TabFavicon key={tab.favicon} src={tab.favicon} />,
+        onClick: () => { updateApp(app => ({ ...app, browserGroup: undefined })); void Emit.send("browser:tabs:select", tab.id); },
+        onClose: (event: React.MouseEvent) => { event.stopPropagation(); void Emit.send("browser:tabs:close", tab.id); },
+      }];
+    }
+    if (browser.tabs.findIndex(item => item.owner === owner) !== i) return [];
 
-    return {
-      key: tab.id, active: browser.selected === tab.id, font: "󰖟", text: title,
-      title: tab.owner ? `${title} (shared with the agent in ${workspaces[tab.owner]})` : title,
-      glyph: tab.loading ? <Loader size="1em" /> : <TabFavicon key={tab.favicon} src={tab.favicon} />,
-      badge: tab.owner && <Box component="i" c={tab.owner === workspaceId ? "violet" : "dimmed"}>{uiIcons.agent}</Box>,
-      onClick: () => void Emit.send("browser:tabs:select", tab.id),
-      onClose: tab.owner ? undefined : (event: React.MouseEvent) => { event.stopPropagation(); void Emit.send("browser:tabs:close", tab.id); },
-    };
+    const name = workspaces[owner]?.split("/").filter(Boolean).pop() || owner;
+    return [{
+      key: `shared:${owner}`, tabId: tab.id, active: view.group === owner, color: owner === workspaceId ? "violet" : "dimmed", font: uiIcons.agent, text: name,
+      title: `Tabs shared with the agent in ${workspaces[owner] ?? owner}`,
+      onClick: () => updateApp(app => ({ ...app, browserGroup: owner })),
+    }];
   });
 
   return (
@@ -170,7 +180,7 @@ export function TablineComponent({ theme, ...props }: Props) {
       <ActionIcon onClick={toggleSurface}><img src={envimIconUrl} alt="" style={{ width: "1.45em", height: "1.45em" }} /></ActionIcon>
       {mode === "browser"
         ? <TabsComponent items={browserTabs} onAdd={() => void Emit.send("browser:open", "")}
-            onMove={(from, to) => void Emit.send("browser:tabs:move", browser.tabs[from].id, browser.tabs[to].id)} />
+            onMove={(from, to) => void Emit.send("browser:tabs:move", browserTabs[from].tabId, browserTabs[to].tabId)} />
         : <div ref={setTabSlot} style={{ display: "contents" }} />}
       <MenuComponent label={renderBookmark}>
         { query => <>

@@ -176,6 +176,7 @@ export interface IBrowserTab {
   id: number;
   favicon?: string;
   owner?: string;
+  active: boolean;
   focused: boolean;
   url: string;
   title: string;
