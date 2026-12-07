@@ -1,22 +1,17 @@
 import * as Electron from "electron";
 
 import { settingSchema } from "common/setting";
-import { IFormRequest } from "common/schema";
 
 import { Emit } from "main/emit";
 import { Connection } from "main/connection";
 import { Setting } from "main/setting";
 
 export class Envim {
-  private formId = 0;
-  private forms = new Map<number, (result: unknown[]) => void>();
-  private replies = new WeakSet<object>();
-
   constructor() {
     Emit.on("app:init", this.onAppInit);
     Emit.on("app:setting", this.onAppSetting);
     Emit.on("app:theme:native", this.onAppThemeNative);
-    Emit.on("form:request", this.onFormRequest);
+    Emit.on("app:form:preset:delete", this.onAppFormPresetDelete);
     Emit.on("neovim:command", this.onNeovimCommand);
     Emit.on("neovim:connect", this.onNeovimConnect);
     Emit.on("neovim:lua", this.onNeovimLua);
@@ -34,6 +29,13 @@ export class Envim {
 
   private onAppSetting = (input: unknown) => {
     return Setting.set(settingSchema.parse(input));
+  }
+
+  private onAppFormPresetDelete = (type: string, path: string, action?: string) => {
+    if (action !== "delete") return;
+
+    Setting.remove(type, path);
+    this.onAppInit();
   }
 
   private onAppThemeNative = () => {
@@ -54,26 +56,6 @@ export class Envim {
 
   private onNeovimLua = (name: string, args: unknown[]) => {
     return Connection.active()?.emit.share("neovim:lua", name, args);
-  }
-
-  private onFormRequest = (request: Omit<IFormRequest, "reply">) => {
-    const emit = Connection.active()?.emit;
-    const id = ++this.formId;
-
-    if (!emit) return Promise.resolve([]);
-
-    if (!this.replies.has(emit)) {
-      this.replies.add(emit);
-      emit.on("form:reply", (id: number, ...result: unknown[]) => {
-        this.forms.get(id)?.(result);
-        this.forms.delete(id);
-      });
-    }
-
-    return new Promise<unknown[]>(resolve => {
-      this.forms.set(id, resolve);
-      emit.send("form:open", { ...request, reply: { event: "form:reply", via: "send", args: [id] } } satisfies IFormRequest);
-    });
   }
 
   private onNeovimTheme = (theme?: "dark" | "light") => {

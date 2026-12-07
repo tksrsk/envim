@@ -1,4 +1,3 @@
-import * as Electron from "electron";
 import { readFileSync } from "fs";
 import { Readable, Writable } from "stream";
 import { spawn } from "child_process";
@@ -8,6 +7,7 @@ import { Client as SSHClient } from "ssh2";
 import { NeovimClient } from "neovim";
 
 import { ISetting } from "common/interface";
+import { IFormRequest } from "common/schema";
 
 import { Emit } from "main/emit";
 import { Setting } from "main/setting";
@@ -105,14 +105,13 @@ export class Connection {
   }
 
   static error(type: string, path: string) {
-    const setting = Setting.get();
-    const message = `Connection error occurred : "[${type}]:${path}".\nDelete preset?`;
+    if (!Setting.get()?.presets[`[${type}]:${path}`]) return;
 
-    if (!setting?.presets[`[${type}]:${path}`]) return;
-    if (Electron.dialog.showMessageBoxSync({ message, buttons: ["Yes", "No"], defaultId: 0 }) === 0) {
-      Setting.remove(type, path);
-      Emit.share("app:init");
-    }
+    Emit.send("app:form:open", {
+      title: " Connection error", message: `Could not connect to "[${type}]:${path}".\nDelete preset?`,
+      actions: [{ action: "delete", name: "Delete", color: "red", font: "", submit: true }],
+      reply: { event: "app:form:preset:delete", via: "send", args: [type, path] },
+    } satisfies IFormRequest);
   }
 
   static connect(setting: ISetting, bookmark: string) {

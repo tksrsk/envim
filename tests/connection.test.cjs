@@ -18,7 +18,7 @@ function setup(setting) {
   let saves = 0;
   let workspaceId = 0;
   const imports = {
-    electron: { dialog: { showMessageBoxSync: () => 0 } },
+    electron: {},
     child_process: { spawn: () => ({ once() {} }) },
     neovim: { NeovimClient: class {
       channelId = Promise.resolve(1);
@@ -38,6 +38,7 @@ function setup(setting) {
       send: (...args) => notifications.push(args),
       update: (...args) => notifications.push(args),
       share() {},
+      confirm: async () => true,
     } },
     'main/setting': { Setting: setting ?? {
       get: () => saved,
@@ -137,16 +138,12 @@ test('the last accessed bookmark survives reloading the saved settings file', as
   ]);
 });
 
-test('a connection error offers to delete the preset saved under the connection path', async () => {
-  const removed = [];
-  const state = setup({
-    get: () => ({ presets: { '[address]:localhost:1': {} } }),
-    remove: (...args) => removed.push(args),
-  });
+test('a connection error offers to delete the preset saved under the connection path', () => {
+  const state = setup({ get: () => ({ presets: { '[address]:localhost:1': {} } }) });
 
   state.Connection.error('address', 'localhost:1');
   state.Connection.error('address', '/first');
-  await new Promise(setImmediate);
 
-  assert.deepEqual(removed, [['address', 'localhost:1']]);
+  const forms = state.notifications.filter(([event]) => event === 'app:form:open');
+  assert.deepEqual(forms.map(([, form]) => form.reply), [{ event: 'app:form:preset:delete', via: 'send', args: ['address', 'localhost:1'] }]);
 });
