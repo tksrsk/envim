@@ -40,6 +40,7 @@ const initialize = { authMethods: [terminal, { id: 'agent', name: 'Agent' }], ag
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function setup() {
   const handlers = {}, calls = [], sent = [], requests = [];
+  globalSent.length = 0;
   const defaults = async (name, args) => name === 'EnvimAcpStart' ? 'executed' : name === 'jobwait' ? [0] : 0;
   let rpc = defaults;
   const invoke = async (name, args) => { calls.push([name, args]); return rpc(name, args); };
@@ -51,7 +52,7 @@ function setup() {
   const workspace = { id: 'workspace', emit, nvim: { call: invoke }, cwd: '/workspace' };
   const acp = new Acp(workspace);
   const notifications = {};
-  new App({ ...workspace, nvim: { call: async () => [], on: (event, handler) => { notifications[event] = handler; } } });
+  new App({ ...workspace, acp, nvim: { call: async () => [], on: (event, handler) => { notifications[event] = handler; } } });
   let request = async method => method === sdk.methods.agent.initialize ? structuredClone(initialize) : {};
   let closes = 0, connects = 0;
   const makeConnection = () => ({ close: () => { closes++; }, agent: {
@@ -71,7 +72,7 @@ function setup() {
   };
   acp.createStream = () => ({});
   return { acp, calls, sent, requests, handlers, dispatch, defaults, notify: notifications.notification, setRpc: fn => { rpc = fn; }, setRequest: fn => { request = fn; },
-    get notice() { return sent.findLast(([event]) => event === 'acp:notice:changed')?.[2]; },
+    get errors() { return globalSent.filter(([event, , item]) => event === 'app:notification' && item.kind === 'error').map(([, , item]) => item.detail); },
     get closes() { return closes; }, get connects() { return connects; } };
 }
 
@@ -117,7 +118,7 @@ test('failed or interrupted authentication disconnects without restarting either
     await flush();
     assert.equal(h.acp.state.status, 'disconnected');
     assert.equal(h.acp.state.agent, undefined);
-    assert.equal(h.notice, undefined);
+    assert.deepEqual(h.errors, []);
     assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 1);
     assert.equal(h.requests.length, 0);
     assert.equal(cancelled, 1);
@@ -132,7 +133,7 @@ test('terminal startup failure disconnects without reinitializing', async () => 
   h.handlers['acp:auth:authenticate']('terminal');
   await flush();
   assert.equal(h.acp.state.status, 'disconnected');
-  assert.equal(h.notice, undefined);
+  assert.deepEqual(h.errors, []);
   assert.equal(h.acp.state.agent, undefined);
   assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 1);
   assert.equal(h.requests.length, 0);
@@ -203,7 +204,7 @@ test('Neovim + real SDK: failure, cancellation, retry and authenticated session'
     assert.equal(await nvim.executeLua('return _G.envim_acp == nil', []), true);
     assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 2);
     assert.equal(await nvim.call('bufexists', [failedBuffer]), 1);
-    assert.equal(h.notice, undefined);
+    assert.deepEqual(h.errors, []);
     // A new attempt begins only after an explicit user start.
     await h.handlers['acp:agent:start'](fixture);
     await wait(() => h.acp.state.status === 'authenticating' && h.acp.state.initialize);
@@ -214,7 +215,7 @@ test('Neovim + real SDK: failure, cancellation, retry and authenticated session'
     await wait(() => h.acp.state.status === 'disconnected');
     assert.equal(await nvim.executeLua('return _G.envim_acp == nil', []), true);
     assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 4);
-    assert.equal(h.notice, undefined);
+    assert.deepEqual(h.errors, []);
     await h.handlers['acp:agent:start'](fixture);
     await wait(() => h.acp.state.status === 'authenticating' && h.acp.state.initialize);
     h.handlers['acp:auth:authenticate']('fixture-login');
@@ -269,11 +270,9 @@ test('UI start resolves after process launch while initialization is still pendi
   h.setRequest(() => new Promise(resolve => { initialized = resolve; }));
   await h.dispatch['acp:agent:start'](agent);
   assert.equal(h.acp.state.status, 'connecting');
-  h.notify('envim_acp_notice', [{ severity: 'warning', title: 'existing startup warning' }]);
   initialized(structuredClone(initialize));
   await flush();
   assert.equal(h.acp.state.status, 'connected');
-  assert.deepEqual(h.notice, { severity: 'warning', title: 'existing startup warning' });
 });
 
 test('process failure disconnects without publishing an exit-code notice', async () => {
@@ -282,7 +281,7 @@ test('process failure disconnects without publishing an exit-code notice', async
   h.acp.state = { status: 'connecting', agent };
   await h.handlers['acp:exited'](1);
   assert.equal(h.acp.state.status, 'disconnected');
-  assert.equal(h.notice, undefined);
+  assert.deepEqual(h.errors, []);
 });
 
 
@@ -300,7 +299,7 @@ test('normal process successful exit disconnects without an error', () => {
   h.acp.state.status = 'connected';
   h.handlers['acp:exited'](0);
   assert.equal(h.acp.state.status, 'disconnected');
-  assert.equal(h.notice, undefined);
+  assert.deepEqual(h.errors, []);
 });
 
 test('agent authentication records selection while pending and clears it after success', async () => {
@@ -326,7 +325,7 @@ test('failed agent authentication clears selection and stays at authentication c
     assert.equal(h.acp.state.status, 'authenticating');
     assert.equal(h.acp.state.agent.auth, undefined);
     assert.equal(h.acp.state.agent, agent);
-    assert.equal(h.notice.title, error.message);
+    assert.deepEqual(h.errors, [error.message]);
     assert.equal(h.calls.length, 0);
     assert.equal(h.requests.length, 1);
     h.setRequest(async () => ({}));
@@ -457,7 +456,7 @@ test('a loaded child only gains cancel capability from live updates after replay
   assert.deepEqual(notifications, [[sdk.methods.agent.session.cancel, { sessionId: 'child' }]]);
 });
 
-test('session notices use their own event while compaction updates reach message history', () => {
+test('session notices and compaction updates reach message history', () => {
   const h = setup();
   h.acp.state.sessionId = 'active';
   const updates = [
@@ -467,92 +466,30 @@ test('session notices use their own event while compaction updates reach message
     { sessionUpdate: 'compaction_update', compactionId: 'a', status: 'completed' }
   ];
   for (const update of updates) h.acp.onSessionUpdate({ sessionId: 'active', update });
-  h.acp.onSessionUpdate({ sessionId: 'other', update: updates[0] });
-  assert.deepEqual(h.sent.filter(([event]) => event === 'acp:message:added').map(([, value]) => value.update), updates.slice(1));
-  assert.deepEqual(h.notice, updates[0]);
+  assert.deepEqual(h.sent.filter(([event]) => event === 'acp:message:added').map(([, value]) => value.update), updates);
 });
 
-test('application errors and agent notices replace the same notice without entering history', async () => {
+test('application and Neovim-side agent errors are announced as error notifications without entering history', async () => {
   const h = setup();
   h.acp.state.sessionId = 'active';
   h.setRequest(async () => { throw new Error('Prompt failed'); });
   h.acp.sessions.active = { id: 'active' };
   h.handlers['acp:prompt:send']('active', '');
   await flush();
-  assert.deepEqual(h.notice, { severity: 'error', title: 'Prompt failed' });
-  const notice = { sessionUpdate: 'notice', severity: 'warning', title: 'Warning', description: 'Details' };
-  h.acp.onSessionUpdate({ sessionId: 'active', update: notice });
-  assert.deepEqual(h.notice, notice);
-  h.notify('envim_acp_notice', [{ severity: 'error', title: 'Latest error' }]);
-  assert.deepEqual(h.notice, { severity: 'error', title: 'Latest error' });
+  h.notify('envim_acp_error', ['Download failed']);
+  assert.deepEqual(h.errors, ['Prompt failed', 'Download failed']);
   assert.equal(h.sent.filter(([event]) => event === 'acp:message:added').length, 0);
 });
 
-test('abnormal exit preserves the startup notice without a session', () => {
+test('failed launch announces the error received during startup', async () => {
   const h = setup();
-  const notice = { severity: 'error', title: 'Startup failed', description: 'Startup details' };
-  h.notify('envim_acp_notice', [notice]);
-  assert.deepEqual(h.notice, notice);
-  h.handlers['acp:exited'](1);
-  assert.deepEqual(h.notice, notice);
-  assert.equal(h.sent.filter(([event]) => event === 'acp:message:added').length, 0);
-});
-
-test('automatic session listing keeps the current notice', async () => {
-  const h = setup();
-  h.acp.state.initialize.agentCapabilities.sessionCapabilities = { list: {} };
-  h.setRequest(async () => ({ sessions: [] }));
-  const notice = { severity: 'warning', title: 'Startup warning' };
-  h.notify('envim_acp_notice', [notice]);
-
-  h.acp.listSession();
-  await flush();
-
-  assert.equal(h.requests[0][0], sdk.methods.agent.session.list);
-  assert.deepEqual(h.notice, notice);
-});
-
-test('failed launch keeps the notice received during startup', async () => {
-  const h = setup();
-  const notice = { severity: 'error', title: 'Installation failed' };
   h.setRpc(async () => {
-    h.notify('envim_acp_notice', [notice]);
+    h.notify('envim_acp_error', ['Installation failed']);
     return null;
   });
   await h.handlers['acp:agent:start'](agent);
   assert.equal(h.acp.state.status, 'disconnected');
-  assert.deepEqual(h.notice, notice);
-});
-
-test('a new prompt clears the notice after validating the session', async () => {
-  const h = setup();
-  const notice = { severity: 'error', title: 'Previous error' };
-  h.notify('envim_acp_notice', [notice]);
-  h.handlers['acp:prompt:send']('missing', 'Hello');
-  assert.deepEqual(h.notice, notice);
-
-  h.acp.sessions.active = { id: 'active' };
-  h.handlers['acp:prompt:send']('active', 'Hello');
-  await flush();
-
-  assert.equal(h.requests[0][0], sdk.methods.agent.session.prompt);
-  assert.equal(h.notice, undefined);
-});
-
-test('switching sessions locally clears the notice only when the active session changes', async () => {
-  const h = setup();
-  h.acp.state.sessionId = 'active';
-  h.acp.sessions.active = { id: 'active' };
-  h.acp.sessions.other = { id: 'other' };
-  const notice = { severity: 'warning', title: 'Previous session warning' };
-  h.notify('envim_acp_notice', [notice]);
-
-  await h.handlers['acp:session:switch']('active');
-  assert.deepEqual(h.notice, notice);
-  await h.handlers['acp:session:switch']('other');
-  assert.equal(h.acp.state.sessionId, 'other');
-  assert.equal(h.notice, undefined);
-  assert.equal(h.requests.length, 0);
+  assert.deepEqual(h.errors, ['Installation failed']);
 });
 
 function v2Wire(t, respond, nvim = () => undefined) {
@@ -578,7 +515,7 @@ function v2Wire(t, respond, nvim = () => undefined) {
       if (predicate()) return;
       await new Promise(resolve => setTimeout(resolve, 5));
     }
-    assert.fail(`ACP operation timed out; status: ${h.acp.state.status}; notice: ${h.notice?.title}`);
+    assert.fail(`ACP operation timed out; status: ${h.acp.state.status}; errors: ${h.errors.join(', ')}`);
   };
   t.after(() => h.handlers['acp:agent:stop']());
   return { ...h, frames, send, wait, start: () => h.acp.startAgent(agent, 2) };
@@ -771,7 +708,7 @@ test('ACP v2 shows prompts as queued until inserted and drops cancelled ones sil
   await h.wait(() => h.acp.sessions.active.queued.length === 1);
   h.send({ id: prompts[1].id, error: { code: -32800, message: 'Request cancelled' } });
   await h.wait(() => h.acp.sessions.active.queued.length === 0);
-  assert.equal(h.notice, undefined);
+  assert.deepEqual(h.errors, []);
 });
 
 test('ACP v2 falls back on -32022 only when the agent lists version 1 as supported', async t => {
@@ -824,7 +761,7 @@ test('ACP v2 stops a session with session/close and detaches it, treating an unk
   h.handlers['acp:session:action']('s2', 'close');
   await h.wait(() => !h.acp.sessions.s2.loaded);
   assert.equal(h.acp.state.sessionId, undefined);
-  assert.equal(h.notice, undefined);
+  assert.deepEqual(h.errors, []);
   assert.deepEqual(h.frames.filter(frame => frame.method === 'session/close').map(frame => frame.params.sessionId), ['s1', 's2']);
 });
 
@@ -1015,7 +952,7 @@ test('Claude-style ACP v2 auth errors after prompt acceptance open terminal logi
   await h.handlers['acp:session:create']();
   h.handlers['acp:prompt:send']('active', 'hello');
   await h.wait(() => h.acp.state.status === 'authenticating');
-  assert.equal(h.sent.findLast(([event]) => event === 'acp:notice:changed')[2].title, 'Authentication required');
+  assert.ok(h.errors.includes('Authentication required'));
   h.handlers['acp:auth:authenticate']('claude-login');
   await h.wait(() => h.calls.some(([method, args]) => method === 'EnvimAcpStart' && args[0]?.auth));
   const [, [agent]] = h.calls.find(([method, args]) => method === 'EnvimAcpStart' && args[0]?.auth);

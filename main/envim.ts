@@ -1,5 +1,6 @@
 import * as Electron from "electron";
 
+import { INotification } from "common/interface";
 import { settingSchema } from "common/setting";
 
 import { Emit } from "main/emit";
@@ -70,6 +71,6 @@ export class Envim {
   }
 
   private onError = (e: unknown) => {
-    Emit.error("Uncaught", e);
+    Emit.send("app:notification", "", { source: "app", name: "Uncaught", kind: "error", detail: e instanceof Error ? e.stack || e.message : String(e) } satisfies INotification);
   }
 }

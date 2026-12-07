@@ -1,5 +1,5 @@
 import React from "react";
-import { ActionIcon, Alert, Badge, Box, Button, CloseButton, Group, Loader, Menu, Paper, Popover, RingProgress, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, CloseButton, Group, Loader, Menu, Paper, Popover, RingProgress, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
 import { ISetting, IAcpRegistryAgent, IAcpStatus, IAcpSession } from "common/interface";
@@ -18,7 +18,6 @@ import { ElicitationComponent } from "renderer/components/acp/elicitation";
 
 interface State {
   status: IAcpStatus;
-  notice?: AcpSDK.Notice;
   sessions: IAcpSession[];
   messages: AcpSDK.SessionNotification[];
   input: string;
@@ -97,7 +96,6 @@ export function AcpComponent() {
     emit.on("acp:message:replace", onAcpMessageReplace);
     emit.on("acp:messages:reset", onAcpMessagesReset);
     emit.on("acp:session:update", onAcpSessionUpdate);
-    emit.on("acp:notice:changed", onAcpNoticeChanged);
     emit.on("acp:status:changed", onAcpStatusChanged);
     emit.on("acp:setting:save", onAcpSettingSave);
 
@@ -108,7 +106,6 @@ export function AcpComponent() {
       emit.off("acp:message:replace", onAcpMessageReplace);
       emit.off("acp:messages:reset", onAcpMessagesReset);
       emit.off("acp:session:update", onAcpSessionUpdate);
-      emit.off("acp:notice:changed", onAcpNoticeChanged);
       emit.off("acp:status:changed", onAcpStatusChanged);
       emit.off("acp:setting:save", onAcpSettingSave);
     };
@@ -229,10 +226,6 @@ export function AcpComponent() {
 
       return { ...state, sessions, session, messages };
     });
-  }
-
-  function onAcpNoticeChanged(notice?: AcpSDK.Notice) {
-    setState(state => ({ ...state, notice }));
   }
 
   function onAcpStatusChanged(status: IAcpStatus) {
@@ -805,14 +798,6 @@ export function AcpComponent() {
           )}
         </Paper>
 
-        {state.notice && (
-          <Alert variant="light" color={({ error: "red", warning: "yellow" } as Record<string, string>)[state.notice.severity] ?? "blue"} p="xs" className="selectable"
-            icon={<i>{({ error: uiIcons.error, warning: uiIcons.warning } as Record<string, string>)[state.notice.severity] ?? uiIcons.info}</i>}
-            title={state.notice.title} role={state.notice.severity === "error" ? "alert" : "status"}
-          >
-            {state.notice.description}
-          </Alert>
-        )}
         {state.status.elicitation && (
           <ElicitationComponent key={state.status.elicitation.requestId} request={state.status.elicitation} />
         )}

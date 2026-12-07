@@ -140,7 +140,7 @@ export class AcpV1 implements AcpAdapter {
     void connection.agent.notify(AcpSDK.methods.agent.session.cancel, { sessionId }).catch(err => {
       if (connection !== this.connection) return;
       if (!this.host.getSessions()[sessionId]?.subagent) this.host.setState({ ...this.host.getState(), status: "connected" });
-      this.host.setNotice({ severity: "error", title: err instanceof Error ? err.message : String(err) });
+      this.host.notify("error", err instanceof Error ? err.message : String(err), sessionId);
     });
   }
 
@@ -173,7 +173,6 @@ export class AcpV1 implements AcpAdapter {
       this.attachingSessions.set(sessionId, operation);
       const connection = this.connection;
 
-      if (sessionId !== this.host.getState().sessionId) this.host.setNotice();
       this.host.setState({ ...this.host.getState(), status: "processing", sessionId });
       void this.callAgent(method, {
         sessionId, cwd: this.host.workspace.cwd, mcpServers
@@ -192,7 +191,6 @@ export class AcpV1 implements AcpAdapter {
       });
 
     } else {
-      if (sessionId !== this.host.getState().sessionId) this.host.setNotice();
       this.host.setState({ ...this.host.getState(), sessionId });
       this.host.notifySessionUpdate();
     }

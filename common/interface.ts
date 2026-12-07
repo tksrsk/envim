@@ -137,7 +137,7 @@ export interface INotification {
   source: "agent" | "neovim" | "app";
   sessionId?: string;
   name: string;
-  kind: "waiting" | "done" | "error";
+  kind: "waiting" | "done" | "info" | "error";
   detail: string;
 }
 

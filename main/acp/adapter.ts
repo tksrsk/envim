@@ -1,5 +1,5 @@
 import type * as SDK from "@agentclientprotocol/sdk/unstable";
-import type { IAcpSession, IAcpStatus } from "common/interface";
+import type { IAcpSession, IAcpStatus, INotification } from "common/interface";
 import type { Workspace } from "main/envim/workspace";
 
 export const clientInfo = { name: "Envim", title: "Envim Editor", version: "1.0.0" };
@@ -76,7 +76,7 @@ export interface AcpHost {
   getTools(): Record<string, { sessionId: string; update: SDK.ToolCallUpdate }>;
   clearTools(): void;
   setState(state: IAcpStatus): void;
-  setNotice(notice?: SDK.Notice): void;
+  notify(kind: INotification["kind"], detail: string, sessionId?: string): void;
   reportError(error: unknown): void;
   notifySessionUpdate(): void;
   resetChildActivity(sessionId: string, cancel?: boolean): void;

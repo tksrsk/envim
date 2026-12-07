@@ -3,6 +3,7 @@ import { join } from "path";
 import { existsSync, readFileSync } from "fs";
 import { rename, writeFile } from "fs/promises";
 
+import { INotification } from "common/interface";
 import { ISetting, settingSchema } from "common/setting";
 
 import { Emit } from "main/emit";
@@ -21,8 +22,12 @@ export class Setting {
       .then(() => writeFile(tmp, json, { encoding: "utf8" }))
       .then(() => rename(tmp, Setting.path));
 
-    Setting.queue = saving.catch(error => Emit.error("Settings", error));
+    Setting.queue = saving.catch(Setting.error);
     return saving;
+  }
+
+  private static error(error: unknown) {
+    Emit.send("app:notification", "", { source: "app", name: "Settings", kind: "error", detail: error instanceof Error ? error.stack || error.message : String(error) } satisfies INotification);
   }
 
   static set(item: ISetting) {
@@ -51,7 +56,7 @@ export class Setting {
           const item: unknown = JSON.parse(readFileSync(Setting.path, "utf8"));
           Setting.item = settingSchema.parse(item);
         } catch (error) {
-          Emit.error("Settings", error);
+          Setting.error(error);
         }
       }
     }

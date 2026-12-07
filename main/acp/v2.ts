@@ -257,7 +257,6 @@ export class AcpV2 implements AcpAdapter {
   async switchSession(session: IAcpSession) {
     const connection = this.connection;
     if (!connection || this.replays.size) return;
-    this.host.setNotice();
     if (session.loaded) {
       this.selectSession(session.id);
       return;
@@ -337,8 +336,6 @@ export class AcpV2 implements AcpAdapter {
           this.selectSession(sessionId);
           if (state === "idle" && stopReason === "error" && error) {
             this.host.reportError(new V2.RequestError(error.code, error.message, error.data));
-          } else if (previous !== "idle" && state === "idle" && stopReason && stopReason !== "end_turn") {
-            this.host.setNotice({ severity: stopReason === "error" ? "error" : "info", title: stopReason });
           }
         } else {
           this.host.notifySessionUpdate();

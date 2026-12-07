@@ -11,12 +11,16 @@ import { trackMenu } from "renderer/components/menu";
 
 type Item = INotification & { workspaceId: string };
 
-function itemKey({ workspaceId, source, sessionId, kind, detail }: Item) {
-  return `${workspaceId}:${source}:${sessionId ?? ""}:${kind === "error" ? detail : ""}`;
+function isStatus({ kind }: INotification) {
+  return kind === "waiting" || kind === "done";
 }
 
-const kindColors = { waiting: "yellow", done: "green", error: "red" };
-const kindIcons = { waiting: uiIcons.pending, done: uiIcons.success, error: uiIcons.error };
+function itemKey(item: Item) {
+  return `${item.workspaceId}:${item.source}:${item.sessionId ?? ""}:${isStatus(item) ? "" : item.detail}`;
+}
+
+const kindColors = { waiting: "yellow", done: "green", info: "blue", error: "red" };
+const kindIcons = { waiting: uiIcons.pending, done: uiIcons.success, info: uiIcons.info, error: uiIcons.error };
 
 function notificationDetail({ kind, detail }: INotification) {
   return detail || (kind === "waiting" ? "Waiting for input" : "Completed");
@@ -29,7 +33,8 @@ export function NotificationComponent() {
   const items = notifications.filter(item => !item.workspaceId || workspaces[item.workspaceId]);
   const viewing = visible ? sessions[current] : undefined;
   const color = items.some(item => item.kind === "error") ? "red" : "yellow";
-  const isViewing = ({ workspaceId, source, sessionId }: Item) => !!workspaceId && workspaceId === current && (source === "neovim" || sessionId === viewing);
+  const isViewing = ({ workspaceId, source, sessionId, kind, detail }: Item) => (kind === "waiting" || kind === "done" && !detail) &&
+    !!workspaceId && workspaceId === current && (source === "neovim" || sessionId === viewing);
 
   React.useEffect(() => {
     function onNotification(workspaceId: string, notification: INotification) {
@@ -69,15 +74,13 @@ export function NotificationComponent() {
     const { workspaceId, source, sessionId } = item;
 
     onClose();
-    if (source === "app") {
-      updateApp(app => ({ ...app, notifications: app.notifications.filter(other => itemKey(other) !== itemKey(item)) }));
-      return;
-    }
+    updateApp(app => ({ ...app, notifications: app.notifications.filter(other => itemKey(other) !== itemKey(item)) }));
+    if (source === "app") return;
     workspaceId === current || connect(setting, workspaces[workspaceId]);
     if (source === "neovim") return;
 
     updateApp(app => app.acp.visible ? app : { ...app, acp: { ...app.acp, visible: true } });
-    sessions[workspaceId] === sessionId || new WorkspaceEmit(workspaceId).send("acp:session:switch", sessionId);
+    sessionId && sessions[workspaceId] !== sessionId && new WorkspaceEmit(workspaceId).send("acp:session:switch", sessionId);
   }
 
   function workspaceName(workspaceId: string) {
@@ -100,7 +103,7 @@ export function NotificationComponent() {
               {item.workspaceId && item.workspaceId !== current && <Text span inherit c="blue">{workspaceName(item.workspaceId)} › </Text>}
               {item.name}
             </>}
-            title={item.kind === "error" ? item.detail : undefined}
+            title={isStatus(item) ? undefined : item.detail}
             description={<Text inherit lineClamp={3}>{notificationDetail(item)}</Text>}
             styles={{ label: { fontSize: "var(--mantine-font-size-xs)" }, description: { fontSize: "var(--mantine-font-size-xs)" } }}
           />

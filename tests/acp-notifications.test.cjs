@@ -82,7 +82,6 @@ async function setup(t) {
     container,
     receive,
     sent,
-    notice: notice => receive('acp:notice:changed', notice),
     message: (update, sessionId = 'active') => receive('acp:message:added', { sessionId, update }),
     get compactions() { return [...container.querySelectorAll('.envim-collapse')].filter(element => /context/i.test(element.querySelector('button')?.textContent ?? '')); },
     async expandCompaction() {
@@ -94,24 +93,12 @@ async function setup(t) {
 const progress = (fields = {}) => ({ sessionUpdate: 'compaction_update', compactionId: 'a', status: 'in_progress', ...fields });
 const chunk = text => ({ sessionUpdate: 'compaction_summary_chunk', compactionId: 'a', content: { type: 'text', text } });
 
-test('notices render severity and plain text without interpreting HTML', async t => {
-  const ui = await setup(t);
-  for (const [severity, color] of [['info', 'blue'], ['warning', 'yellow'], ['error', 'red'], ['future', 'blue']]) {
-    await ui.notice({ severity, title: severity, description: '<script>example</script>' });
-    const title = [...ui.container.querySelectorAll('.mantine-Alert-title')].find(node => node.textContent === severity);
-    assert.ok(title.closest('[role]').style.getPropertyValue('--alert-color').includes(`-${color}-`));
-    assert.ok(title.closest('[role]').textContent.includes('<script>example</script>'));
-  }
-  assert.equal(ui.container.querySelector('script'), null);
-});
-
-test('compaction updates the original row independently of the notice area', async t => {
+test('compaction updates the original row', async t => {
   const ui = await setup(t);
   await ui.message(progress({ summary: [{ type: 'text', text: 'Summary' }] }));
   const row = ui.compactions[0];
   assert.match(row.textContent, /Compacting context/);
   assert.ok(row.querySelector('.mantine-Loader-root'));
-  await ui.notice({ severity: 'info', title: 'Working' });
   await ui.message(progress({ status: 'completed' }));
   assert.equal(ui.compactions.length, 1);
   assert.equal(ui.compactions[0], row);
@@ -119,8 +106,6 @@ test('compaction updates the original row independently of the notice area', asy
   await ui.expandCompaction();
   assert.match(row.textContent, /Summary/);
   assert.equal(row.querySelector('.mantine-Loader-root'), null);
-  const notice = ui.container.querySelector('.mantine-Alert-title');
-  assert.ok(row.compareDocumentPosition(notice) & window.Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 test('summary chunks create a row, append, and preserve completion', async t => {
@@ -165,38 +150,11 @@ test('matching compaction IDs in another session do not overwrite the active dis
 });
 
 
-test('the notice area replaces the previous notice and clears independently of status', async t => {
-  const ui = await setup(t);
-  await ui.notice({ severity: 'error', title: 'Previous error', description: 'Old detail' });
-  await ui.notice({ severity: 'warning', title: 'Latest warning' });
-  assert.doesNotMatch(ui.container.textContent, /Previous error|Old detail/);
-  assert.equal(ui.container.querySelectorAll('.mantine-Alert-title').length, 1);
-  assert.equal(ui.container.querySelector('.mantine-Alert-title').textContent, 'Latest warning');
-  await ui.receive('acp:status:changed', { status: 'connected', sessionId: 'active' });
-  assert.equal(ui.container.querySelector('.mantine-Alert-title').textContent, 'Latest warning');
-  await ui.notice();
-  assert.equal(ui.container.querySelector('.mantine-Alert-title'), null);
-});
-
-test('notice area is available without a session during startup and authentication', async t => {
-  const ui = await setup(t);
-  for (const status of ['connecting', 'authenticating', 'disconnected']) {
-    await ui.receive('acp:status:changed', { status });
-    await ui.notice({ severity: 'error', title: 'Startup failed' });
-    assert.match(ui.container.querySelector('[role="alert"]').textContent, /Startup failed/);
-  }
-});
-
-test('compaction errors remain in the compaction UI when notices change or clear', async t => {
+test('compaction errors remain in the compaction UI', async t => {
   const ui = await setup(t);
   await ui.message(progress({ status: 'failed', error: 'Compaction failure' }));
-  await ui.notice({ severity: 'warning', title: 'Independent notice' });
   await ui.expandCompaction();
   assert.match(ui.compactions[0].textContent, /Compaction failure/);
-  assert.doesNotMatch(ui.compactions[0].textContent, /Independent notice/);
-  await ui.notice();
-  assert.match(ui.compactions[0].textContent, /Compaction failure/);
-  assert.doesNotMatch(ui.container.textContent, /Independent notice/);
 });
 
 test('renders both plan formats and streams messages in the child transcript', async t => {
@@ -348,8 +306,8 @@ test('notifications are queued unless that session is on screen, and Open switch
   document.body.append(attention);
   const root = createRoot(attention);
   const render = () => React.act(async () => root.render(React.createElement(MantineProvider, { env: 'test', theme }, React.createElement(NotificationComponent))));
-  const receive = async (workspaceId, sessionId, kind, source = 'agent') => {
-    await React.act(async () => ui.globalHandlers.get('app:notification')(workspaceId, { source, sessionId, name: sessionId ?? 'Neovim', kind, detail: '' }));
+  const receive = async (workspaceId, sessionId, kind, source = 'agent', detail = '') => {
+    await React.act(async () => ui.globalHandlers.get('app:notification')(workspaceId, { source, sessionId, name: sessionId ?? 'Neovim', kind, detail }));
     await render();
   };
   const queued = () => ui.app.notifications.map(item => `${item.workspaceId}:${item.sessionId ?? item.source}:${item.kind}`);
@@ -370,14 +328,27 @@ test('notifications are queued unless that session is on screen, and Open switch
   const row = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('other'));
   await React.act(async () => row.click());
   assert.deepEqual(ui.sent.at(-1), ['workspace', 'acp:session:switch', 'other']);
+  assert.deepEqual(queued(), []);
 
   await receive('workspace', undefined, 'waiting', 'neovim');
   await receive('other', undefined, 'waiting', 'neovim');
-  assert.deepEqual(queued(), ['workspace:other:done', 'other:neovim:waiting']);
+  assert.deepEqual(queued(), ['other:neovim:waiting']);
   const sentCount = ui.sent.length;
   const neovim = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('Neovim'));
   await React.act(async () => neovim.click());
   assert.equal(ui.sent.length, sentCount);
+
+  await receive('workspace', 'active', 'error', 'agent', 'Request failed');
+  await receive('workspace', 'active', 'done', 'agent', 'max_tokens');
+  await receive('workspace', undefined, 'error', 'agent', 'Startup failed');
+  assert.deepEqual(queued().slice(-3), ['workspace:active:error', 'workspace:active:done', 'workspace:agent:error']);
+  const startup = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('Startup failed'));
+  await React.act(async () => startup.click());
+  assert.equal(ui.sent.length, sentCount);
+  const cancelled = [...document.querySelectorAll('.mantine-NavLink-root')].find(link => link.textContent.includes('max_tokens'));
+  await React.act(async () => cancelled.click());
+  assert.ok(!queued().includes('workspace:active:done'));
+  assert.ok(!queued().includes('workspace:agent:error'));
   await React.act(async () => root.unmount());
 });
 

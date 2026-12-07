@@ -31,7 +31,7 @@ export class App {
       case "envim_openurl": return args.length && this.openUrl(args[0]);
       case "envim_acp_stdout": return this.workspace.emit.share("acp:stdout", args[0]);
       case "envim_acp_exited": return this.workspace.emit.share("acp:exited", args[0]);
-      case "envim_acp_notice": return this.workspace.emit.update("acp:notice:changed", false, args[0]);
+      case "envim_acp_error": return this.workspace.acp.notify("error", args[0]);
       case "envim_acp_file_add": return this.workspace.emit.send("acp:file:add", args[0]);
       case "envim_acp_terminal_output": return this.workspace.emit.share("acp:terminal:output", args[0]);
       case "envim_acp_terminal_exit": return this.workspace.emit.share("acp:terminal:exit", args[0]);

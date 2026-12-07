@@ -51,10 +51,6 @@ export class Acp {
     this.workspace.emit.on("acp:registry", () => this.loadRegistry());
   }
 
-  private setNotice(notice?: AcpSDK.Notice) {
-    this.workspace.emit.update("acp:notice:changed", false, notice);
-  }
-
   private setState(state: IAcpStatus) {
     this.state = state;
     this.workspace.emit.update("acp:status:changed", false, this.state);
@@ -139,11 +135,6 @@ export class Acp {
       return;
     }
 
-    if (params.update.sessionUpdate === "notice" && sessionId === this.state.sessionId) {
-      this.setNotice(params.update);
-      return;
-    }
-
     if (
       !this.onToolCallUpdate(params) &&
       !this.onPlanUpdate(params) &&
@@ -225,7 +216,6 @@ export class Acp {
 
     const generation = ++this.startGeneration;
     this.jobGeneration = generation;
-    this.setNotice();
     this.setState({ status: agent.auth ? "authenticating" : "connecting", agent });
 
     let result: unknown;
@@ -264,7 +254,7 @@ export class Acp {
       if (!authRequired) this.listSession();
     } catch (err) {
       if (generation !== this.jobGeneration) return;
-      this.setNotice({ severity: "error", title: err instanceof Error ? err.message : String(err) });
+      this.notify("error", err instanceof Error ? err.message : String(err));
       await this.stopAgent();
     }
   }
@@ -275,10 +265,7 @@ export class Acp {
     if (generation === this.startGeneration && this.jobGeneration === undefined) await this.startAgent(agent, 1);
   }
 
-  private onAcpAgentStop = () => {
-    this.setNotice();
-    return this.stopAgent();
-  }
+  private onAcpAgentStop = () => this.stopAgent();
 
   private stopAgent() {
     if (this.stopping) return this.stopping;
@@ -307,7 +294,6 @@ export class Acp {
         this.onAcpAgentStart(selectedAgent);
       });
     } else {
-      this.setNotice();
       this.setState({ ...this.state, agent: selectedAgent });
       const adapter = this.adapter;
       this.perform(adapter => adapter.authenticate(methodId)).then(response => {
@@ -321,7 +307,6 @@ export class Acp {
   private onAcpAuthLogout = () => {
     if (!this.adapter) return;
 
-    this.setNotice();
     this.perform(adapter => adapter.logout()).then(response => {
       if (response) this.setState({ ...this.state, status: "authenticating" });
     });
@@ -392,7 +377,6 @@ export class Acp {
     this.sessions = Object.create(null);
 
     this.setState({ status: "disconnected" });
-    if (code === 0) this.setNotice();
     this.notifySessionUpdate();
     if (restart) {
       const { auth: _, ...agent } = restart;
@@ -438,7 +422,6 @@ export class Acp {
       ...attachments.filter(attachment => attachment.type === "image" ? image : embeddedContext),
     ];
 
-    this.setNotice();
     void this.adapter?.prompt(sessionId, prompt);
   }
 
@@ -466,7 +449,6 @@ export class Acp {
   private onAcpSessionCreate = async () => {
     if (!this.adapter) return;
 
-    this.setNotice();
     const configOptions = [...this.sessionConfig].map(([configId, value]) => ({ configId, value }));
     return this.perform(adapter => adapter.createSession(configOptions)).then(response => {
       if (!response) return;
@@ -652,11 +634,11 @@ export class Acp {
     this.workspace.emit.send("acp:message:added", notification);
   }
 
-  private notifyAttention(sessionId: string, kind: INotification["kind"], detail: string) {
-    const root = this.sessions[this.rootSessionId(sessionId)];
-    if (!root) return;
+  notify(kind: INotification["kind"], detail: string, sessionId?: string) {
+    const root = sessionId ? this.sessions[this.rootSessionId(sessionId)] : undefined;
+    if (sessionId && !root) return;
 
-    Emit.send("app:notification", this.workspace.id, { source: "agent", sessionId: root.id, name: root.name, kind, detail } satisfies INotification);
+    Emit.send("app:notification", this.workspace.id, { source: "agent", sessionId: root?.id, name: root?.name ?? this.state.agent?.name ?? "Agent", kind, detail } satisfies INotification);
   }
 
   private notifySessionUpdate(): void {
@@ -774,7 +756,7 @@ export class Acp {
     if (this.adapter && (authRequired || !this.adapter.keepsSessionsAttached)) {
       this.setState({ ...this.state, status: authRequired || this.state.agent?.auth ? "authenticating" : "connected" });
     }
-    this.setNotice({ severity: "error", title: err instanceof Error ? err.message : String(err) });
+    this.notify("error", err instanceof Error ? err.message : String(err));
   }
 
   private createAdapter(version: 1 | 2): AcpAdapter {
@@ -787,7 +769,7 @@ export class Acp {
       getTools: () => this.tool,
       clearTools: () => { if (active()) this.tool = {}; },
       setState: state => { if (active()) this.setState(state); },
-      setNotice: notice => { if (active()) this.setNotice(notice); },
+      notify: (kind, detail, sessionId) => { if (active()) this.notify(kind, detail, sessionId); },
       reportError: error => { if (active()) this.reportAgentError(error); },
       notifySessionUpdate: () => { if (active()) this.notifySessionUpdate(); },
       resetChildActivity: (id, cancel) => { if (active()) this.resetChildActivity(id, cancel); },
@@ -799,7 +781,7 @@ export class Acp {
       onCreateElicitation: async (params, signal) => active() ? this.onCreateElicitation(params, signal) : { action: "cancel" },
       onCompleteElicitation: params => { if (active()) this.onCompleteElicitation(params); },
       onAuthStatus: status => { if (active()) this.onAuthStatus(status); },
-      onTurnEnd: (id, stopReason) => { if (active()) this.notifyAttention(id, "done", stopReason === "end_turn" ? "" : stopReason); },
+      onTurnEnd: (id, stopReason) => { if (active()) this.notify("done", stopReason === "end_turn" ? "" : stopReason, id); },
     };
     adapter = version === 1 ? new AcpV1(host) : new AcpV2(host);
     return adapter;
@@ -811,7 +793,7 @@ export class Acp {
     params.toolCall._meta = params.toolCall._meta || {};
     params.toolCall._meta.permissionRequest = { requestId, options: params.options };
     this.processToolUpdate(params.sessionId, params.toolCall);
-    this.notifyAttention(params.sessionId, "waiting", params.toolCall.title ?? "");
+    this.notify("waiting", params.toolCall.title ?? "", params.sessionId);
 
     return new Promise(resolve => {
       const cancel = () => this.onAcpPermissionResponse(requestId, "");
@@ -846,7 +828,7 @@ export class Acp {
       };
 
       this.processToolUpdate(params.sessionId, { ...toolCall, _meta: { ...toolCall._meta, elicitationRequest: request } });
-      this.notifyAttention(params.sessionId, "waiting", params.message);
+      this.notify("waiting", params.message, params.sessionId);
     } else {
       this.setState({ ...this.state, elicitation: request });
     }

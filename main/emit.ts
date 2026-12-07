@@ -67,10 +67,6 @@ export class Emit {
     Bootstrap.win?.webContents.send(event, ...args);
   }
 
-  static error(name: string, error: unknown) {
-    Emit.send("app:notification", "", { source: "app", name, kind: "error", detail: error instanceof Error ? error.stack || error.message : String(error) });
-  }
-
   static update(event: string, async: boolean, ...args: any[]) {
     const json = JSON.stringify(args);
     const cache = Emit.cache[event] || { json: "", timer: 0 };

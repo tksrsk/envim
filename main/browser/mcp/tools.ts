@@ -4,6 +4,7 @@ import { isCallToolResult, type CallToolResult } from "@modelcontextprotocol/cli
 import type { Server } from "@modelcontextprotocol/server";
 import type { Locator, Page } from "playwright-core";
 
+import type { INotification } from "common/interface";
 import { Dialogs, type ActionOutcome } from "main/browser/mcp/dialogs";
 import { Downloads, downloadsTool } from "main/browser/mcp/downloads";
 import { runInPage } from "main/browser/mcp/inject";
@@ -14,7 +15,7 @@ import { SharedBrowser, webOrigin } from "main/browser/mcp/sharedbrowser";
 import { BrowserViewports, browserViewportTool } from "main/browser/mcp/viewport";
 import { waitForLoadOrThrow } from "main/browser/mcp/wait";
 import { browserTabs } from "main/browser/tabs";
-import { WorkspaceEmit } from "main/emit";
+import { Emit, WorkspaceEmit } from "main/emit";
 
 interface BrowserTab {
   id: number;
@@ -45,7 +46,7 @@ export class BrowserTools {
   constructor(workspaceId: string, private readonly origin: () => Promise<string>) {
     this.emit = new WorkspaceEmit(workspaceId);
     this.viewports = new BrowserViewports(id => this.shared.has(id));
-    this.notify = title => this.emit.update("acp:notice:changed", false, { severity: "info", title });
+    this.notify = detail => Emit.send("app:notification", workspaceId, { source: "app", name: "Browser", kind: "info", detail } satisfies INotification);
     this.downloads = new Downloads(this.notify, guestId => this.shared.has(guestId), (path, filename) => this.neovimFile(path, filename));
     this.shared = new SharedBrowser(workspaceId, guest => {
       this.playwrightConnection?.remove(guest);
