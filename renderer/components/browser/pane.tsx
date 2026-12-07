@@ -25,9 +25,9 @@ export function BrowserPaneComponent({ tab }: { tab: IBrowserTab }) {
   const viewport = tab.viewport;
   const searchEngines = useSearchEngines();
 
-  function command<T = unknown>(...command: BrowserTabCommand) {
+  const command = React.useCallback(function command<T = unknown>(...command: BrowserTabCommand) {
     return Emit.send<T>("browser:tab:command", tab.id, ...command);
-  }
+  }, [tab.id]);
 
   const mode = useCommandMode({
     tab, area, commandInput, address, searchInput, search, command,

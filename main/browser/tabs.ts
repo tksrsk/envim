@@ -5,7 +5,7 @@ import type { BrowserTabCommand, IBrowserTab, IBrowserState } from "common/inter
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
-import { adjacentElementPoint, placeCaret } from "main/browser/cursor";
+import { elementHints, placeCaret } from "main/browser/cursor";
 import { Emit } from "main/emit";
 import { acquireDebugger } from "main/browser/mcp/cdp";
 import { emulateDevice, emulatedViewport, viewportDevices } from "main/browser/mcp/viewport";
@@ -162,6 +162,7 @@ class BrowserTabs {
     const tab = this.bounds && this.selected !== undefined ? this.tabs.get(this.selected) : undefined;
     if (this.inputShield && !tab?.owner) this.inputShield.setVisible(false);
     if (this.visible && this.visible !== tab) {
+      void this.cursorHints(this.visible, null);
       if (this.visible.selection) void this.showSelection(this.visible, null).catch(() => {});
       if (this.visible.owner) this.pickAt(this.visible);
       if (this.visible.view.webContents.isFocused()) window?.webContents.focus();
@@ -396,19 +397,24 @@ class BrowserTabs {
     });
   }
 
-  private async cursorElement(tab: Tab, movement: { direction: "next" | "previous"; point: unknown }) {
-    if (this.visible !== tab || (movement?.direction !== "next" && movement?.direction !== "previous")) return null;
-    const point = this.pageRect(tab, movement.point);
+  private async cursorHints(tab: Tab, request: Electron.Rectangle | string | null) {
+    if (this.visible !== tab && request !== null) return null;
     const page = tab.view.webContents;
     const window = Bootstrap.win;
-    if (!point || !window || page.isDestroyed()) return null;
+    if (!window || window.isDestroyed() || page.isDestroyed()) return null;
     const zoom = window.webContents.getZoomFactor();
-    const pageZoom = page.getZoomFactor();
-    const target = await page.executeJavaScriptInIsolatedWorld(1001, [{
-      code: `(${adjacentElementPoint.toString()})(${JSON.stringify(point)}, ${pageZoom}, ${movement.direction === "next"})`,
+    let input: Electron.Rectangle | string | null;
+    if (request === null || typeof request === "string") input = request;
+    else {
+      const point = this.pageRect(tab, request);
+      if (!point) return null;
+      input = point;
+    }
+    const result = await page.executeJavaScriptInIsolatedWorld(1001, [{
+      code: `(${elementHints.toString()})(${JSON.stringify(input)}, ${page.getZoomFactor()})`,
     }]).catch(() => null);
-    if (!target || this.visible !== tab) return null;
-    return { x: target.x / zoom, y: target.y / zoom };
+    if (!result || this.visible !== tab) return null;
+    return Array.isArray(result) ? result : { x: result.x / zoom, y: result.y / zoom };
   }
 
   private async find(tab: Tab, text: string, forward: boolean, origin: unknown) {
@@ -431,7 +437,7 @@ class BrowserTabs {
     const tab = this.tabs.get(id);
     if (!tab) return;
     if (tab.owner && action !== "selection" && action !== "capture" && action !== "cursor" &&
-      action !== "cursor-element") return;
+      action !== "cursor-hints") return;
     const page = tab.view.webContents;
     switch (action) {
       case "navigate": if (typeof arg === "string") { void page.loadURL(this.destination(arg)).catch(() => {}); } break;
@@ -455,7 +461,7 @@ class BrowserTabs {
         if (bounds) page.sendInputEvent({ type: "mouseMove", x: bounds.x, y: bounds.y });
         return this.showSelection(tab, selection);
       }
-      case "cursor-element": return this.cursorElement(tab, arg);
+      case "cursor-hints": return this.cursorHints(tab, arg);
       case "cursor-click": {
         if (this.visible !== tab) break;
         const point = this.pageRect(tab, arg);

@@ -22,8 +22,7 @@ interface Options {
 
 export function useCommandMode({ tab, area, commandInput, address, searchInput, search, command }: Options) {
   const { grid } = useApp();
-  const pendingJump = React.useRef(Promise.resolve());
-  const cursorRevision = React.useRef(0);
+  const hints = React.useRef<{ labels?: string[]; prefix: string; selecting?: boolean }>(undefined);
   const [anchor, setAnchor] = React.useState<Anchor>();
   const { active } = useFocus();
   const mode = active && active === commandInput.current ? anchor ? "visual" : "command" : undefined;
@@ -61,7 +60,7 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   }
 
   function move(nextX: number, nextY: number) {
-    cursorRevision.current++;
+    cancelHints();
     placeCursor(nextX, nextY);
   }
 
@@ -72,19 +71,58 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
     void command("cursor", { point, selection: selectionRect() });
   }
 
-  function jumpToElement(direction: "next" | "previous") {
-    const revision = cursorRevision.current;
-    pendingJump.current = pendingJump.current.then(async () => {
-      if (revision !== cursorRevision.current) return;
-      const target = await command<{ x: number; y: number } | null>("cursor-element", { direction, point: cursorRect() });
-      if (target && revision === cursorRevision.current) placeCursor(target.x, target.y);
-    }).catch(() => {});
+  function cancelHints() {
+    if (!hints.current) return;
+    hints.current = undefined;
+    void command("cursor-hints", null).catch(() => {});
+  }
+
+  React.useEffect(() => () => {
+    if (!hints.current) return;
+    hints.current = undefined;
+    void command("cursor-hints", null).catch(() => {});
+  }, [tab.id, tab.url, command]);
+
+  function showHints() {
+    const session: NonNullable<typeof hints.current> = { prefix: "" };
+    hints.current = session;
+    void command<string[] | null>("cursor-hints", cursorRect()).catch(() => null).then(labels => {
+      if (hints.current !== session) return;
+      if (labels?.length) session.labels = labels;
+      else hints.current = undefined;
+    });
+  }
+
+  function onHintKey(event: React.KeyboardEvent<HTMLInputElement>, session: NonNullable<typeof hints.current>) {
+    if (event.repeat) return;
+    if (event.key === "Escape") return cancelHints();
+    if (event.ctrlKey || event.metaKey || event.altKey) return cancelHints();
+    if (!session.labels || session.selecting || event.key.length !== 1) return;
+
+    const prefix = session.prefix + event.key.toLowerCase();
+    if (!session.labels.some(label => label.startsWith(prefix))) return cancelHints();
+    session.prefix = prefix;
+    session.selecting = session.labels.includes(prefix);
+    void command<{ x: number; y: number } | null>("cursor-hints", prefix).then(target => {
+      if (!session.labels?.includes(prefix) || hints.current !== session) return;
+      hints.current = undefined;
+      if (target) placeCursor(target.x, target.y);
+    }).catch(() => {
+      if (hints.current === session) cancelHints();
+    });
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || event.key === "Tab") return;
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Tab") return cancelHints();
     event.preventDefault();
     event.stopPropagation();
+    if (hints.current) {
+      if (event.ctrlKey || event.metaKey || event.altKey || (event.key !== "w" && event.key !== "b")) {
+        return onHintKey(event, hints.current);
+      }
+      cancelHints();
+    }
     const { x, y, width, height } = cursorRect();
 
     if (event.ctrlKey || event.metaKey) {
@@ -110,8 +148,9 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
       case "L": return move(x, bottom);
       case "0": return move(0, y);
       case "$": return move(right, y);
-      case "b": return jumpToElement("previous");
-      case "w": return jumpToElement("next");
+      case "b": return move(x - width * 15, y);
+      case "w": return move(x + width * 15, y);
+      case "f": if (!event.repeat) showHints(); return;
       case "n": case "N": return void (search ? command("find", search, event.key === "n") : command("stop-find"));
       case "g": case "G":
         void command("scroll-edge", event.key === "g" ? "top" : "bottom");
@@ -137,17 +176,11 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
       case ":": return address.current?.focus();
       case "/": return searchInput.current?.focus();
       case "Escape":
-        cursorRevision.current++;
         if (!anchor) void command("send-escape");
         setAnchor(undefined);
         void command("selection", cursorRect());
         return void command(tab.loading ? "stop" : "stop-find");
-      case "Enter": {
-        const revision = cursorRevision.current;
-        return void pendingJump.current.then(async () => {
-          if (revision === cursorRevision.current) await command("cursor-click", cursorRect());
-        }).catch(() => {});
-      }
+      case "Enter": return void command("cursor-click", cursorRect());
     }
   }
 
@@ -156,7 +189,7 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   }
 
   function onBlur() {
-    cursorRevision.current++;
+    cancelHints();
     setAnchor(undefined);
     void command("selection", null);
   }
