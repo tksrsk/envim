@@ -1,5 +1,5 @@
 import React from "react";
-import { ActionIcon, Badge, Box, Group, NavLink, Popover, Text } from "@mantine/core";
+import { ActionIcon, Box, NavLink, Popover, Text } from "@mantine/core";
 
 import { INotification } from "common/interface";
 
@@ -88,14 +88,9 @@ export function NotificationComponent() {
   return (
     <Popover opened={items.length > 0 && (notificationOpen || hover)} onDismiss={onClose} position="bottom-end" withArrow shadow="md" width={280}>
       <Popover.Target>
-        <Group gap={2} wrap="nowrap" onMouseEnter={onEnter} onMouseLeave={onLeave}>
-          <ActionIcon color={items.length ? color : "gray"} title="Notifications" aria-label="Notifications" onClick={() => updateApp(app => ({ ...app, notificationOpen: !app.notificationOpen }))}>
-            <i>{uiIcons.notification}</i>
-          </ActionIcon>
-          {items.length > 0 && (
-            <Badge size="xs" color={color} variant="light" circle title={`${items.length} notification${items.length === 1 ? "" : "s"}`}>{items.length}</Badge>
-          )}
-        </Group>
+        <ActionIcon color={items.length ? color : "gray"} title="Notifications" aria-label="Notifications" onMouseEnter={onEnter} onMouseLeave={onLeave} onClick={() => updateApp(app => ({ ...app, notificationOpen: !app.notificationOpen }))}>
+          <i>{uiIcons.notification}</i>
+        </ActionIcon>
       </Popover.Target>
       <Popover.Dropdown ref={trackMenu} p={4} onMouseEnter={onEnter} onMouseLeave={onLeave}>
         {items.map(item => (
