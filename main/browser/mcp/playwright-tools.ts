@@ -164,7 +164,7 @@ async function listTools() {
       return {
         ...tool,
         ...(tool.name === "browser_start_video" ? { description: "Start video recording across this session's shared tabs." } : {}),
-        ...(tool.name === "browser_stop_video" ? { description: "Stop video recording and return file IDs for the downloads tool." } : {}),
+        ...(tool.name === "browser_stop_video" ? { description: "Stop video recording and return the paths of the saved recordings." } : {}),
         inputSchema: { ...tool.inputSchema, properties },
       };
     });
