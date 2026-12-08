@@ -2,12 +2,10 @@ import type * as Electron from "electron";
 import { open, readFile, rm } from "fs/promises";
 import { isCallToolResult, type CallToolResult } from "@modelcontextprotocol/client";
 import type { Server } from "@modelcontextprotocol/server";
-import type { Locator, Page } from "playwright-core";
 
 import type { INotification } from "common/interface";
 import { Dialogs, type ActionOutcome } from "main/browser/mcp/dialogs";
 import { Downloads, downloadsTool } from "main/browser/mcp/downloads";
-import { runInPage } from "main/browser/mcp/inject";
 import { PlaywrightWorkspace } from "main/browser/mcp/playwright";
 import { defaultFindMaxResults, isFileTool, listPlaywrightTools, playwrightToolNames } from "main/browser/mcp/playwright-tools";
 import { EMPTY_TAB_PATH, MOCK_PATH, MockPreview, showMockTool } from "main/browser/mcp/preview";
@@ -24,6 +22,7 @@ interface BrowserTab {
 
 export const BROWSER_TOOLS_SERVER_NAME = "envim-browser";
 const FILE_CHUNK_BYTES = 1024 * 1024;
+const SETTLE_MS = 3000;
 
 function textResult(value: unknown, isError = false): CallToolResult {
   const text = value instanceof Error ? value.message : typeof value === "string" ? value : JSON.stringify(value);
@@ -40,6 +39,7 @@ export class BrowserTools {
   private readonly downloads: Downloads;
   private readonly notify: (message: string) => void;
   private readonly consoleLogs = new Map<string, { path: string; lines: number }>();
+  private readonly settling = new Map<Electron.WebContents, NodeJS.Timeout>();
 
   private readonly emit: WorkspaceEmit;
 
@@ -69,6 +69,11 @@ export class BrowserTools {
   dispose(): void {
     this.controller.abort(new Error("The workspace browser was closed."));
     this.playwrightConnection?.close();
+    for (const [guest, timer] of this.settling) {
+      clearTimeout(timer);
+      BrowserTools.throttle(guest);
+    }
+    this.settling.clear();
     this.shared.revoke();
     this.downloads.dispose();
     this.mock.html = undefined;
@@ -166,9 +171,24 @@ export class BrowserTools {
     return BrowserTools.report(tab.id, await Dialogs.act(tab.guest, run));
   }
 
-  private static target(page: Page, target: unknown): Locator {
-    if (typeof target !== "string" || !target.trim()) throw new Error("Provide an element reference or selector.");
-    return /^(?:f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target);
+  private render(guest: Electron.WebContents): void {
+    clearTimeout(this.settling.get(guest));
+    this.settling.delete(guest);
+    guest.setBackgroundThrottling(false);
+    guest.beginFrameSubscription(true, () => {});
+  }
+
+  private settle(guest: Electron.WebContents): void {
+    this.settling.set(guest, setTimeout(() => {
+      this.settling.delete(guest);
+      BrowserTools.throttle(guest);
+    }, SETTLE_MS));
+  }
+
+  private static throttle(guest: Electron.WebContents): void {
+    if (guest.isDestroyed()) return;
+    guest.endFrameSubscription();
+    guest.setBackgroundThrottling(true);
   }
 
   private async handleDialog(signal: AbortSignal, params: Record<string, unknown> = {}): Promise<unknown> {
@@ -203,34 +223,19 @@ export class BrowserTools {
     }
     const tab = await this.loadedTab(connection, signal);
     const { guest } = tab;
-    const usesPointer = name.startsWith("browser_mouse_") || name === "browser_hover" || name === "browser_drag";
-    const performsInput = usesPointer || isFileTool(name) || ["browser_click", "browser_press_key", "browser_type", "browser_fill_form", "browser_select_option", "browser_evaluate"].includes(name);
+    const performsInput = name.startsWith("browser_mouse_") || isFileTool(name) || ["browser_click", "browser_hover", "browser_drag", "browser_press_key", "browser_type", "browser_fill_form", "browser_select_option", "browser_evaluate"].includes(name);
     const navigates = name === "browser_navigate" || name === "browser_navigate_back";
-    const hidden = (usesPointer || name === "browser_click") && await runInPage<boolean>(guest, "document.hidden");
-    if (usesPointer && hidden) {
-      throw new Error("Show the shared tab to use mouse input.");
-    }
     const run = () => this.act(tab, async () => {
-      if (name === "browser_click" && hidden) {
-        const page = await connection.page(guest);
-        // Initialize rendering before clicking a tab that has never been shown.
-        await page.screenshot({ clip: { x: 0, y: 0, width: 1, height: 1 }, timeout: 5000 });
-        const locator = BrowserTools.target(page, args.target);
-        if (!await locator.isEnabled({ timeout: 5000 })) throw new Error("The element is disabled.");
-        const options: Parameters<Locator["click"]>[0] = {
-          button: args.button as "left" | "right" | "middle" | undefined,
-          modifiers: args.modifiers as NonNullable<Parameters<Locator["click"]>[0]>["modifiers"],
-          force: true,
-          timeout: 5000,
-        };
-        if (args.doubleClick === true) await locator.dblclick(options);
-        else await locator.click(options);
-        return "Clicked the selected element.";
-      }
       const result = await connection.callTool(name, args);
       return name === "browser_snapshot" ? this.saveSnapshot(result) : result;
     });
-    const result = performsInput || navigates ? await this.withDownloads(guest, run) : await run();
+    this.render(guest);
+    let result: unknown;
+    try {
+      result = performsInput || navigates ? await this.withDownloads(guest, run) : await run();
+    } finally {
+      this.settle(guest);
+    }
     if (!this.isAvailable(tab)) throw new Error("This tab is no longer shared.");
     return isCallToolResult(result) ? result : textResult(result);
   }

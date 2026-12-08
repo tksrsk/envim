@@ -213,12 +213,6 @@ export class PlaywrightWorkspace {
     target.detach();
   }
 
-  async page(guest: Electron.WebContents): Promise<Page> {
-    const target = this.targets.get(guest);
-    if (!target?.page || !this.available(guest)) throw new Error("This tab is no longer shared in this workspace.");
-    return target.page;
-  }
-
   async answerDialog(guest: Electron.WebContents, accept: boolean): Promise<boolean> {
     const target = this.targets.get(guest);
     const ready = target?.dialogReady;

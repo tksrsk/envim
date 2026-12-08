@@ -712,7 +712,6 @@ test('Playwright transport exposes only its shared guest and closes on release',
   const privateGuest = Object.assign(createTab('https://private.test/'), { id: 2 });
   const tab = new PlaywrightWorkspace(item => item === guest && available, async () => { throw Error('unexpected open'); });
   await tab.sync([guest, privateGuest]);
-  assert.equal(await tab.page(guest), page);
   assert.deepEqual(tab.guests, [guest]);
   const target = messages.find(message => message.method === 'Target.attachedToTarget').params;
   assert.equal(target.targetInfo.targetId, 'shared');
