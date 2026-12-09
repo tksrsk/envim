@@ -119,7 +119,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
           {failed && <Box component="span" c="red" px={2}>{signal ? `signal ${signal}` : `exit ${exitCode}`}</Box>}
         </Group>
         {output && (
-          <div className="selectable">
+          <div className="selectable markdown">
             <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHilight]} urlTransform={urlTransform}>
               {`${fence}\n${output}\n${fence}`}
             </Markdown>
@@ -141,7 +141,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
             {diff.changes.map(({ operation, path, oldPath }) => (
               <Text key={path} size="xs">{operation} {oldPath ? `${oldPath} → ` : ""}{path}</Text>
             ))}
-            {diff.patch?.text && <Box component="pre" style={{ whiteSpace: "pre-wrap" }}>{diff.patch.text}</Box>}
+            {diff.patch?.text && <Box component="pre" m={0} ff="monospace" style={{ whiteSpace: "pre-wrap" }}>{diff.patch.text}</Box>}
           </Stack>
         );
       }
@@ -157,7 +157,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
   function renderContent(content: AcpSDK.ContentBlock | AcpV2.SkillReference & { type: "skill" }) {
     switch (content.type) {
       case "text":
-        return <div className="selectable"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHilight]} urlTransform={urlTransform}>{content.text}</Markdown></div>;
+        return <div className="selectable markdown"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHilight]} urlTransform={urlTransform}>{content.text}</Markdown></div>;
       case "image":
         return <img src={content.uri || `data:${content.mimeType};base64,${content.data}`} />;
       case "resource":
@@ -250,7 +250,7 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
                 </Tabs.List>
                 {hasContent && <Tabs.Panel value="content">{toolContent?.map((content, index) => <React.Fragment key={index}>{renderToolCallContent(content)}</React.Fragment>)}</Tabs.Panel>}
                 {[["input", input], ["output", output]].map(([value, data]) => data && (
-                  <Tabs.Panel key={value} value={value!} className="selectable">
+                  <Tabs.Panel key={value} value={value!} className="selectable markdown">
                     <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHilight]} urlTransform={urlTransform}>{data}</Markdown>
                   </Tabs.Panel>
                 ))}
@@ -325,7 +325,7 @@ export function SessionPlanEntries({ session }: { session: IAcpSession }) {
       {(session.plans ?? []).map(plan => (
         <Box key={plan.planId}>
           {plan.type === "items" ? renderPlanEntries(plan.entries) : (
-            <div className="selectable"><Markdown remarkPlugins={[remarkGfm]}>{plan.content}</Markdown></div>
+            <div className="selectable markdown"><Markdown remarkPlugins={[remarkGfm]}>{plan.content}</Markdown></div>
           )}
         </Box>
       ))}

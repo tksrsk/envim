@@ -1,168 +1,161 @@
-h1, h2, h3, h4, h5, h6 {
-  text-decoration: underline;
-  text-underline-offset: 30%;
-  white-space: normal;
-  line-height: 1.2rem;
-}
-
-h1 {
-  font-size: 150%;
-}
-
-h2 {
-  font-size: 140%;
-}
-
-h3 {
-  font-size: 130%;
-}
-
-h4 {
-  font-size: 120%;
-}
-
-h5 {
-  font-size: 110%;
-}
-
-h6 {
-  font-size: 105%;
-}
-
-hr {
-  border: .5px solid var(--mantine-color-gray-text);
-}
-
-ul, ol {
-  padding-inline-start: 2em;
-}
-
-li {
-  white-space: normal;
-}
-
-a[href] {
-  color: var(--mantine-color-blue-text);
-}
-
-img[src] {
-  max-width: 100%;
-  max-height: 100%;
-}
-p {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-blockquote {
-  border-left: 2px solid var(--mantine-color-gray-text);
-  margin: 1em 0;
-  padding: .5em;
-  font-style: italic;
-}
-
-table {
-  display: block;
-  overflow: auto;
-  border-collapse: collapse;
-
-  th, td {
-    padding: 4px;
+.markdown {
+  h1, h2, h3, h4, h5, h6 {
+    text-decoration: underline;
+    text-underline-offset: 30%;
+    white-space: normal;
+    line-height: 1.2rem;
   }
 
-  th, td {
-    border: 1px solid var(--mantine-color-default-border);
+  h1 {
+    font-size: 150%;
   }
 
-  th {
-    text-align: center;
-    font-weight: 600;
-    background: var(--mantine-color-default-hover);
+  h2 {
+    font-size: 140%;
   }
-}
 
-// The UA stylesheet gives code a generic monospace without the Nerd Font glyphs.
-code, pre, kbd, samp {
-  font-family: var(--mantine-font-family-monospace);
-}
+  h3 {
+    font-size: 130%;
+  }
 
-code {
-  background: var(--mantine-color-gray-light);
-  padding: 2px;
-  border-radius: 4px;
-}
+  h4 {
+    font-size: 120%;
+  }
 
-pre {
-  width: 100%;
-  margin: 0;
-  z-index: 1;
+  h5 {
+    font-size: 110%;
+  }
 
-  > code {
+  h6 {
+    font-size: 105%;
+  }
+
+  hr {
+    border: .5px solid var(--mantine-color-gray-text);
+  }
+
+  ul, ol {
+    padding-inline-start: 2em;
+  }
+
+  li {
+    white-space: normal;
+  }
+  p {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  blockquote {
+    border-left: 2px solid var(--mantine-color-gray-text);
+    margin: 1em 0;
+    padding: .5em;
+    font-style: italic;
+  }
+
+  table {
     display: block;
-    padding: 4px;
-    background: none;
-    border: 1px solid var(--mantine-color-default-border);
-    border-radius: var(--mantine-radius-sm);
     overflow: auto;
+    border-collapse: collapse;
 
-    &.hljs {
-      .hljs-comment, .hljs-quote {
-        color: var(--mantine-color-gray-text);
-        font-style: italic;
-      }
+    th, td {
+      padding: 4px;
+    }
 
-      .hljs-doctag, .hljs-keyword, .hljs-formula {
-        color: var(--mantine-color-pink-text);
-      }
+    th, td {
+      border: 1px solid var(--mantine-color-default-border);
+    }
 
-      .hljs-section, .hljs-name, .hljs-selector-tag, .hljs-subst {
-        color: var(--mantine-color-red-text);
-      }
+    th {
+      text-align: center;
+      font-weight: 600;
+      background: var(--mantine-color-default-hover);
+    }
+  }
 
-      .hljs-deletion {
-        display: inline-block;
-        width: 100%;
-        color: var(--mantine-color-red-text);
-        background: var(--mantine-color-red-light);
-      }
+  // The UA stylesheet gives code a generic monospace without the Nerd Font glyphs.
+  code, pre, kbd, samp {
+    font-family: var(--mantine-font-family-monospace);
+  }
 
-      .hljs-literal {
-        color: var(--mantine-color-cyan-text);
-      }
+  code {
+    background: var(--mantine-color-gray-light);
+    padding: 2px;
+    border-radius: 4px;
+  }
 
-      .hljs-string, .hljs-regexp, .hljs-attribute, .hljs-meta .hljs-string {
-        color: var(--mantine-color-green-text);
-      }
+  pre {
+    width: 100%;
+    margin: 0;
+    z-index: 1;
 
-      .hljs-addition {
-        display: inline-block;
-        width: 100%;
-        color: var(--mantine-color-green-text);
-        background: var(--mantine-color-green-light);
-      }
+    > code {
+      display: block;
+      padding: 4px;
+      background: none;
+      border: 1px solid var(--mantine-color-default-border);
+      border-radius: var(--mantine-radius-sm);
+      overflow: auto;
 
-      .hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-type, .hljs-selector-class, .hljs-selector-attr, .hljs-selector-pseudo, .hljs-number {
-        color: var(--mantine-color-orange-text);
-      }
+      &.hljs {
+        .hljs-comment, .hljs-quote {
+          color: var(--mantine-color-gray-text);
+          font-style: italic;
+        }
 
-      .hljs-symbol, .hljs-bullet, .hljs-link, .hljs-meta, .hljs-selector-id, .hljs-title {
-        color: var(--mantine-color-blue-text);
-      }
+        .hljs-doctag, .hljs-keyword, .hljs-formula {
+          color: var(--mantine-color-pink-text);
+        }
 
-      .hljs-built_in, .hljs-title.class_, .hljs-class .hljs-title {
-        color: var(--mantine-color-yellow-text);
-      }
+        .hljs-section, .hljs-name, .hljs-selector-tag, .hljs-subst {
+          color: var(--mantine-color-red-text);
+        }
 
-      .hljs-emphasis {
-        font-style: italic;
-      }
+        .hljs-deletion {
+          display: inline-block;
+          width: 100%;
+          color: var(--mantine-color-red-text);
+          background: var(--mantine-color-red-light);
+        }
 
-      .hljs-strong {
-        font-weight: bold;
-      }
+        .hljs-literal {
+          color: var(--mantine-color-cyan-text);
+        }
 
-      .hljs-link {
-        text-decoration: underline;
+        .hljs-string, .hljs-regexp, .hljs-attribute, .hljs-meta .hljs-string {
+          color: var(--mantine-color-green-text);
+        }
+
+        .hljs-addition {
+          display: inline-block;
+          width: 100%;
+          color: var(--mantine-color-green-text);
+          background: var(--mantine-color-green-light);
+        }
+
+        .hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-type, .hljs-selector-class, .hljs-selector-attr, .hljs-selector-pseudo, .hljs-number {
+          color: var(--mantine-color-orange-text);
+        }
+
+        .hljs-symbol, .hljs-bullet, .hljs-link, .hljs-meta, .hljs-selector-id, .hljs-title {
+          color: var(--mantine-color-blue-text);
+        }
+
+        .hljs-built_in, .hljs-title.class_, .hljs-class .hljs-title {
+          color: var(--mantine-color-yellow-text);
+        }
+
+        .hljs-emphasis {
+          font-style: italic;
+        }
+
+        .hljs-strong {
+          font-weight: bold;
+        }
+
+        .hljs-link {
+          text-decoration: underline;
+        }
       }
     }
   }

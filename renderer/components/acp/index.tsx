@@ -816,7 +816,7 @@ export function AcpComponent() {
             <Text size="xs" fw={500}>Background work</Text>
             {state.session!.background!.map(item => (
               <Group key={JSON.stringify([item.type, item.id])} gap={4} justify="space-between" wrap="nowrap">
-                <Text size="xs" truncate>{item.label}</Text>
+                <Text size="xs" truncate flex={1}>{item.label}</Text>
                 {item.cancel && <Button size="compact-xs" variant="subtle" aria-label={`Stop ${item.label}`} onClick={() =>
                   emit.send("acp:background:cancel", state.session?.id, item.type, item.id)}>Stop</Button>}
               </Group>
