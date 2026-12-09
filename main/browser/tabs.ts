@@ -27,6 +27,7 @@ class BrowserTabs {
   private visible?: Tab;
   private inputShield?: Electron.WebContentsView;
   private bounds?: Electron.Rectangle;
+  private boundsOwner?: string;
   private viewer?: string;
   private readonly active = new Map<string, number>();
 
@@ -150,8 +151,9 @@ class BrowserTabs {
     };
   }
 
-  private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, viewer?: string) => {
+  private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, viewer?: string, tabId?: number) => {
     this.viewer = viewer;
+    this.boundsOwner = tabId === undefined ? undefined : this.tabs.get(tabId)?.owner;
     this.bounds = bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
       bounds.width > 0 && bounds.height > 0 ? bounds : undefined;
     this.updateVisibility();
@@ -160,6 +162,7 @@ class BrowserTabs {
   private updateVisibility(): void {
     const window = Bootstrap.win;
     const tab = this.bounds && this.selected !== undefined ? this.tabs.get(this.selected) : undefined;
+    if (tab && tab.owner !== this.boundsOwner) return;
     if (this.inputShield && !tab?.owner) this.inputShield.setVisible(false);
     if (this.visible && this.visible !== tab) {
       void this.cursorHints(this.visible, null);
@@ -196,7 +199,7 @@ class BrowserTabs {
       }
       const shield = this.inputShield;
       shield.setBounds(tab.view.getBounds());
-      window.contentView.addChildView(shield);
+      if (window.contentView.children.at(-1) !== shield) window.contentView.addChildView(shield);
       shield.setVisible(true);
     }
   }

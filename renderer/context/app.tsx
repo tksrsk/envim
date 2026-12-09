@@ -14,7 +14,6 @@ interface AppState {
   setting: ISetting;
   mode: "editor" | "browser";
   browser: IBrowserState;
-  browserGroup?: string;
   browserFocus: Record<string, number>;
   acp: AcpState;
   notifications: (INotification & { workspaceId: string })[];

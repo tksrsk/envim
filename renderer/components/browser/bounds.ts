@@ -22,7 +22,7 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, t
       if (last === key) return;
       const reveal = last === "null" && rect;
       last = key;
-      void Emit.send("browser:bounds:update", rect, workspaceId || undefined).then(() => rect && setSnapshot(undefined));
+      void Emit.send("browser:bounds:update", rect, workspaceId || undefined, tabId).then(() => rect && setSnapshot(undefined));
       if (reveal) onReveal();
     }
     function capture(): Promise<void> {

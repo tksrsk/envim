@@ -12,7 +12,7 @@ import { SettingComponent } from "renderer/components/setting";
 import { EnvimComponent } from "renderer/components/envim";
 import { TablineComponent } from "renderer/components/tabline";
 import { BrowserPaneComponent } from "renderer/components/browser/pane";
-import { SharedTabsComponent, browserView } from "renderer/components/browser/shared";
+import { SharedTabsComponent, selectedTab } from "renderer/components/browser/shared";
 import { FormHostComponent } from "renderer/components/form";
 
 interface States {
@@ -21,7 +21,7 @@ interface States {
 }
 
 export function AppComponent() {
-  const { workspaces, workspaceId, mode, browser, browserGroup, browserFocus, acp, grid: { col2X, row2Y, x2Col, y2Row }, updateApp } = useApp();
+  const { workspaces, workspaceId, mode, browser, acp, grid: { col2X, row2Y, x2Col, y2Row }, updateApp } = useApp();
   const [state, setState] = React.useState<States>({ theme: "dark", window: { width: window.innerWidth, height: window.innerHeight } });
   const overlay = navigator.windowControlsOverlay;
   const [titlebar, setTitlebar] = React.useState(() => overlay?.getTitlebarAreaRect());
@@ -32,8 +32,8 @@ export function AppComponent() {
   };
   const main = { width: state.window.width, height: Math.max(0, state.window.height - header.height) };
   const surface = { width: main.width - (workspaceId && acp.visible ? 400 : 0), height: main.height };
-  const { tabs, selected } = browser;
-  const view = browserView(browser, browserGroup, browserFocus);
+  const { tabs } = browser;
+  const tab = selectedTab(browser);
 
   React.useEffect(() => {
     if (!overlay) return;
@@ -56,14 +56,6 @@ export function AppComponent() {
     Emit.on("browser:surface:show", () => updateApp(app => ({ ...app, mode: "browser" })));
     Emit.on("console:log", console.log);
   }, []);
-
-  React.useEffect(() => {
-    updateApp(app => app.browserGroup === undefined || app.browser.tabs.find(tab => tab.id === selected)?.owner === app.browserGroup ? app : { ...app, browserGroup: undefined });
-  }, [selected]);
-
-  React.useEffect(() => {
-    if (view.tab && view.tab.id !== selected) void Emit.send("browser:tabs:select", view.tab.id);
-  }, [view.tab?.id]);
 
   React.useEffect(() => {
     tabs.length || updateApp(app => app.mode === "editor" ? app : { ...app, mode: "editor" });
@@ -90,12 +82,12 @@ export function AppComponent() {
             ))
             : <SettingComponent {...main} />
           }
-          {mode === "browser" && (view.group !== undefined || view.tab) && (
+          {mode === "browser" && tab && (
             <div className="envim-row envim-workspace" style={{ position: "absolute", top: header.height, left: 0, ...surface }}>
               <div className="envim-row envim-surface envim-frame" style={{ width: col2X(x2Col(surface.width - 8)), height: row2Y(y2Row(surface.height - 8)), overflow: "hidden" }}>
-                {view.group !== undefined
-                  ? <SharedTabsComponent group={view.group} tab={view.tab} />
-                  : view.tab && <BrowserPaneComponent key={view.tab.id} tab={view.tab} />}
+                {tab.owner !== undefined
+                  ? <SharedTabsComponent tab={tab} />
+                  : <BrowserPaneComponent key={tab.id} tab={tab} />}
               </div>
             </div>
           )}
