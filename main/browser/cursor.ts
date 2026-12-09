@@ -125,3 +125,27 @@ export function placeCaret(cursor: { x: number; y: number }, zoom: number) {
   if (range) getSelection()?.collapse(range.startContainer, range.startOffset);
   else getSelection()?.removeAllRanges();
 }
+
+export function snapshotScroll() {
+  const state = globalThis as typeof globalThis & { envimFindScroll?: Map<Element, [number, number]> };
+  state.envimFindScroll = new Map([...document.querySelectorAll("*")]
+    .filter(element => element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth)
+    .map(element => [element, [element.scrollLeft, element.scrollTop]]));
+}
+
+export async function scrollDelta(zoom: number) {
+  const state = globalThis as typeof globalThis & { envimFindScroll?: Map<Element, [number, number]> };
+  const snapshot = state.envimFindScroll;
+  delete state.envimFindScroll;
+  const measure = () => [...snapshot ?? []].reduce((sum, [element, [left, top]]) =>
+    ({ x: sum.x + element.scrollLeft - left, y: sum.y + element.scrollTop - top }), { x: 0, y: 0 });
+  let delta = measure();
+  for (let frame = 0; snapshot && frame < 60; frame++) {
+    await new Promise(requestAnimationFrame);
+    const next = measure();
+    if (frame > 0 && next.x === delta.x && next.y === delta.y) break;
+    delta = next;
+  }
+  const scale = zoom * (window.visualViewport?.scale || 1);
+  return { x: delta.x * scale, y: delta.y * scale };
+}

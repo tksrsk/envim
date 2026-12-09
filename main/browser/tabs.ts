@@ -5,7 +5,7 @@ import type { BrowserTabCommand, IBrowserTab, IBrowserState } from "common/inter
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
-import { elementHints, placeCaret } from "main/browser/cursor";
+import { elementHints, placeCaret, scrollDelta, snapshotScroll } from "main/browser/cursor";
 import { Emit } from "main/emit";
 import { acquireDebugger } from "main/browser/mcp/cdp";
 import { emulateDevice, emulatedViewport, viewportDevices } from "main/browser/mcp/viewport";
@@ -276,9 +276,14 @@ class BrowserTabs {
       publish();
     });
     page.on("found-in-page", (_event, { finalUpdate, selectionArea }) => {
-      if (!finalUpdate || !selectionArea || !Bootstrap.win) return;
-      const zoom = Bootstrap.win.webContents.getZoomFactor();
-      Emit.send(`browser:found:${id}`, { x: selectionArea.x / zoom, y: selectionArea.y / zoom });
+      if (!finalUpdate || !selectionArea) return;
+      void page.executeJavaScriptInIsolatedWorld(1001, [{
+        code: `(${scrollDelta.toString()})(${page.getZoomFactor()})`,
+      }]).catch(() => ({ x: 0, y: 0 })).then(({ x, y }: { x: number; y: number }) => {
+        if (!Bootstrap.win) return;
+        const zoom = Bootstrap.win.webContents.getZoomFactor();
+        Emit.send(`browser:found:${id}`, { x: (selectionArea.x - x) / zoom, y: (selectionArea.y - y) / zoom });
+      });
     });
     page.on("did-navigate", publish);
     page.once("destroyed", () => {
@@ -430,6 +435,7 @@ class BrowserTabs {
         code: `(${placeCaret.toString()})(${JSON.stringify(point)}, ${page.getZoomFactor()})`,
       }]).catch(() => {});
     }
+    await page.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${snapshotScroll.toString()})()` }]).catch(() => {});
     if (!page.isDestroyed()) page.findInPage(text, { forward, findNext: !!point });
   }
 
