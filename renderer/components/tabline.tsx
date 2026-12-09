@@ -78,7 +78,7 @@ export function TablineComponent({ theme, ...props }: Props) {
   }, []);
 
   function toggleSurface() {
-    if (mode === "editor" && !browser.tabs.length) void Emit.send("browser:open", "");
+    if (mode === "editor" && !browser.tabs.length) return void Emit.send("browser:open", "");
     updateApp(app => ({ ...app, mode: app.mode === "browser" ? "editor" : "browser" }));
   }
 
