@@ -907,7 +907,7 @@ test('console entries are copied to a log file on the Neovim side', async () => 
   }
 });
 
-test('browser calls clear active when the operation fails', async () => {
+test('browser calls clear active after settling when the operation fails', async t => {
   const { service, connect, listeners, tabs } = setup();
   tabs.push(Object.assign(createTab('https://example.test'), { id: 0 }));
   listeners['browser:share:toggle'](0, true);
@@ -917,9 +917,12 @@ test('browser calls clear active when the operation fails', async () => {
     assert.equal(service.activeTab, 0);
     throw new Error('operation failed');
   };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const result = await call('browser_find', {});
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /operation failed/);
+  assert.equal(service.activeTab, 0);
+  t.mock.timers.tick(3000);
   assert.equal(service.activeTab, undefined);
 });
 

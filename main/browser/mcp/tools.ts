@@ -22,6 +22,7 @@ interface BrowserTab {
 
 export const BROWSER_TOOLS_SERVER_NAME = "envim-browser";
 const FILE_CHUNK_BYTES = 1024 * 1024;
+const SETTLE_MS = 3000;
 
 function textResult(value: unknown, isError = false): CallToolResult {
   const text = value instanceof Error ? value.message : typeof value === "string" ? value : JSON.stringify(value);
@@ -33,6 +34,7 @@ export class BrowserTools implements BrowserOwner {
   private readonly shared: SharedBrowser;
   private readonly controller = new AbortController();
   private pending: Promise<unknown> = Promise.resolve();
+  private settling?: NodeJS.Timeout;
   private playwrightConnection?: PlaywrightWorkspace;
   private readonly viewports: BrowserViewports;
   private readonly downloads: Downloads;
@@ -71,6 +73,7 @@ export class BrowserTools implements BrowserOwner {
 
   dispose(): void {
     this.controller.abort(new Error("The shared browser was closed."));
+    clearTimeout(this.settling);
     this.playwrightConnection?.close();
     this.shared.close();
     this.downloads.dispose();
@@ -271,8 +274,9 @@ export class BrowserTools implements BrowserOwner {
       const { signal } = this.controller;
       const result = this.pending.then(() => {
         signal.throwIfAborted();
+        clearTimeout(this.settling);
         return this.callTool(signal, params.name, params.arguments)
-          .finally(() => browserTabs.setActive(this))
+          .finally(() => this.settling = setTimeout(() => browserTabs.setActive(this), SETTLE_MS))
           .then(result => this.mirrorConsole(result));
       });
       this.pending = result.catch(() => {});

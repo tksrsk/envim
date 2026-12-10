@@ -21,7 +21,7 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
   const [image, setImage] = React.useState<string>();
 
   React.useEffect(() => {
-    if (tab.loading || (!active && selected)) return;
+    if (tab.loading || selected) return;
 
     let status: "idle" | "capturing" | "disposed" = "idle";
     const capture = () => {
