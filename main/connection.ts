@@ -11,6 +11,7 @@ import { IFormRequest } from "common/schema";
 
 import { Emit } from "main/emit";
 import { Setting } from "main/setting";
+import { appState } from "main/state";
 import { Workspace } from "main/envim/workspace";
 
 export class Connection {
@@ -147,18 +148,16 @@ export class Connection {
   }
 
   private static async emitWorkspace(setting: ISetting = Setting.get()) {
-    const workspaces: { [id: string]: string } = {};
     const current = Connection.current
-
-    Connection.workspaces.forEach(workspace => {
-      workspaces[workspace.id] = workspace.bookmark;
-    });
 
     if (current) {
       Setting.set({ ...setting, bookmarks: setting.bookmarks.map(item => ({ ...item, selected: item.path === current.bookmark })) });
       Emit.send("app:setting", Setting.get());
     }
-    Emit.update("app:workspace", false, workspaces, current?.id || "");
+    appState.update(state => ({
+      ...state, workspaceId: current?.id || "",
+      workspaces: Connection.workspaces.map(({ id, bookmark: path }) => ({ ...state.workspaces.find(workspace => workspace.id === id), id, path })),
+    }));
     current?.bookmark && await current.nvim.command(`cd ${current.bookmark}`);
   }
 

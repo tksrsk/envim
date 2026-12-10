@@ -1,0 +1,40 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+const { test } = require('node:test');
+const ts = require('typescript');
+
+function load() {
+  const handlers = new Map();
+  const sent = [];
+  const filename = path.resolve(__dirname, '../main/state.ts');
+  const loaded = new Module(filename);
+  loaded.require = name => name === 'main/emit' ? { Emit: {
+    on: (event, handler) => handlers.set(event, handler),
+    send: (...args) => sent.push(['send', ...args]),
+    update: (...args) => sent.push(['update', ...args]),
+  } } : require(name);
+  loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, filename);
+  return { appState: loaded.exports.appState, handlers, sent };
+}
+
+test('each writer updates only its own part and the renderer receives the whole state', () => {
+  const { appState, handlers, sent } = load();
+  appState.update(state => ({ ...state, workspaceId: 'one', workspaces: [{ id: 'one', path: '/one' }, { id: 'two', path: '/two' }] }));
+  appState.updateWorkspace('two', workspace => ({ ...workspace, acp: { sessionId: 'session', sessions: [{ id: 'session', name: 'Session' }] } }));
+  appState.update(state => ({ ...state, browser: { selected: 1, tabs: [] } }));
+
+  const expected = {
+    workspaceId: 'one',
+    workspaces: [{ id: 'one', path: '/one' }, { id: 'two', path: '/two', acp: { sessionId: 'session', sessions: [{ id: 'session', name: 'Session' }] } }],
+    browser: { selected: 1, tabs: [] },
+  };
+  assert.deepEqual(appState.get(), expected);
+  assert.deepEqual(sent.at(-1), ['update', 'app:state', false, expected]);
+
+  handlers.get('app:init')();
+  assert.deepEqual(sent.at(-1), ['send', 'app:state', expected]);
+});

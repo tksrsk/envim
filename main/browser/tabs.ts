@@ -7,6 +7,7 @@ import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
 import { elementHints, placeCaret, scrollDelta, snapshotScroll } from "main/browser/cursor";
 import { Emit } from "main/emit";
+import { appState } from "main/state";
 import { acquireDebugger } from "main/browser/mcp/cdp";
 import { emulateDevice, emulatedViewport, viewportDevices } from "main/browser/mcp/viewport";
 
@@ -28,12 +29,10 @@ class BrowserTabs {
   private inputShield?: Electron.WebContentsView;
   private bounds?: Electron.Rectangle;
   private boundsOwner?: string;
-  private viewer?: string;
   private readonly active = new Map<string, number>();
 
   constructor() {
     Emit.on("browser:open", async (url: string) => { await this.open(url); });
-    Emit.on("browser:tabs:get", this.onBrowserTabsGet);
     Emit.on("browser:tabs:select", this.onBrowserTabsSelect);
     Emit.on("browser:tabs:close", this.onBrowserTabsClose);
     Emit.on("browser:tabs:move", this.onBrowserTabsMove);
@@ -43,7 +42,7 @@ class BrowserTabs {
     Emit.on("browser:snapshot", this.onBrowserSnapshot);
   }
 
-  private onBrowserTabsGet = (): IBrowserState => {
+  private state(): IBrowserState {
     return {
       selected: this.selected,
       tabs: [...this.tabs].flatMap(([id, tab]): IBrowserTab[] => {
@@ -56,7 +55,7 @@ class BrowserTabs {
         }];
       }),
     };
-  };
+  }
 
   has(id: number): boolean {
     return this.tabs.has(id);
@@ -89,7 +88,8 @@ class BrowserTabs {
   }
 
   publish(): void {
-    Emit.send("browser:tabs:changed", this.onBrowserTabsGet());
+    const browser = this.state();
+    appState.update(state => ({ ...state, browser }));
   }
 
   private select(id: number, reveal = false): void {
@@ -151,8 +151,7 @@ class BrowserTabs {
     };
   }
 
-  private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, viewer?: string, tabId?: number) => {
-    this.viewer = viewer;
+  private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, tabId?: number) => {
     this.boundsOwner = tabId === undefined ? undefined : this.tabs.get(tabId)?.owner;
     this.bounds = bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
       bounds.width > 0 && bounds.height > 0 ? bounds : undefined;
@@ -184,7 +183,7 @@ class BrowserTabs {
         this.inputShield.webContents.on("before-mouse-event", (event, input) => {
           const tab = this.visible;
           if (!tab?.owner) return;
-          const picking = tab.owner === this.viewer;
+          const picking = tab.owner === appState.get().workspaceId;
           if (input.type === "mouseMove" || input.type === "mouseLeave") {
             if (picking) this.pickAt(tab, input);
             return;
@@ -244,7 +243,7 @@ class BrowserTabs {
           const child = this.create(options).view.webContents;
           setImmediate(() => {
             if (child.isDestroyed()) return;
-            if (tab.owner) void Emit.share("browser:share:toggle", tab.owner, child.id, true);
+            if (tab.owner) void Emit.share("browser:share", tab.owner, child.id);
             else if (details.disposition !== "background-tab" && this.visible === tab) this.select(child.id, true);
             else this.publish();
           });

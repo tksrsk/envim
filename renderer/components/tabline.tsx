@@ -67,7 +67,8 @@ export function TabsComponent({ items, onMove, onAdd }: { items: TabItem[]; onMo
 export function TablineComponent({ theme, ...props }: Props) {
   const { setting, mode, browser, browserFocus, history, workspaces, workspaceId, cwd, updateApp } = useApp();
   const { bookmarks, options } = setting;
-  const workspace = workspaces[workspaceId];
+  const path = (id: string) => workspaces.find(workspace => workspace.id === id)?.path;
+  const workspace = path(workspaceId);
   const emit = workspaceId ? new WorkspaceEmit(workspaceId) : undefined;
   const setTabSlot = React.useCallback((tabSlot: HTMLElement | null) => { updateApp(app => ({ ...app, tabSlot: tabSlot ?? undefined })); }, []);
   const setMenuSlot = React.useCallback((menuSlot: HTMLElement | null) => { updateApp(app => ({ ...app, menuSlot: menuSlot ?? undefined })); }, []);
@@ -122,7 +123,7 @@ export function TablineComponent({ theme, ...props }: Props) {
 
   function toggleOption(ext: string, checked: boolean) {
     updateApp(app => ({ ...app, setting: { ...app.setting, options: { ...app.setting.options, [ext]: checked } } }));
-    Object.keys(workspaces).forEach(id => new WorkspaceEmit(id).send("neovim:ui:option", ext, checked));
+    workspaces.forEach(({ id }) => new WorkspaceEmit(id).send("neovim:ui:option", ext, checked));
   }
 
   function isCurrent({ path, selected }: ISetting["bookmarks"][number]) {
@@ -144,7 +145,7 @@ export function TablineComponent({ theme, ...props }: Props) {
 
     return (
       <MenuItemComponent key={path} active={isCurrent(bookmark)} onClick={() => selectBookmark(path)}
-        leftSection={<Box component="i" c="green" style={{ visibility: Object.values(workspaces).includes(path) ? "visible" : "hidden" }}>{uiIcons.connected}</Box>}
+        leftSection={<Box component="i" c="green" style={{ visibility: workspaces.some(workspace => workspace.path === path) ? "visible" : "hidden" }}>{uiIcons.connected}</Box>}
         rightSection={<ActionIcon title="Edit" onClick={e => openBookmarkForm(e, bookmark)}><i>{uiIcons.edit}</i></ActionIcon>}
       >
         <div>{label}</div>
@@ -167,10 +168,10 @@ export function TablineComponent({ theme, ...props }: Props) {
     }
     if (browser.tabs.findIndex(item => item.owner === owner) !== i) return [];
 
-    const name = workspaces[owner]?.split("/").filter(Boolean).pop() || owner;
+    const name = path(owner)?.split("/").filter(Boolean).pop() || owner;
     return [{
       key: `shared:${owner}`, tabId: tab.id, active: current?.owner === owner, color: owner === workspaceId ? "violet" : "dimmed", font: uiIcons.agent, text: name,
-      title: `Tabs shared with the agent in ${workspaces[owner] ?? owner}`,
+      title: `Tabs shared with the agent in ${path(owner) ?? owner}`,
       onClick: () => void Emit.send("browser:tabs:select", browser.tabs.find(item => item.owner === owner && item.id === browserFocus[owner])?.id ?? tab.id),
     }];
   });
@@ -207,7 +208,7 @@ export function TablineComponent({ theme, ...props }: Props) {
         {emit && <>
           <Menu.Divider />
           <MenuItemComponent color="red" leftSection={<i>{uiIcons.quit}</i>} onClick={() => emit.send("neovim:command", "confirm quitall")}>Quit all</MenuItemComponent>
-          <MenuItemComponent color="red" leftSection={<i>{uiIcons.quit}</i>} onClick={() => Object.keys(workspaces).forEach(id => new WorkspaceEmit(id).send("neovim:command", "confirm quitall"))}>Quit all workspaces</MenuItemComponent>
+          <MenuItemComponent color="red" leftSection={<i>{uiIcons.quit}</i>} onClick={() => workspaces.forEach(({ id }) => new WorkspaceEmit(id).send("neovim:command", "confirm quitall"))}>Quit all workspaces</MenuItemComponent>
         </>}
       </MenuComponent>
     </div>

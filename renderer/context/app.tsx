@@ -1,26 +1,22 @@
 import React from "react";
 
-import type { INotification, IAcpRegistryAgent, IBrowserState } from "common/interface";
+import type { INotification, IAcpRegistryAgent, IAppState } from "common/interface";
 import { ISetting, settingSchema } from "common/setting";
 import { Emit } from "renderer/utils/emit";
 
 interface AcpState {
   visible: boolean;
-  sessions: Record<string, string | undefined>;
   registry?: IAcpRegistryAgent[];
 }
 
 interface AppState {
   setting: ISetting;
   mode: "editor" | "browser";
-  browser: IBrowserState;
   browserFocus: Record<string, number>;
   acp: AcpState;
   notifications: (INotification & { workspaceId: string })[];
   notificationOpen: boolean;
   history: boolean;
-  workspaces: Record<string, string>;
-  workspaceId: string;
   cwd: string;
   tabSlot?: HTMLElement;
   menuSlot?: HTMLElement;
@@ -29,7 +25,7 @@ interface AppState {
 
 type UpdateApp = (update: (current: AppState) => AppState) => boolean;
 
-interface AppContextType extends AppState {
+interface AppContextType extends AppState, Readonly<IAppState> {
   grid: ReturnType<typeof gridSize>;
   updateApp: UpdateApp;
   connect: (setting: ISetting, bookmark?: string) => void;
@@ -47,7 +43,8 @@ function gridSize({ width, height }: Pick<ISetting["font"], "width" | "height">)
 const AppContext = React.createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browser: { tabs: [] }, browserFocus: {}, acp: { visible: false, sessions: {} }, notifications: [], notificationOpen: false, history: false, workspaces: {}, workspaceId: "", cwd: "" }));
+  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browserFocus: {}, acp: { visible: false }, notifications: [], notificationOpen: false, history: false, cwd: "" }));
+  const [state, setState] = React.useState<IAppState>({ workspaceId: "", workspaces: [], browser: { tabs: [] } });
   const current = React.useRef(app);
 
   const receive = React.useCallback((next: AppState) => {
@@ -57,31 +54,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     const onSetting = (setting: ISetting) => receive({ ...current.current, setting });
-    const onWorkspace = (workspaces: Record<string, string>, workspaceId: string) => receive({ ...current.current, workspaces, workspaceId });
     Emit.on("app:setting", onSetting);
-    Emit.on("app:workspace", onWorkspace);
+    Emit.on("app:state", setState);
     Emit.send("app:init");
     return () => {
       Emit.off("app:setting", onSetting);
-      Emit.off("app:workspace", onWorkspace);
-    };
-  }, [receive]);
-
-  React.useEffect(() => {
-    let listening = true;
-    let receivedUpdate = false;
-    const onTabs = (browser: IBrowserState) => {
-      receivedUpdate = true;
-      receive({ ...current.current, browser });
-    };
-
-    Emit.on("browser:tabs:changed", onTabs);
-    void Emit.send<IBrowserState>("browser:tabs:get").then(browser => {
-      if (listening && !receivedUpdate && browser) receive({ ...current.current, browser });
-    });
-    return () => {
-      listening = false;
-      Emit.off("browser:tabs:changed", onTabs);
+      Emit.off("app:state", setState);
     };
   }, [receive]);
 
@@ -110,7 +88,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const { width, height } = app.setting.font;
   const grid = React.useMemo(() => gridSize({ width, height }), [width, height]);
-  const value = React.useMemo(() => ({ ...app, grid, updateApp, connect }), [app, grid, updateApp, connect]);
+  const value = React.useMemo(() => ({ ...app, ...state, grid, updateApp, connect }), [app, state, grid, updateApp, connect]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

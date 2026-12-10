@@ -1,13 +1,11 @@
 import React from "react";
 
 import type { IBrowserViewport } from "common/interface";
-import { useApp } from "renderer/context/app";
 import { Emit } from "renderer/utils/emit";
 import { menuLayoutEvent, menuOverlaps } from "renderer/components/menu";
 
 export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, tabId: number,
   viewport: IBrowserViewport | undefined, zoom: number, onReveal: () => void) {
-  const { workspaceId } = useApp();
   const [snapshot, setSnapshot] = React.useState<{ tabId: number; image: string }>();
   const recapture = React.useRef<() => void>(undefined);
 
@@ -22,7 +20,7 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, t
       if (last === key) return;
       const reveal = last === "null" && rect;
       last = key;
-      void Emit.send("browser:bounds:update", rect, workspaceId || undefined, tabId).then(() => rect && setSnapshot(undefined));
+      void Emit.send("browser:bounds:update", rect, tabId).then(() => rect && setSnapshot(undefined));
       if (reveal) onReveal();
     }
     function capture(): Promise<void> {
@@ -58,7 +56,7 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, t
       document.removeEventListener(menuLayoutEvent, layout);
       void Emit.send("browser:bounds:update", null);
     };
-  }, [workspaceId, tabId, viewport]);
+  }, [tabId, viewport]);
 
   React.useEffect(() => { recapture.current?.(); }, [zoom]);
 

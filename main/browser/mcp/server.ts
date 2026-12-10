@@ -5,6 +5,7 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { Server } from "@modelcontextprotocol/server";
 
 import { Emit } from "main/emit";
+import { appState } from "main/state";
 import { BROWSER_TOOLS_SERVER_NAME, BrowserTools } from "main/browser/mcp/tools";
 import { EMPTY_TAB_PATH, MOCK_HEADERS, MOCK_PATH } from "main/browser/mcp/preview";
 
@@ -16,7 +17,8 @@ export class BrowserServer {
   private port?: Promise<number>;
 
   constructor() {
-    Emit.on("browser:share:toggle", (workspaceId: string, guestId: number, share: boolean) => this.tools(workspaceId).toggle(guestId, share));
+    Emit.on("browser:share:toggle", (guestId: number, share: boolean) => this.tools(appState.get().workspaceId).toggle(guestId, share));
+    Emit.on("browser:share", (workspaceId: string, guestId: number) => this.tools(workspaceId).toggle(guestId, true));
   }
 
   tools(workspaceId: string): BrowserTools {

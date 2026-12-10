@@ -259,7 +259,7 @@ test('shared picking highlights and marks the element at the current pointer pos
 
 test('browser tab snapshots include sharing and omit closed tabs', async () => {
   const handlers = new Map();
-  const updates = [];
+  let state = { workspaceId: 'workspace', workspaces: [], browser: { tabs: [] } };
   const guest = Object.assign(createTab('about:blank'), {
     id: 7,
     isFocused: () => false,
@@ -283,17 +283,13 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
     'main/setting': { Setting: { get: () => undefined } },
     'main/browser/page': { BrowserPage: class {} },
     'main/browser/mcp/viewport': { emulatedViewport: () => null },
-    'main/emit': { Emit: {
-      on: (event, handler) => handlers.set(event, handler),
-      send: (event, state) => { if (event === 'browser:tabs:changed') updates.push(state); },
-    } },
+    'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send() {} } },
+    'main/state': { appState: { get: () => state, update: recipe => { state = recipe(state); } } },
   });
-  const getTabs = handlers.get('browser:tabs:get');
   await tabs.open('https://example.test/', false);
-  assert.equal(getTabs().tabs[0].owner, undefined);
+  assert.equal(state.browser.tabs[0].owner, undefined);
   tabs.setOwner(guest.id, 'workspace');
-  assert.equal(getTabs().tabs[0].owner, 'workspace');
-  assert.deepEqual(updates.at(-1), getTabs());
+  assert.equal(state.browser.tabs[0].owner, 'workspace');
   const navigate = () => handlers.get('browser:tab:command')(guest.id, 'navigate', 'https://example.test/manual');
   navigate();
   assert.equal(guest.getURL(), 'https://example.test/');
@@ -302,11 +298,10 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
   assert.equal(guest.getURL(), 'https://example.test/manual');
   views[0].webContents = undefined;
   guest.emit('blur');
-  assert.deepEqual(updates.at(-1).tabs, []);
+  assert.deepEqual(state.browser.tabs, []);
   views[0].webContents = guest;
   handlers.get('browser:tabs:close')(guest.id);
-  assert.deepEqual(getTabs().tabs, []);
-  assert.deepEqual(updates.at(-1), getTabs());
+  assert.deepEqual(state.browser.tabs, []);
 });
 
 test('opens and shares tabs independently and aborts a pending open', async () => {

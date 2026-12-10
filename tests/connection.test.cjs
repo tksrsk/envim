@@ -17,6 +17,7 @@ function setup(setting) {
   const notifications = [];
   let saves = 0;
   let workspaceId = 0;
+  let appState = { workspaceId: '', workspaces: [], browser: { tabs: [] } };
   const imports = {
     electron: {},
     child_process: { spawn: () => ({ once() {} }) },
@@ -40,6 +41,7 @@ function setup(setting) {
       share() {},
       confirm: async () => true,
     } },
+    'main/state': { appState: { get: () => appState, update: recipe => { appState = recipe(appState); } } },
     'main/setting': { Setting: setting ?? {
       get: () => saved,
       set: setting => { saved = setting; saves++; },
@@ -57,6 +59,7 @@ function setup(setting) {
     saved: () => saved,
     selected: () => saved.bookmarks.filter(bookmark => bookmark.selected).map(bookmark => bookmark.path),
     saves: () => saves,
+    appState: () => appState,
     notifications,
   };
 }
@@ -65,13 +68,14 @@ test('disconnecting the last workspace preserves the saved bookmark', () => {
   const state = setup();
   state.Connection.connect(state.saved(), '/first');
   assert.deepEqual(state.selected(), ['/first']);
+  const sent = state.notifications.length;
 
   state.Connection.disconnect();
 
   assert.deepEqual(state.selected(), ['/first']);
   assert.equal(state.saves(), 1);
-  assert.deepEqual(state.notifications.at(-1), ['app:workspace', false, {}, '']);
-  assert.notDeepEqual(state.notifications.at(-2)?.[0], 'app:setting');
+  assert.deepEqual(state.appState(), { workspaceId: '', workspaces: [], browser: { tabs: [] } });
+  assert.equal(state.notifications.length, sent);
 });
 
 test('closing the active workspace saves the fallback workspace as the last accessed one', () => {
@@ -87,6 +91,19 @@ test('closing the active workspace saves the fallback workspace as the last acce
   state.Connection.disconnect();
   assert.deepEqual(state.selected(), ['/first']);
   assert.equal(state.saves(), 3);
+});
+
+test('switching workspaces updates the shared state and keeps each ACP entry', () => {
+  const state = setup();
+  state.Connection.connect(state.saved(), '/first');
+  state.Connection.connect(state.saved(), '/second');
+  const acp = { sessionId: 'session', sessions: [{ id: 'session', name: 'Session' }] };
+  state.appState().workspaces[0].acp = acp;
+
+  state.Connection.connect(state.saved(), '/first');
+
+  assert.equal(state.appState().workspaceId, '1');
+  assert.deepEqual(state.appState().workspaces, [{ id: '2', path: '/second' }, { id: '1', path: '/first', acp }]);
 });
 
 test('explicitly connecting to the default workspace clears the previous bookmark selection', () => {

@@ -116,11 +116,6 @@ export function AcpComponent() {
   }, [state.messages]);
 
   React.useEffect(() => {
-    const sessionId = state.status.sessionId;
-    updateApp(app => app.acp.sessions[emit.workspaceId] === sessionId ? app : { ...app, acp: { ...app.acp, sessions: { ...app.acp.sessions, [emit.workspaceId]: sessionId } } });
-  }, [state.status.sessionId]);
-
-  React.useEffect(() => {
     if (!visible) return;
 
     state.status.status !== "disconnected" && scrollTo("bottom");

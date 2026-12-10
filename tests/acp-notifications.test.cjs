@@ -37,7 +37,8 @@ async function setup(t) {
   const cache = new Map();
   const globalHandlers = new Map();
   const app = {
-    setting: { acp: { customs: [], mcpServers: [] }, bookmarks: [] }, acp: { visible: false, sessions: {}, registry: [] }, notifications: [], notificationOpen: false, workspaceId: 'workspace', workspaces: { workspace: '/workspace', other: '/other' },
+    setting: { acp: { customs: [], mcpServers: [] }, bookmarks: [] }, acp: { visible: false, registry: [] }, notifications: [], notificationOpen: false, workspaceId: 'workspace',
+    workspaces: [{ id: 'workspace', path: '/workspace', acp: { sessionId: 'active', sessions: [] } }, { id: 'other', path: '/other' }],
     updateApp: update => Object.assign(app, update(app)), connect() {},
   };
   function load(name) {
@@ -311,7 +312,6 @@ test('notifications are queued unless that session is on screen, and Open switch
     await render();
   };
   const queued = () => ui.app.notifications.map(item => `${item.workspaceId}:${item.sessionId ?? item.source}:${item.kind}`);
-  assert.deepEqual(ui.app.acp.sessions, { workspace: 'active' });
   await render();
 
   await receive('workspace', 'active', 'done');
@@ -364,7 +364,7 @@ test('app errors are listed without a workspace and Open only dismisses them', a
     await render();
   };
   ui.app.workspaceId = '';
-  ui.app.workspaces = {};
+  ui.app.workspaces = [];
   await render();
 
   await error('Error: first\n    at stack');

@@ -44,7 +44,7 @@ function ThumbnailComponent({ tab, selected, area }: { tab: IBrowserTab; selecte
       {image && <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />}
       {selected && <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4}><i>󰈈</i></ThemeIcon>}
       <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={tab.owner !== workspaceId}
-        onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", workspaceId, tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>
+        onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>
     </Box>
   );
 }

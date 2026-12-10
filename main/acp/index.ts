@@ -8,6 +8,7 @@ import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 import { IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus, IAcpSession, INotification } from "common/interface";
 
 import { Emit } from "main/emit";
+import { appState } from "main/state";
 import { Workspace } from "main/envim/workspace";
 
 const ACP_REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
@@ -54,6 +55,15 @@ export class Acp {
   private setState(state: IAcpStatus) {
     this.state = state;
     this.workspace.emit.update("acp:status:changed", false, this.state);
+    this.publishState();
+  }
+
+  private publishState(): void {
+    const acp = this.state.status === "disconnected" ? undefined : {
+      sessionId: this.state.sessionId,
+      sessions: Object.values(this.sessions).filter(session => !session.subagent).map(({ id, name }) => ({ id, name })),
+    };
+    appState.updateWorkspace(this.workspace.id, ({ acp: _, ...workspace }) => acp ? { ...workspace, acp } : workspace);
   }
 
   private async loadRegistry(): Promise<IAcpRegistryAgent[] | undefined> {
@@ -643,6 +653,7 @@ export class Acp {
 
   private notifySessionUpdate(): void {
     this.workspace.emit.update("acp:session:update", false, this.state.sessionId, Object.values(this.sessions));
+    this.publishState();
   }
 
   private onPlanUpdate(params: AcpSDK.SessionNotification): boolean {

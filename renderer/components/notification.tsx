@@ -27,11 +27,12 @@ function notificationDetail({ kind, detail }: INotification) {
 }
 
 export function NotificationComponent() {
-  const { setting, acp: { visible, sessions }, notifications, notificationOpen, workspaces, workspaceId: current, updateApp, connect } = useApp();
+  const { setting, acp: { visible }, notifications, notificationOpen, workspaces, workspaceId: current, updateApp, connect } = useApp();
   const [hover, setHover] = React.useState(false);
   const timer = React.useRef(0);
-  const items = notifications.filter(item => !item.workspaceId || workspaces[item.workspaceId]);
-  const viewing = visible ? sessions[current] : undefined;
+  const workspace = (id: string) => workspaces.find(workspace => workspace.id === id);
+  const items = notifications.filter(item => !item.workspaceId || workspace(item.workspaceId));
+  const viewing = visible ? workspace(current)?.acp?.sessionId : undefined;
   const color = items.some(item => item.kind === "error") ? "red" : "yellow";
   const isViewing = ({ workspaceId, source, sessionId, kind, detail }: Item) => (kind === "waiting" || kind === "done" && !detail) &&
     !!workspaceId && workspaceId === current && (source === "neovim" || sessionId === viewing);
@@ -76,15 +77,15 @@ export function NotificationComponent() {
     onClose();
     updateApp(app => ({ ...app, notifications: app.notifications.filter(other => itemKey(other) !== itemKey(item)) }));
     if (source === "app") return;
-    workspaceId === current || connect(setting, workspaces[workspaceId]);
+    workspaceId === current || connect(setting, workspace(workspaceId)?.path);
     if (source === "neovim") return;
 
     updateApp(app => app.acp.visible ? app : { ...app, acp: { ...app.acp, visible: true } });
-    sessionId && sessions[workspaceId] !== sessionId && new WorkspaceEmit(workspaceId).send("acp:session:switch", sessionId);
+    sessionId && workspace(workspaceId)?.acp?.sessionId !== sessionId && new WorkspaceEmit(workspaceId).send("acp:session:switch", sessionId);
   }
 
   function workspaceName(workspaceId: string) {
-    const path = workspaces[workspaceId];
+    const path = workspace(workspaceId)?.path;
     return setting.bookmarks.find(bookmark => bookmark.path === path)?.name.split("/").pop() || path;
   }
 

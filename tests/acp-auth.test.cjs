@@ -19,6 +19,7 @@ function loadAcpModule(file) {
     if (name === 'main/emit') return { Emit: { share() {}, send: (...args) => globalSent.push(args) } };
     if (name === 'main/setting') return { Setting: { get: () => ({ acp: { protocol: defaultProtocol } }) } };
     if (name === 'main/mcp') return { Mcp: { servers: async () => mcpServers } };
+    if (name === 'main/state') return { appState: { updateWorkspace() {} } };
     return require(name);
   };
   loaded._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {

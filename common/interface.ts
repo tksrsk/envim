@@ -191,6 +191,12 @@ export interface IBrowserState {
   tabs: IBrowserTab[];
 }
 
+export interface IAppState {
+  workspaceId: string;
+  workspaces: { id: string; path: string; acp?: { sessionId?: string; sessions: { id: string; name: string }[] } }[];
+  browser: IBrowserState;
+}
+
 type BrowserRectangle = { x: number; y: number; width: number; height: number };
 
 export type BrowserTabCommand =

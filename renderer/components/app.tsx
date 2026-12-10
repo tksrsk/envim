@@ -75,7 +75,7 @@ export function AppComponent() {
         <FocusProvider>
           <TablineComponent {...header} theme={state.theme} />
           {workspaceId
-            ? Object.keys(workspaces).sort().map(id => (
+            ? workspaces.map(({ id }) => id).sort().map(id => (
               <WorkspaceProvider key={id} active={id === workspaceId} workspaceId={id}>
                 <EnvimComponent main={main} />
               </WorkspaceProvider>
