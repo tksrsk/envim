@@ -21,22 +21,27 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
   const [image, setImage] = React.useState<string>();
 
   React.useEffect(() => {
-    if (selected) return;
-    let disposed = false;
+    if (tab.loading || (!active && selected)) return;
+
+    let status: "idle" | "capturing" | "disposed" = "idle";
     const capture = () => {
-      if (tab.loading) return;
+      if (status !== "idle") return;
       const rect = area.current?.getBoundingClientRect();
       if (!rect?.width || !rect.height) return;
       const { x, y, width, height } = rect;
-      void Emit.send<string | undefined>("browser:snapshot", tab.id, { x, y, width, height }).then(image => disposed || !image || setImage(image));
+      status = "capturing";
+      void Emit.send<string | undefined>("browser:snapshot", tab.id, { x, y, width, height }, "thumbnail")
+        .then(image => { if (status === "capturing" && image) setImage(image); })
+        .catch(() => {})
+        .finally(() => { if (status === "capturing") status = "idle"; });
     };
     capture();
     const timer = active ? setInterval(capture, 3000) : undefined;
     return () => {
-      disposed = true;
+      status = "disposed";
       clearInterval(timer);
     };
-  }, [tab.id, tab.url, tab.title, tab.loading, active, selected]);
+  }, [area, tab.id, tab.url, tab.title, tab.loading, active, selected]);
 
   return (
     <Box pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", "tab", tab.id)}

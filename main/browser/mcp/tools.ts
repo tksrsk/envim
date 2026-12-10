@@ -22,7 +22,6 @@ interface BrowserTab {
 
 export const BROWSER_TOOLS_SERVER_NAME = "envim-browser";
 const FILE_CHUNK_BYTES = 1024 * 1024;
-const SETTLE_MS = 3000;
 
 function textResult(value: unknown, isError = false): CallToolResult {
   const text = value instanceof Error ? value.message : typeof value === "string" ? value : JSON.stringify(value);
@@ -39,7 +38,6 @@ export class BrowserTools implements BrowserOwner {
   private readonly downloads: Downloads;
   private readonly notify: (message: string) => void;
   private readonly consoleLogs = new Map<string, { path: string; lines: number }>();
-  private readonly settling = new Map<Electron.WebContents, NodeJS.Timeout>();
 
   private readonly emit: WorkspaceEmit;
 
@@ -74,11 +72,6 @@ export class BrowserTools implements BrowserOwner {
   dispose(): void {
     this.controller.abort(new Error("The shared browser was closed."));
     this.playwrightConnection?.close();
-    for (const [guest, timer] of this.settling) {
-      clearTimeout(timer);
-      BrowserTools.throttle(guest);
-    }
-    this.settling.clear();
     this.shared.close();
     this.downloads.dispose();
     this.mock.html = undefined;
@@ -175,26 +168,6 @@ export class BrowserTools implements BrowserOwner {
     return BrowserTools.report(tab.id, await Dialogs.act(tab.guest, run));
   }
 
-  private render(guest: Electron.WebContents): void {
-    clearTimeout(this.settling.get(guest));
-    this.settling.delete(guest);
-    guest.setBackgroundThrottling(false);
-    guest.beginFrameSubscription(true, () => {});
-  }
-
-  private settle(guest: Electron.WebContents): void {
-    this.settling.set(guest, setTimeout(() => {
-      this.settling.delete(guest);
-      BrowserTools.throttle(guest);
-    }, SETTLE_MS));
-  }
-
-  private static throttle(guest: Electron.WebContents): void {
-    if (guest.isDestroyed()) return;
-    guest.endFrameSubscription();
-    guest.setBackgroundThrottling(true);
-  }
-
   private async handleDialog(signal: AbortSignal, params: Record<string, unknown> = {}): Promise<unknown> {
     if (Object.hasOwn(params, "tab")) throw new Error("Use browser_tabs to select the target tab.");
     const connection = await this.playwright(signal);
@@ -233,13 +206,7 @@ export class BrowserTools implements BrowserOwner {
       const result = await connection.callTool(name, args);
       return name === "browser_snapshot" ? this.saveSnapshot(result) : result;
     });
-    this.render(guest);
-    let result: unknown;
-    try {
-      result = performsInput || navigates ? await this.withDownloads(guest, run) : await run();
-    } finally {
-      this.settle(guest);
-    }
+    const result = performsInput || navigates ? await this.withDownloads(guest, run) : await run();
     if (!this.isAvailable(tab)) throw new Error("This tab is no longer shared.");
     return isCallToolResult(result) ? result : textResult(result);
   }

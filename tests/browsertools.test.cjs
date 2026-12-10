@@ -266,8 +266,15 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   let state = { workspaceId: 'workspace', workspaces: [], browser: { groups: [] } };
   const guests = [];
   const views = [];
+  const nativeImage = { createFromDataURL: () => ({
+    getSize: () => ({ width: 800, height: 600 }),
+    resize(options) {
+      assert.deepEqual(options, { width: 320 });
+      return { toJPEG: () => Buffer.from('thumbnail') };
+    },
+  }) };
   const { browserTabs: tabs } = loadModule('main/browser/tabs.ts', {
-    electron: { WebContentsView: class {
+    electron: { nativeImage, WebContentsView: class {
       constructor() {
         this.webContents = Object.assign(createTab('about:blank'), {
           id: guests.length + 7,
@@ -275,17 +282,24 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
           getZoomLevel: () => 0,
           getZoomFactor: () => 1,
           executeJavaScriptInIsolatedWorld: async () => {},
+          throttling: true,
+          subscribed: false,
+          setBackgroundThrottling(enabled) { this.throttling = enabled; },
+          beginFrameSubscription() { this.subscribed = true; },
+          endFrameSubscription() { this.subscribed = false; },
           close() { this.emit('destroyed'); },
         });
         guests.push(this.webContents);
         views.push(this);
       }
-      setBounds() {}
+      setBounds(bounds) { this.bounds = bounds; }
+      getBounds() { return this.bounds; }
       setVisible() {}
+      setBackgroundColor() {}
     } },
     'main/bootstrap': { Bootstrap: { win: {
       isDestroyed: () => false,
-      contentView: { addChildView() {}, removeChildView() {} },
+      contentView: { children: [], addChildView() {}, removeChildView() {} },
       webContents: { getZoomFactor: () => 1 },
     } } },
     'main/setting': { Setting: { get: () => undefined } },
@@ -307,6 +321,8 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   tabs.assign(8, owner);
   tabs.setActive(owner, 8);
   assert.deepEqual(groups(), [{ tabs: [7, 8], sessionId: 'session', focus: 7, active: 8 }]);
+  assert.equal(guests[1].throttling, false);
+  assert.equal(guests[1].subscribed, true);
   guests[1].debugger = {
     isAttached() { return this.attached; },
     attach() { this.attached = true; },
@@ -314,8 +330,38 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     async sendCommand() { throw new Error('No compositor frame'); },
   };
   guests[1].capturePage = async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('fallback') });
-  assert.equal(await handlers.get('browser:snapshot')(8, { x: 0, y: 0, width: 800, height: 600 }),
-    `data:image/jpeg;base64,${Buffer.from('fallback').toString('base64')}`);
+  const bounds = { x: 0, y: 0, width: 800, height: 600 };
+  const snapshot = handlers.get('browser:snapshot');
+  const fallback = `data:image/jpeg;base64,${Buffer.from('fallback').toString('base64')}`;
+  assert.equal(await snapshot(8, bounds), fallback);
+  assert.equal(await snapshot(8, bounds, 'thumbnail'), fallback);
+  const cdpImage = Buffer.from('cdp-image').toString('base64');
+  const captures = [];
+  guests[1].debugger.sendCommand = async (method, options) => {
+    captures.push([method, options]);
+    return { data: cdpImage };
+  };
+  assert.equal(await snapshot(8, bounds), `data:image/jpeg;base64,${cdpImage}`);
+  assert.equal(await snapshot(8, bounds, 'thumbnail'), `data:image/jpeg;base64,${Buffer.from('thumbnail').toString('base64')}`);
+  assert.deepEqual(captures, [
+    ['Page.captureScreenshot', { format: 'jpeg', quality: 90 }],
+    ['Page.captureScreenshot', { format: 'jpeg', quality: 90 }],
+  ]);
+
+  const select = handlers.get('browser:tabs:select');
+  const updateBounds = handlers.get('browser:bounds:update');
+  select('tab', 8);
+  updateBounds(bounds, 8);
+  assert.equal(guests[1].subscribed, true);
+  assert.equal(await snapshot(8, bounds), fallback);
+  updateBounds(null);
+  assert.equal(guests[1].subscribed, true);
+  assert.equal(guests[1].throttling, false);
+  tabs.setActive(owner);
+  assert.equal(guests[1].subscribed, false);
+  assert.equal(guests[1].throttling, true);
+  tabs.setActive(owner, 8);
+  select('tab', 7);
 
   const navigate = () => handlers.get('browser:tab:command')(7, 'navigate', 'https://example.test/manual');
   navigate();

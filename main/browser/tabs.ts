@@ -38,6 +38,8 @@ interface Tab {
   selectionPaintPending?: boolean;
 }
 
+const thumbnailMaxSize = 320;
+
 class BrowserTabs {
   private readonly tabs = new Map<number, Tab>();
   private groups: Group[] = [];
@@ -111,8 +113,22 @@ class BrowserTabs {
     const group = id === undefined ? this.groups.find(group => group.owner === owner) : this.tabs.get(id)?.group;
     if (!group || group.owner !== owner || group.active === id) return;
 
-    group.active = id;
+    this.updateActive(group, id);
     this.publish();
+  }
+
+  private updateActive(group: Group, id?: number): void {
+    const previous = group.tabs.find(tab => tab.id === group.active)?.view.webContents;
+    const next = group.tabs.find(tab => tab.id === id)?.view.webContents;
+    group.active = id;
+    if (previous && !previous.isDestroyed()) {
+      previous.endFrameSubscription();
+      previous.setBackgroundThrottling(true);
+    }
+    if (next && !next.isDestroyed()) {
+      next.setBackgroundThrottling(false);
+      next.beginFrameSubscription(true, () => {});
+    }
   }
 
   private place(tab: Tab, target?: Group): void {
@@ -128,9 +144,9 @@ class BrowserTabs {
 
   private leave(tab: Tab): void {
     const { group } = tab;
+    if (group.active === tab.id) this.updateActive(group);
     group.tabs = group.tabs.filter(item => item !== tab);
     if (group.focus === tab.id) group.focus = undefined;
-    if (group.active === tab.id) group.active = undefined;
     if (!group.tabs.length) this.groups = this.groups.filter(item => item !== group);
   }
 
@@ -168,7 +184,7 @@ class BrowserTabs {
     this.publish();
   };
 
-  private onBrowserSnapshot = async (id: number, bounds: Electron.Rectangle): Promise<string | undefined> => {
+  private onBrowserSnapshot = async (id: number, bounds: Electron.Rectangle, mode?: "thumbnail"): Promise<string | undefined> => {
     const tab = this.tabs.get(id);
     const page = tab?.view.webContents;
     if (!tab || !page || page.isDestroyed()) return;
@@ -179,7 +195,14 @@ class BrowserTabs {
         const timeout = new Promise<undefined>(resolve => setTimeout(resolve, 1000));
         const shot = send("Page.captureScreenshot", { format: "jpeg", quality: 90 }) as Promise<{ data: string }>;
         const result = await Promise.race([shot, timeout]).catch(() => undefined);
-        if (result?.data) return `data:image/jpeg;base64,${result.data}`;
+        if (result?.data) {
+          const url = `data:image/jpeg;base64,${result.data}`;
+          if (mode !== "thumbnail") return url;
+          const image = Electron.nativeImage.createFromDataURL(url);
+          const { width, height } = image.getSize();
+          const thumbnail = image.resize(width >= height ? { width: thumbnailMaxSize } : { height: thumbnailMaxSize });
+          return `data:image/jpeg;base64,${thumbnail.toJPEG(90).toString("base64")}`;
+        }
       } finally {
         release();
       }
