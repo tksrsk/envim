@@ -139,17 +139,19 @@ class BrowserTabs {
     appState.update(state => ({ ...state, browser }));
   }
 
-  private select(id: number, reveal = false): void {
-    if (!this.tabs.has(id)) return;
-    this.selected = id;
-    this.tabs.get(id)!.group.focus = id;
+  private onBrowserTabsSelect = (kind: "group" | "tab", id: string | number, offset?: -1 | 1, reveal = false): void => {
+    const tabs = this.groups.flatMap(group => group.tabs);
+    const group = kind === "group" ? this.groups.find(group => group.id === id) : undefined;
+    const tabId = kind === "tab" ? id : group?.focus ?? group?.tabs[0]?.id;
+    const index = tabs.findIndex(tab => tab.id === tabId);
+    if (index < 0 || (offset && tabs.length < 2)) return;
+
+    const targetTab = tabs[(index + (offset ?? 0) + tabs.length) % tabs.length];
+    this.selected = targetTab.id;
+    targetTab.group.focus = targetTab.id;
     this.updateVisibility();
     this.publish();
     if (reveal) Emit.send("browser:surface:show");
-  }
-
-  private onBrowserTabsSelect = (id: number) => {
-    this.select(id);
   };
 
   private onBrowserTabsClose = (id: number) => {
@@ -296,7 +298,7 @@ class BrowserTabs {
               return;
             }
             this.place(this.tabs.get(child.id)!, tab.group);
-            if (details.disposition !== "background-tab" && this.visible === tab) this.select(child.id, true);
+            if (details.disposition !== "background-tab" && this.visible === tab) this.onBrowserTabsSelect("tab", child.id, undefined, true);
             else this.publish();
           });
           return child;
@@ -359,7 +361,7 @@ class BrowserTabs {
 
   async open(url = "", reveal = true): Promise<Electron.WebContents> {
     const page = this.create().view.webContents;
-    if (reveal || this.selected === undefined) this.select(page.id, reveal);
+    if (reveal || this.selected === undefined) this.onBrowserTabsSelect("tab", page.id, undefined, reveal);
     else this.publish();
     try {
       await page.loadURL(this.destination(url));

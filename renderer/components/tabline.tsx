@@ -165,7 +165,7 @@ export function TablineComponent({ theme, ...props }: Props) {
       font: group.sessionId ? uiIcons.agent : single ? "󰖟" : "󰓩",
       color: group.sessionId ? group.sessionId === sessionId ? "violet" : "dimmed" : undefined,
       glyph: single && !group.sessionId ? first.loading ? <Loader size="1em" /> : <TabFavicon key={first.favicon} src={first.favicon} /> : undefined,
-      onClick: () => void Emit.send("browser:tabs:select", group.focus ?? first.id),
+      onClick: () => void Emit.send("browser:tabs:select", "group", group.id),
       onClose: single && !group.sessionId ? (event: React.MouseEvent) => { event.stopPropagation(); void Emit.send("browser:tabs:close", first.id); } : undefined,
     };
   });

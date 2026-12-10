@@ -94,12 +94,11 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   }
 
   function onHintKey(event: React.KeyboardEvent<HTMLInputElement>, session: NonNullable<typeof hints.current>) {
-    if (event.repeat) return;
-    if (event.key === "Escape") return cancelHints();
-    if (event.ctrlKey || event.metaKey || event.altKey) return cancelHints();
-    if (!session.labels || session.selecting || event.key.length !== 1) return;
+    const { key, ctrlKey, metaKey, altKey, repeat } = event;
+    if (ctrlKey || metaKey || altKey || key.length !== 1) return cancelHints();
+    if (repeat || !session.labels || session.selecting) return;
 
-    const prefix = session.prefix + event.key.toLowerCase();
+    const prefix = session.prefix + key.toLowerCase();
     if (!session.labels.some(label => label.startsWith(prefix))) return cancelHints();
     session.prefix = prefix;
     session.selecting = session.labels.includes(prefix);
@@ -114,15 +113,9 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Tab") return cancelHints();
     event.preventDefault();
     event.stopPropagation();
-    if (hints.current) {
-      if (event.ctrlKey || event.metaKey || event.altKey || (event.key !== "w" && event.key !== "b")) {
-        return onHintKey(event, hints.current);
-      }
-      cancelHints();
-    }
+    if (hints.current) return onHintKey(event, hints.current);
     const { x, y, width, height } = cursorRect();
 
     if (event.ctrlKey || event.metaKey) {
@@ -172,6 +165,7 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
       case "-": return void command("zoom", -0.1);
       case "+": return void command("zoom", 0.1);
       case "i": return void command("focus");
+      case "Tab": return void Emit.send("browser:tabs:select", "tab", tab.id, event.shiftKey ? -1 : 1);
       case "q": return void Emit.send("browser:tabs:close", tab.id);
       case ":": return address.current?.focus();
       case "/": return searchInput.current?.focus();

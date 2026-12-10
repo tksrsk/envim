@@ -18,9 +18,7 @@ export function elementHints(
   const scale = zoom * (window.visualViewport?.scale || 1);
   const maxX = Math.floor((window.visualViewport?.width ?? window.innerWidth) * scale) - cursor.width;
   const maxY = Math.floor((window.visualViewport?.height ?? window.innerHeight) * scale) - cursor.height;
-  const current = document.elementFromPoint(cursor.x / scale, cursor.y / scale)?.closest(selector);
   const elements = Array.from(document.querySelectorAll(selector));
-  const currentIndex = current ? elements.indexOf(current) : -1;
 
   function points(element: Element) {
     if (element.matches(":disabled") || element.closest('[inert], [aria-disabled="true"]')) return [];
@@ -32,38 +30,15 @@ export function elementHints(
       if (left > right || top > bottom) return [];
       const x = Math.floor((left + right) / 2);
       const y = Math.floor((top + bottom) / 2);
-      return document.elementFromPoint(x / scale, y / scale)?.closest(selector) === element ? [{ x, y, top, bottom }] : [];
+      return document.elementFromPoint(x / scale, y / scale)?.closest(selector) === element ? [{ x, y }] : [];
     });
   }
 
-  const ordered = currentIndex < 0 ? elements : [
-    ...elements.slice(currentIndex + 1), ...elements.slice(0, currentIndex),
-  ];
-  let candidates = ordered.flatMap(element => {
+  const candidates = elements.flatMap(element => {
     const [point] = points(element);
     return point ? [{ element, ...point }] : [];
   });
-  if (currentIndex < 0) {
-    function distance(point: { x: number; top: number; bottom: number }, origin: Point) {
-      const row = origin.y < point.top ? point.top - origin.y : Math.min(0, point.bottom - origin.y);
-      const column = point.x - origin.x;
-      return { inDirection: (row || column) > 0,
-        vertical: Math.abs(row), horizontal: Math.abs(column) };
-    }
-    const edge = { x: -1, y: -1 };
-    const ranked = candidates.map(point => {
-      const distanceFromCursor = distance(point, cursor);
-      return {
-        point, wrapped: !distanceFromCursor.inDirection,
-        offset: distanceFromCursor.inDirection ? distanceFromCursor : distance(point, edge),
-      };
-    });
-    ranked.sort((a, b) => Number(a.wrapped) - Number(b.wrapped) ||
-      a.offset.vertical - b.offset.vertical || a.offset.horizontal - b.offset.horizontal);
-    candidates = ranked.map(({ point }) => point);
-  }
-
-  const alphabet = "asdfghjklqertyuiopzxcvnm";
+  const alphabet = "asdfghjklqwertyuiopzxcvbnm";
   const positions = new Set<string>();
   const targets = candidates.filter(({ x, y }) => {
     const key = x + "," + y;

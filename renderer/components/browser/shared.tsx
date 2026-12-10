@@ -39,7 +39,7 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
   }, [tab.id, tab.url, tab.title, tab.loading, active, selected]);
 
   return (
-    <Box pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", tab.id)}
+    <Box pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", "tab", tab.id)}
       style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6, border: "1px solid var(--mantine-color-default-border)",
         ...(active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
       {selected
