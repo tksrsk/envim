@@ -21,6 +21,7 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
   const [image, setImage] = React.useState<string>();
 
   React.useEffect(() => {
+    if (selected) return;
     let disposed = false;
     const capture = () => {
       if (tab.loading) return;
@@ -30,20 +31,21 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
       void Emit.send<string | undefined>("browser:snapshot", tab.id, { x, y, width, height }).then(image => disposed || !image || setImage(image));
     };
     capture();
-    const timer = setInterval(capture, 3000);
+    const timer = active ? setInterval(capture, 3000) : undefined;
     return () => {
       disposed = true;
       clearInterval(timer);
     };
-  }, [tab.id, tab.url, tab.title, tab.loading, active]);
+  }, [tab.id, tab.url, tab.title, tab.loading, active, selected]);
 
   return (
     <Box pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", tab.id)}
       style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6, border: "1px solid var(--mantine-color-default-border)",
         ...(active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
-      {image && <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />}
-      {selected && <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4}><i>󰈈</i></ThemeIcon>}
-      {group.sessionId && <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={group.sessionId !== sessionId}
+      {selected
+        ? <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4} role="img" aria-label="Viewing"><i aria-hidden="true">󰈈</i></ThemeIcon>
+        : image && <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />}
+      {group.sessionId && <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={active || group.sessionId !== sessionId}
         onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>}
     </Box>
   );

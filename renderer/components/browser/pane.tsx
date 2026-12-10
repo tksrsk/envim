@@ -98,7 +98,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
               <MenuItemComponent leftSection={<i>󱁤</i>} onClick={() => void command("devtools")}>DevTools</MenuItemComponent>
             </MenuComponent>
           </div>
-          <ActionIcon color="violet" disabled={locked || !emit || !sessionId} onClick={() => void Emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
+          <ActionIcon color="violet" disabled={locked || group.active === tab.id || !emit || !sessionId} onClick={() => void Emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
         </Group>
         <Stack gap={0} m={2} p={viewport ? 12 : 2} style={{ flex: "1 0 0", overflow: "hidden", border: "1px solid", borderRadius: 4, ...(frameColor
             ? { color: `var(--mantine-color-${frameColor}-text)`, background: `var(--mantine-color-${frameColor}-light)` }

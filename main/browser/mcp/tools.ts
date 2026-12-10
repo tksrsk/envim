@@ -107,7 +107,7 @@ export class BrowserTools implements BrowserOwner {
     if (!guest || !this.shared.has(guest.id)) {
       throw new Error("No shared tab is selected. Use browser_tabs to open or select one.");
     }
-    browserTabs.setActive(guest.id);
+    browserTabs.setActive(this, guest.id);
     return { id: guest.id, guest };
   }
 
@@ -134,7 +134,6 @@ export class BrowserTools implements BrowserOwner {
     const connection = await this.playwright(signal);
     const result = await connection.callTool("browser_tabs", params);
     if (result.isError) return result;
-    if (connection.selected) browserTabs.setActive(connection.selected.id);
 
     const ids = connection.guests.map((guest, index) => `${index}: ${guest.id}`).join(", ");
     return ids ? { ...result, content: [...result.content, { type: "text", text: `Envim tab IDs by index: ${ids}` }] } : result;
@@ -305,7 +304,9 @@ export class BrowserTools implements BrowserOwner {
       const { signal } = this.controller;
       const result = this.pending.then(() => {
         signal.throwIfAborted();
-        return this.callTool(signal, params.name, params.arguments).then(result => this.mirrorConsole(result));
+        return this.callTool(signal, params.name, params.arguments)
+          .finally(() => browserTabs.setActive(this))
+          .then(result => this.mirrorConsole(result));
       });
       this.pending = result.catch(() => {});
       try {

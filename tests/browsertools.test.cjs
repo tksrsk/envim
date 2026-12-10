@@ -67,6 +67,9 @@ function createTab(url) {
     getType: () => 'webview',
     isDestroyed: () => false,
     isLoadingMainFrame: () => false,
+    setBackgroundThrottling() {},
+    beginFrameSubscription() {},
+    endFrameSubscription() {},
     getURL() { return this.url; },
     getTitle: () => 'Mock',
     async loadURL(url) { this.url = url; this.reloads++; }
@@ -116,6 +119,7 @@ function fakeBrowserTabs(has, open) {
   const browserTabs = {
     has, open,
     owner: id => owners.get(id),
+    setActive(owner, id) { if (id === undefined || owners.get(id) === owner) owner.activeTab = id; },
     assign(id, owner) {
       statuses.push([id, !!owner]);
       owner ? owners.set(id, owner) : owners.delete(id);
@@ -282,6 +286,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     'main/bootstrap': { Bootstrap: { win: {
       isDestroyed: () => false,
       contentView: { addChildView() {}, removeChildView() {} },
+      webContents: { getZoomFactor: () => 1 },
     } } },
     'main/setting': { Setting: { get: () => undefined } },
     'main/browser/page': { BrowserPage: class {} },
@@ -300,8 +305,18 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   // Sharing moves tabs into one agent group, which is created on demand.
   tabs.assign(7, owner);
   tabs.assign(8, owner);
-  tabs.setActive(8);
+  tabs.setActive(owner, 8);
   assert.deepEqual(groups(), [{ tabs: [7, 8], sessionId: 'session', focus: 7, active: 8 }]);
+  guests[1].debugger = {
+    isAttached() { return this.attached; },
+    attach() { this.attached = true; },
+    detach() { this.attached = false; },
+    async sendCommand() { throw new Error('No compositor frame'); },
+  };
+  guests[1].capturePage = async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('fallback') });
+  assert.equal(await handlers.get('browser:snapshot')(8, { x: 0, y: 0, width: 800, height: 600 }),
+    `data:image/jpeg;base64,${Buffer.from('fallback').toString('base64')}`);
+
   const navigate = () => handlers.get('browser:tab:command')(7, 'navigate', 'https://example.test/manual');
   navigate();
   assert.equal(guests[0].getURL(), 'https://example.test/one');
@@ -844,6 +859,22 @@ test('console entries are copied to a log file on the Neovim side', async () => 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('browser calls clear active when the operation fails', async () => {
+  const { service, connect, listeners, tabs } = setup();
+  tabs.push(Object.assign(createTab('https://example.test'), { id: 0 }));
+  listeners['browser:share:toggle'](0, true);
+  const { call } = connect();
+  await call('browser_tabs', { action: 'list' });
+  FakePlaywrightWorkspace.last.callTool = async () => {
+    assert.equal(service.activeTab, 0);
+    throw new Error('operation failed');
+  };
+  const result = await call('browser_find', {});
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /operation failed/);
+  assert.equal(service.activeTab, undefined);
 });
 
 test('browser_find limits omitted match counts and preserves explicit counts', async () => {

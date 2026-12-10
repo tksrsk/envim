@@ -107,11 +107,11 @@ class BrowserTabs {
     this.publish();
   }
 
-  setActive(id: number): void {
-    const tab = this.tabs.get(id);
-    if (!tab?.group.owner || tab.group.active === id) return;
+  setActive(owner: BrowserOwner, id?: number): void {
+    const group = id === undefined ? this.groups.find(group => group.owner === owner) : this.tabs.get(id)?.group;
+    if (!group || group.owner !== owner || group.active === id) return;
 
-    tab.group.active = id;
+    group.active = id;
     this.publish();
   }
 
@@ -177,12 +177,12 @@ class BrowserTabs {
         const timeout = new Promise<undefined>(resolve => setTimeout(resolve, 1000));
         const shot = send("Page.captureScreenshot", { format: "jpeg", quality: 90 }) as Promise<{ data: string }>;
         const result = await Promise.race([shot, timeout]).catch(() => undefined);
-        if (result) return `data:image/jpeg;base64,${result.data}`;
+        if (result?.data) return `data:image/jpeg;base64,${result.data}`;
       } finally {
         release();
       }
     }
-    if (this.visible !== tab || page.isDestroyed()) return;
+    if (page.isDestroyed()) return;
     const image = await page.capturePage();
     return image.isEmpty() ? undefined : `data:image/jpeg;base64,${image.toJPEG(90).toString("base64")}`;
   };
