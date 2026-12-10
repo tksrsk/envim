@@ -23,6 +23,7 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
   React.useEffect(() => {
     let disposed = false;
     const capture = () => {
+      if (tab.loading) return;
       const rect = area.current?.getBoundingClientRect();
       if (!rect?.width || !rect.height) return;
       const { x, y, width, height } = rect;

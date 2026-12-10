@@ -182,7 +182,7 @@ class BrowserTabs {
         release();
       }
     }
-    if (page.isDestroyed()) return;
+    if (this.visible !== tab || page.isDestroyed()) return;
     const image = await page.capturePage();
     return image.isEmpty() ? undefined : `data:image/jpeg;base64,${image.toJPEG(90).toString("base64")}`;
   };
