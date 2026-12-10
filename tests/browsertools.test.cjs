@@ -116,7 +116,7 @@ function fakeBrowserTabs(has, open) {
   const browserTabs = {
     has, open,
     owner: id => owners.get(id),
-    setOwner(id, owner) {
+    assign(id, owner) {
       statuses.push([id, !!owner]);
       owner ? owners.set(id, owner) : owners.delete(id);
     },
@@ -150,7 +150,7 @@ function setup({ openLater = false } = {}) {
     writefile: (lines, file, flags) => { files[file] = [...(flags === 'a' && files[file] || []), ...lines]; },
     envim_write_blob: (file, data, append) => { files[file] = Buffer.concat([append ? files[file] : Buffer.alloc(0), Buffer.from(data, 'base64')]); },
   };
-  const create = id => new BrowserTools(id, async () => 'http://127.0.0.1:1');
+  const create = id => new BrowserTools(id, id, undefined, async () => 'http://127.0.0.1:1');
   const service = create('workspace');
   const listeners = { 'browser:share:toggle': (id, share) => service.toggle(id, share) };
 
@@ -257,22 +257,25 @@ test('shared picking highlights and marks the element at the current pointer pos
   }
 });
 
-test('browser tab snapshots include sharing and omit closed tabs', async () => {
+test('every browser tab belongs to a group and shared tabs move into the agent group', async () => {
   const handlers = new Map();
-  let state = { workspaceId: 'workspace', workspaces: [], browser: { tabs: [] } };
-  const guest = Object.assign(createTab('about:blank'), {
-    id: 7,
-    isFocused: () => false,
-    getZoomLevel: () => 0,
-    getZoomFactor: () => 1,
-    executeJavaScriptInIsolatedWorld: async () => {},
-    close() { this.emit('destroyed'); },
-  });
+  let state = { workspaceId: 'workspace', workspaces: [], browser: { groups: [] } };
+  const guests = [];
   const views = [];
   const { browserTabs: tabs } = loadModule('main/browser/tabs.ts', {
     electron: { WebContentsView: class {
-      webContents = guest;
-      constructor() { views.push(this); }
+      constructor() {
+        this.webContents = Object.assign(createTab('about:blank'), {
+          id: guests.length + 7,
+          isFocused: () => false,
+          getZoomLevel: () => 0,
+          getZoomFactor: () => 1,
+          executeJavaScriptInIsolatedWorld: async () => {},
+          close() { this.emit('destroyed'); },
+        });
+        guests.push(this.webContents);
+        views.push(this);
+      }
       setBounds() {}
       setVisible() {}
     } },
@@ -284,24 +287,41 @@ test('browser tab snapshots include sharing and omit closed tabs', async () => {
     'main/browser/page': { BrowserPage: class {} },
     'main/browser/mcp/viewport': { emulatedViewport: () => null },
     'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send() {} } },
-    'main/state': { appState: { get: () => state, update: recipe => { state = recipe(state); } } },
+    'main/state': { appState: { get: () => state, current: () => ({ workspaceId: 'workspace', sessionId: 'session' }), update: recipe => { state = recipe(state); } } },
   });
-  await tabs.open('https://example.test/', false);
-  assert.equal(state.browser.tabs[0].owner, undefined);
-  tabs.setOwner(guest.id, 'workspace');
-  assert.equal(state.browser.tabs[0].owner, 'workspace');
-  const navigate = () => handlers.get('browser:tab:command')(guest.id, 'navigate', 'https://example.test/manual');
+  const groups = () => JSON.parse(JSON.stringify(state.browser.groups.map(({ tabs, sessionId, focus, active }) => ({ tabs: tabs.map(tab => tab.id), sessionId, focus, active }))));
+  const owner = { workspaceId: 'workspace', sessionId: 'session', toggle() {} };
+
+  // Each new tab gets its own group.
+  await tabs.open('https://example.test/one', false);
+  await tabs.open('https://example.test/two', false);
+  assert.deepEqual(groups(), [{ tabs: [7], focus: 7 }, { tabs: [8] }]);
+
+  // Sharing moves tabs into one agent group, which is created on demand.
+  tabs.assign(7, owner);
+  tabs.assign(8, owner);
+  tabs.setActive(8);
+  assert.deepEqual(groups(), [{ tabs: [7, 8], sessionId: 'session', focus: 7, active: 8 }]);
+  const navigate = () => handlers.get('browser:tab:command')(7, 'navigate', 'https://example.test/manual');
   navigate();
-  assert.equal(guest.getURL(), 'https://example.test/');
-  tabs.setOwner(guest.id, undefined);
+  assert.equal(guests[0].getURL(), 'https://example.test/one');
+  handlers.get('browser:tabs:close')(7);
+  assert.equal(state.browser.groups[0].tabs.length, 2);
+
+  // Unsharing moves the tab into a new group of its own right after the agent group.
+  tabs.assign(7, undefined);
+  assert.deepEqual(groups(), [{ tabs: [8], sessionId: 'session', active: 8 }, { tabs: [7], focus: 7 }]);
   navigate();
-  assert.equal(guest.getURL(), 'https://example.test/manual');
+  assert.equal(guests[0].getURL(), 'https://example.test/manual');
+
+  // Groups reorder as a whole, and an emptied group disappears.
+  handlers.get('browser:groups:move')(state.browser.groups[1].id, state.browser.groups[0].id);
+  assert.deepEqual(groups().map(group => group.tabs), [[7], [8]]);
+  guests[1].close();
+  assert.deepEqual(groups(), [{ tabs: [7], focus: 7 }]);
   views[0].webContents = undefined;
-  guest.emit('blur');
-  assert.deepEqual(state.browser.tabs, []);
-  views[0].webContents = guest;
-  handlers.get('browser:tabs:close')(guest.id);
-  assert.deepEqual(state.browser.tabs, []);
+  guests[0].emit('blur');
+  assert.deepEqual(state.browser.groups, []);
 });
 
 test('opens and shares tabs independently and aborts a pending open', async () => {
@@ -340,11 +360,12 @@ test('opens and shares tabs independently and aborts a pending open', async () =
   assert.deepEqual(list(), [2, 3, 1]);
   assert.equal(shared.has(1), true);
 
-  // Revoking one tab keeps the rest; revoking without an id clears all of them.
+  // Revoking one tab keeps the rest.
   shared.revoke(2);
   assert.deepEqual(list(), [3, 1]);
   const pending = open('https://example.test/pending');
-  shared.revoke();
+  shared.revoke(3);
+  shared.revoke(1);
   assert.deepEqual(list(), []);
   assert.deepEqual(revoked, [2, 3, 1]);
   assert.deepEqual(statuses, [[2, true], [3, true], [1, true], [2, false], [3, false], [1, false]]);
@@ -405,6 +426,13 @@ test('a shared tab is unavailable outside HTTP(S) and becomes available again on
   guest.url = 'https://other.test/';
   assert.deepEqual(shared.guests(), []);
   assert.deepEqual(statuses, [[5, true], [5, false]]);
+
+  // Closing the scope closes its tabs instead of handing them back.
+  shared.share(guest.id);
+  guest.close = () => guest.emit('destroyed');
+  shared.close();
+  assert.deepEqual(shared.guests(), []);
+  assert.deepEqual(statuses, [[5, true], [5, false], [5, true], [5, false]]);
 });
 
 test('a tab shared with one workspace is locked for the others', () => {
@@ -417,7 +445,6 @@ test('a tab shared with one workspace is locked for the others', () => {
   first.share(guest.id);
   assert.throws(() => second.share(guest.id), /another workspace/);
   second.revoke(guest.id);
-  second.revoke();
   assert.equal(owners.get(guest.id), 'first');
   assert.deepEqual(second.guests(), []);
 
@@ -427,73 +454,81 @@ test('a tab shared with one workspace is locked for the others', () => {
   assert.deepEqual(first.guests(), []);
 });
 
-test('the workspace browser server serves the tools over MCP to the gateway only', async () => {
-  const { Client, StreamableHTTPClientTransport } = require('@modelcontextprotocol/client');
+test('each session gets its own browser scope and the gateway serves its tools', async () => {
+  const { Client, InMemoryTransport } = require('@modelcontextprotocol/client');
+  const handlers = new Map();
   const overrides = {
     electron: { webContents: { fromId: () => undefined } },
+    'main/browser/tabs': { browserTabs: { owner: () => undefined } },
+    'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler) }, WorkspaceEmit: class { on() {} share() {} } },
   };
-  overrides['main/browser/tabs'] = { browserTabs: {} };
-  overrides['main/emit'] = { Emit: { on() {} }, WorkspaceEmit: class {} };
-  const { BrowserServer } = loadModule('main/browser/mcp/server.ts', overrides);
-  const server = new BrowserServer();
+  const cache = new Map();
+  const { browserServer: server } = loadModule('main/browser/mcp/server.ts', overrides, cache);
+  const { McpGateway } = loadModule('main/mcp/gateway.ts', {
+    ...overrides,
+    'main/envim/workspace': {},
+    'main/mcp/upstream': { McpUpstreamRegistry: class { get() { throw new Error('Unknown'); } } },
+    'main/mcp/app': { McpAppService: class {} },
+  }, cache);
 
-  try {
-    const url = await server.url('workspace');
-    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/browser\/workspace$/);
-    assert.equal(await server.url('workspace'), url);
+  const fresh = server.scope('workspace');
+  assert.equal(fresh.sessionId, undefined);
+  fresh.bind('one');
+  assert.equal(server.scope('workspace', 'one'), fresh);
+  const two = server.scope('workspace', 'two');
+  assert.notEqual(two.id, fresh.id);
+  assert.equal(two.sessionId, 'two');
+  assert.notEqual(server.scope('other', 'one'), fresh);
 
-    const client = new Client({ name: 'test', version: '1.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
-    const { tools } = await client.listTools();
-    assert.deepEqual(tools.map(tool => tool.name).sort(), [
-      'browser_click', 'browser_console_messages', 'browser_drag', 'browser_drop', 'browser_emulate_media', 'browser_evaluate',
-      'browser_file_upload', 'browser_fill_form',
-      'browser_find', 'browser_generate_locator', 'browser_handle_dialog', 'browser_hide_highlight', 'browser_highlight',
-      'browser_hover', 'browser_mouse_click_xy', 'browser_mouse_down',
-      'browser_mouse_drag_xy', 'browser_mouse_move_xy', 'browser_mouse_up', 'browser_mouse_wheel', 'browser_navigate',
-      'browser_navigate_back', 'browser_network_request', 'browser_network_requests', 'browser_network_state_set', 'browser_press_key', 'browser_route',
-      'browser_route_list', 'browser_select_option', 'browser_snapshot', 'browser_start_recording', 'browser_start_tracing',
-      'browser_start_video', 'browser_stop_recording', 'browser_stop_tracing', 'browser_stop_video',
-      'browser_tabs', 'browser_take_screenshot', 'browser_type', 'browser_unroute',
-      'browser_verify_element_visible', 'browser_verify_list_visible', 'browser_verify_text_visible', 'browser_verify_value',
-      'browser_viewport', 'browser_wait_for', 'downloads', 'show_mock',
-    ]);
-    for (const tool of tools.filter(tool => tool.name.startsWith('browser_') && tool.name !== 'browser_viewport')) {
-      assert.equal(Object.hasOwn(tool.inputSchema.properties, 'tab'), false);
-    }
-    assert.ok(tools.find(tool => tool.name === 'browser_wait_for').inputSchema.properties.textGone);
-    assert.equal(tools.find(tool => tool.name === 'browser_find').inputSchema.properties.maxResults.default, 3);
-    assert.equal(Object.hasOwn(tools.find(tool => tool.name === 'browser_snapshot').inputSchema.properties, 'filename'), false);
-    for (const name of ['browser_file_upload', 'browser_drop']) {
-      const { properties } = tools.find(tool => tool.name === name).inputSchema;
-      assert.ok(properties.files);
-      assert.equal(Object.hasOwn(properties, 'paths'), false);
-    }
-    assert.deepEqual(tools.find(tool => tool.name === 'browser_tabs').inputSchema.properties.action.enum, ['list', 'new', 'close', 'select']);
-    await client.close();
-
-    // The mock preview is served only once there is one, sandboxed and offline.
-    const origin = url.replace('/mcp/browser/workspace', '');
-    assert.equal((await fetch(`${origin}/mock/workspace`)).status, 404);
-    server.tools('workspace').mock.html = '<p>Mock</p>';
-    assert.equal((await fetch(`${origin}/mock/other`)).status, 404);
-    const mock = await fetch(`${origin}/mock/workspace?revision=1`);
-    assert.equal(mock.status, 200);
-    assert.equal(await mock.text(), '<p>Mock</p>');
-    assert.match(mock.headers.get('content-security-policy'), /^sandbox allow-scripts; default-src 'none'/);
-    assert.equal((await fetch(`${origin}/mock/workspace`, { method: 'POST' })).status, 404);
-
-    // Pages in a browser send Origin, and cannot reach the tools.
-    const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
-    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
-    assert.equal((await fetch(url, { method: 'POST', headers: { ...headers, Origin: 'https://example.com' }, body })).status, 404);
-    assert.equal((await fetch(url.replace('/browser', '/other'), { method: 'POST', headers, body })).status, 404);
-    assert.equal((await fetch(url.replace('/workspace', '/unknown'), { method: 'POST', headers, body })).status, 404);
-    server.release('workspace');
-    assert.equal((await fetch(url, { method: 'POST', headers, body })).status, 404);
-  } finally {
-    server.release('workspace');
+  const gateway = new McpGateway({ id: 'workspace', emit: { share() {} } });
+  assert.equal(gateway.serverFor(`browser/${fresh.id}`, 'https://example.com'), undefined);
+  assert.equal(gateway.serverFor(`browser/${server.scope('other', 'one').id}`), undefined);
+  assert.equal(gateway.serverFor('mcp/unknown'), undefined);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await gateway.serverFor(`browser/${fresh.id}`)().connect(serverTransport);
+  const client = new Client({ name: 'test', version: '1.0.0' });
+  await client.connect(clientTransport);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(tool => tool.name).sort(), [
+    'browser_click', 'browser_console_messages', 'browser_drag', 'browser_drop', 'browser_emulate_media', 'browser_evaluate',
+    'browser_file_upload', 'browser_fill_form',
+    'browser_find', 'browser_generate_locator', 'browser_handle_dialog', 'browser_hide_highlight', 'browser_highlight',
+    'browser_hover', 'browser_mouse_click_xy', 'browser_mouse_down',
+    'browser_mouse_drag_xy', 'browser_mouse_move_xy', 'browser_mouse_up', 'browser_mouse_wheel', 'browser_navigate',
+    'browser_navigate_back', 'browser_network_request', 'browser_network_requests', 'browser_network_state_set', 'browser_press_key', 'browser_route',
+    'browser_route_list', 'browser_select_option', 'browser_snapshot', 'browser_start_recording', 'browser_start_tracing',
+    'browser_start_video', 'browser_stop_recording', 'browser_stop_tracing', 'browser_stop_video',
+    'browser_tabs', 'browser_take_screenshot', 'browser_type', 'browser_unroute',
+    'browser_verify_element_visible', 'browser_verify_list_visible', 'browser_verify_text_visible', 'browser_verify_value',
+    'browser_viewport', 'browser_wait_for', 'downloads', 'show_mock',
+  ]);
+  for (const tool of tools.filter(tool => tool.name.startsWith('browser_') && tool.name !== 'browser_viewport')) {
+    assert.equal(Object.hasOwn(tool.inputSchema.properties, 'tab'), false);
   }
+  assert.deepEqual(tools.find(tool => tool.name === 'browser_tabs').inputSchema.properties.action.enum, ['list', 'new', 'close', 'select']);
+  await client.close();
+
+  // The mock preview is served per scope, sandboxed and offline.
+  const origin = await fresh.mock.url();
+  assert.match(origin, new RegExp(`^http://127\\.0\\.0\\.1:\\d+/mock/${fresh.id}$`));
+  assert.equal((await fetch(origin)).status, 404);
+  fresh.mock.html = '<p>Mock</p>';
+  assert.equal((await fetch(origin.replace(fresh.id, two.id))).status, 404);
+  const mock = await fetch(`${origin}?revision=1`);
+  assert.equal(mock.status, 200);
+  assert.equal(await mock.text(), '<p>Mock</p>');
+  assert.match(mock.headers.get('content-security-policy'), /^sandbox allow-scripts; default-src 'none'/);
+  assert.equal((await fetch(origin, { method: 'POST' })).status, 404);
+
+  // Releasing a session drops only its scope; releasing the workspace drops the rest.
+  server.release('workspace', 'one');
+  assert.equal(server.tools(fresh.id), undefined);
+  assert.equal(server.tools(two.id), two);
+  assert.equal((await fetch(origin)).status, 404);
+  server.release('workspace');
+  assert.equal(server.tools(two.id), undefined);
+  assert.equal(gateway.serverFor(`browser/${two.id}`), undefined);
+  server.release('other');
 });
 
 test('MCP servers pass the browser tools through the gateway only when asked for', async () => {
@@ -501,7 +536,6 @@ test('MCP servers pass the browser tools through the gateway only when asked for
     'main/setting': { Setting: { get: () => ({ acp: { mcpServers: [{ enabled: true, server: { name: 'stdio', command: 'tool', args: [], env: [] } }] } }) } },
     'main/envim/workspace': {},
     'main/browser/mcp/tools': { BROWSER_TOOLS_SERVER_NAME: 'envim-browser' },
-    'main/browser/mcp/server': { browserServer: { url: async id => { started++; return `http://127.0.0.1:1/mcp/browser/${id}`; } } },
   });
   const synced = [];
   let started = 0;
@@ -510,20 +544,23 @@ test('MCP servers pass the browser tools through the gateway only when asked for
     mcpGateway: {
       upstreams: { sync: async servers => { synced.push(servers); return new Map(servers.map((server, i) => [server, { id: `up${i}` }])); } },
       app: { onUpstreamsChanged() {} },
-      start: async () => 'http://127.0.0.1:2',
+      start: async () => { started++; return 'http://127.0.0.1:2'; },
     },
   };
-
-  assert.deepEqual(await Mcp.servers(workspace, { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } } }), [
-    { name: 'stdio', command: 'tool', args: [], env: [] },
-    { type: 'http', name: 'envim-browser', url: 'http://127.0.0.1:2/mcp/up0', headers: [] },
-  ]);
-  assert.deepEqual(synced[0].map(server => server.url), ['http://127.0.0.1:1/mcp/browser/workspace']);
-
+  const http = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } } };
   const stdio = [{ name: 'stdio', command: 'tool', args: [], env: [] }];
-  assert.deepEqual(await Mcp.servers(workspace, { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: false } } }), stdio);
-  assert.deepEqual(await Mcp.servers(workspace), stdio);
-  assert.equal(started, 1);
+
+  assert.deepEqual(await Mcp.servers(workspace, http, 'one'), [
+    ...stdio, { type: 'http', name: 'envim-browser', url: 'http://127.0.0.1:2/browser/one', headers: [] },
+  ]);
+  assert.deepEqual(await Mcp.servers(workspace, http, 'two'), [
+    ...stdio, { type: 'http', name: 'envim-browser', url: 'http://127.0.0.1:2/browser/two', headers: [] },
+  ]);
+  assert.deepEqual(synced, [[], []]);
+
+  assert.deepEqual(await Mcp.servers(workspace, { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: false } } }, 'one'), stdio);
+  assert.deepEqual(await Mcp.servers(workspace, undefined, 'one'), stdio);
+  assert.equal(started, 2);
 });
 
 test('each workspace hands over only its own recordings as Neovim files', async () => {

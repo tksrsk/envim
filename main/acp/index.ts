@@ -9,6 +9,7 @@ import { IAcpRegistryAgent, IPermissionRequest, IElicitationRequest, IAcpStatus,
 
 import { Emit } from "main/emit";
 import { appState } from "main/state";
+import { browserServer } from "main/browser/mcp/server";
 import { Workspace } from "main/envim/workspace";
 
 const ACP_REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
@@ -378,6 +379,7 @@ export class Acp {
     const adapter = this.adapter;
     this.adapter = undefined;
     adapter?.dispose();
+    browserServer.release(this.workspace.id);
     this.endStream = undefined;
     this.stdoutPush = undefined;
     this.cancelPendingRequests();
@@ -496,6 +498,7 @@ export class Acp {
 
   private removeSession(sessionId: string) {
     this.adapter?.forgetSession?.(sessionId);
+    browserServer.release(this.workspace.id, sessionId);
     this.cancelPendingRequests(sessionId);
     this.lastMessageIds.delete(sessionId);
     for (const [key, tool] of Object.entries(this.tool)) {
@@ -593,6 +596,7 @@ export class Acp {
     session.activity = undefined;
     session.background = [];
     this.adapter?.forgetSession?.(session.id);
+    browserServer.release(this.workspace.id, session.id);
     this.cancelPendingRequests(session.id);
     if (this.state.sessionId === session.id) this.setState({ ...this.state, status: "connected", sessionId: undefined });
   }

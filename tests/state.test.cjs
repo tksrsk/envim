@@ -25,15 +25,20 @@ test('each writer updates only its own part and the renderer receives the whole 
   const { appState, handlers, sent } = load();
   appState.update(state => ({ ...state, workspaceId: 'one', workspaces: [{ id: 'one', path: '/one' }, { id: 'two', path: '/two' }] }));
   appState.updateWorkspace('two', workspace => ({ ...workspace, acp: { sessionId: 'session', sessions: [{ id: 'session', name: 'Session' }] } }));
-  appState.update(state => ({ ...state, browser: { selected: 1, tabs: [] } }));
+  appState.update(state => ({ ...state, browser: { selected: 1, groups: [] } }));
 
   const expected = {
     workspaceId: 'one',
     workspaces: [{ id: 'one', path: '/one' }, { id: 'two', path: '/two', acp: { sessionId: 'session', sessions: [{ id: 'session', name: 'Session' }] } }],
-    browser: { selected: 1, tabs: [] },
+    browser: { selected: 1, groups: [] },
   };
   assert.deepEqual(appState.get(), expected);
   assert.deepEqual(sent.at(-1), ['update', 'app:state', false, expected]);
+
+  assert.deepEqual(appState.current(), { workspaceId: 'one', sessionId: undefined });
+  appState.update(state => ({ ...state, workspaceId: 'two' }));
+  assert.deepEqual(appState.current(), { workspaceId: 'two', sessionId: 'session' });
+  expected.workspaceId = 'two';
 
   handlers.get('app:init')();
   assert.deepEqual(sent.at(-1), ['send', 'app:state', expected]);

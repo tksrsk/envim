@@ -141,7 +141,7 @@ async function listTools() {
         const { isolatedContext: _isolated, ...tabProperties } = properties;
         return {
           ...tool,
-          description: "List, create, close, or select shared tabs in the current Envim workspace. The list includes Envim tab IDs.",
+          description: "List, create, close, or select shared tabs. The list includes Envim tab IDs.",
           inputSchema: { ...tool.inputSchema, properties: tabProperties },
         };
       }

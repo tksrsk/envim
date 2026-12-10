@@ -17,7 +17,7 @@ function setup(setting) {
   const notifications = [];
   let saves = 0;
   let workspaceId = 0;
-  let appState = { workspaceId: '', workspaces: [], browser: { tabs: [] } };
+  let appState = { workspaceId: '', workspaces: [], browser: { groups: [] } };
   const imports = {
     electron: {},
     child_process: { spawn: () => ({ once() {} }) },
@@ -74,7 +74,7 @@ test('disconnecting the last workspace preserves the saved bookmark', () => {
 
   assert.deepEqual(state.selected(), ['/first']);
   assert.equal(state.saves(), 1);
-  assert.deepEqual(state.appState(), { workspaceId: '', workspaces: [], browser: { tabs: [] } });
+  assert.deepEqual(state.appState(), { workspaceId: '', workspaces: [], browser: { groups: [] } });
   assert.equal(state.notifications.length, sent);
 });
 

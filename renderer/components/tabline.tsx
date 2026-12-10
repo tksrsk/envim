@@ -65,7 +65,7 @@ export function TabsComponent({ items, onMove, onAdd }: { items: TabItem[]; onMo
 }
 
 export function TablineComponent({ theme, ...props }: Props) {
-  const { setting, mode, browser, browserFocus, history, workspaces, workspaceId, cwd, updateApp } = useApp();
+  const { setting, mode, browser, history, workspaces, workspaceId, sessionId, cwd, updateApp } = useApp();
   const { bookmarks, options } = setting;
   const path = (id: string) => workspaces.find(workspace => workspace.id === id)?.path;
   const workspace = path(workspaceId);
@@ -79,7 +79,7 @@ export function TablineComponent({ theme, ...props }: Props) {
   }, []);
 
   function toggleSurface() {
-    if (mode === "editor" && !browser.tabs.length) return void Emit.send("browser:open", "");
+    if (mode === "editor" && !browser.groups.length) return void Emit.send("browser:open", "");
     updateApp(app => ({ ...app, mode: app.mode === "browser" ? "editor" : "browser" }));
   }
 
@@ -154,26 +154,20 @@ export function TablineComponent({ theme, ...props }: Props) {
     );
   }
 
-  const current = selectedTab(browser);
-  const browserTabs = browser.tabs.flatMap((tab, i): (TabItem & { tabId: number })[] => {
-    const { owner } = tab;
-    if (owner === undefined) {
-      const title = tab.title || "New tab";
-      return [{
-        key: tab.id, tabId: tab.id, active: current?.id === tab.id, font: "󰖟", text: title, title,
-        glyph: tab.loading ? <Loader size="1em" /> : <TabFavicon key={tab.favicon} src={tab.favicon} />,
-        onClick: () => void Emit.send("browser:tabs:select", tab.id),
-        onClose: (event: React.MouseEvent) => { event.stopPropagation(); void Emit.send("browser:tabs:close", tab.id); },
-      }];
-    }
-    if (browser.tabs.findIndex(item => item.owner === owner) !== i) return [];
-
-    const name = path(owner)?.split("/").filter(Boolean).pop() || owner;
-    return [{
-      key: `shared:${owner}`, tabId: tab.id, active: current?.owner === owner, color: owner === workspaceId ? "violet" : "dimmed", font: uiIcons.agent, text: name,
-      title: `Tabs shared with the agent in ${path(owner) ?? owner}`,
-      onClick: () => void Emit.send("browser:tabs:select", browser.tabs.find(item => item.owner === owner && item.id === browserFocus[owner])?.id ?? tab.id),
-    }];
+  const current = selectedTab(browser)?.group;
+  const sessionName = (id: string) => workspaces.flatMap(workspace => workspace.acp?.sessions ?? []).find(session => session.id === id)?.name;
+  const browserTabs = browser.groups.map((group): TabItem & { groupId: string } => {
+    const [first] = group.tabs;
+    const single = group.tabs.length === 1;
+    const text = (single ? first.title : group.name ?? (group.sessionId && sessionName(group.sessionId)) ?? first.title) || "New tab";
+    return {
+      key: group.id, groupId: group.id, active: current?.id === group.id, text, title: text,
+      font: group.sessionId ? uiIcons.agent : single ? "󰖟" : "󰓩",
+      color: group.sessionId ? group.sessionId === sessionId ? "violet" : "dimmed" : undefined,
+      glyph: single && !group.sessionId ? first.loading ? <Loader size="1em" /> : <TabFavicon key={first.favicon} src={first.favicon} /> : undefined,
+      onClick: () => void Emit.send("browser:tabs:select", group.focus ?? first.id),
+      onClose: single && !group.sessionId ? (event: React.MouseEvent) => { event.stopPropagation(); void Emit.send("browser:tabs:close", first.id); } : undefined,
+    };
   });
 
   return (
@@ -181,7 +175,7 @@ export function TablineComponent({ theme, ...props }: Props) {
       <ActionIcon onClick={toggleSurface}><img src={envimIconUrl} alt="" style={{ width: "1.45em", height: "1.45em" }} /></ActionIcon>
       {mode === "browser"
         ? <TabsComponent items={browserTabs} onAdd={() => void Emit.send("browser:open", "")}
-            onMove={(from, to) => void Emit.send("browser:tabs:move", browserTabs[from].tabId, browserTabs[to].tabId)} />
+            onMove={(from, to) => void Emit.send("browser:groups:move", browserTabs[from].groupId, browserTabs[to].groupId)} />
         : <div ref={setTabSlot} style={{ display: "contents" }} />}
       <MenuComponent label={renderBookmark}>
         { query => <>

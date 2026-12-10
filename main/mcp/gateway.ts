@@ -6,12 +6,14 @@ import { CallToolResultSchema, ResultSchema } from "@modelcontextprotocol/core";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { isInitializeRequest, Server } from "@modelcontextprotocol/server";
 
+import { BROWSER_TOOLS_SERVER_NAME } from "main/browser/mcp/tools";
+import { browserServer } from "main/browser/mcp/server";
 import { McpAppService } from "main/mcp/app";
 import { McpUpstream, McpUpstreamRegistry } from "main/mcp/upstream";
 import { Workspace } from "main/envim/workspace";
 
 interface IMcpGatewaySession {
-  upstreamId: string;
+  endpoint: string;
   transport: NodeStreamableHTTPServerTransport;
 }
 
@@ -121,17 +123,10 @@ export class McpGateway {
   }
 
   private async onHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const upstreamId = McpGateway.upstreamIdFrom(req.url);
+    const endpoint = McpGateway.endpointFrom(req.url);
+    const serve = endpoint && this.serverFor(endpoint, req.headers.origin);
 
-    if (!upstreamId) {
-      return McpGateway.writeError(res, 404, "Unknown MCP endpoint");
-    }
-
-    let upstream: McpUpstream;
-
-    try {
-      upstream = this.upstreams.get(upstreamId);
-    } catch {
+    if (!endpoint || !serve) {
       return McpGateway.writeError(res, 404, "Unknown MCP endpoint");
     }
 
@@ -139,12 +134,12 @@ export class McpGateway {
     const sessionId = req.headers["mcp-session-id"] as string | undefined;
     let session = sessionId ? this.sessions.get(sessionId) : undefined;
 
-    if (session && session.upstreamId !== upstreamId) {
+    if (session && session.endpoint !== endpoint) {
       return McpGateway.writeError(res, 400, "Invalid session endpoint");
     }
 
     if (!session && req.method === "POST" && isInitializeRequest(body)) {
-      session = { upstreamId, transport: await this.createSession(upstream) };
+      session = { endpoint, transport: await this.createSession(endpoint, serve()) };
     }
 
     if (!session) {
@@ -154,10 +149,33 @@ export class McpGateway {
     await session.transport.handleRequest(req, res, body);
   }
 
-  private async createSession(upstream: McpUpstream): Promise<NodeStreamableHTTPServerTransport> {
+  private serverFor(endpoint: string, origin?: string): (() => Server) | undefined {
+    const [kind, id] = endpoint.split("/");
+
+    if (kind === "browser") {
+      const tools = browserServer.tools(id);
+
+      return tools?.workspaceId === this.workspace.id && origin === undefined ? () => {
+        const server = new Server({ name: BROWSER_TOOLS_SERVER_NAME, version: "1.0.0" }, { capabilities: { tools: {} } });
+
+        tools.registerTools(server);
+
+        return server;
+      } : undefined;
+    }
+
+    try {
+      const upstream = this.upstreams.get(id);
+
+      return () => this.proxyServer(upstream);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private proxyServer(upstream: McpUpstream): Server {
     const capabilities = upstream.client.getServerCapabilities() || {};
     const server = new Server({ name: `envim-proxy:${upstream.name}`, version: "1.0.0" }, { capabilities });
-    let transport: NodeStreamableHTTPServerTransport;
 
     server.setRequestHandler("tools/list", request => upstream.client.listTools(request.params));
     server.setRequestHandler("tools/call", async request => {
@@ -179,10 +197,14 @@ export class McpGateway {
       upstream.client.request({ method: request.method, params: request.params }, ResultSchema);
     server.fallbackNotificationHandler = notification => upstream.client.notification(notification);
 
-    transport = new NodeStreamableHTTPServerTransport({
+    return server;
+  }
+
+  private async createSession(endpoint: string, server: Server): Promise<NodeStreamableHTTPServerTransport> {
+    const transport: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: sessionId => {
-        this.sessions.set(sessionId, { upstreamId: upstream.id, transport });
+        this.sessions.set(sessionId, { endpoint, transport });
       },
       onsessionclosed: sessionId => {
         this.sessions.delete(sessionId);
@@ -194,15 +216,15 @@ export class McpGateway {
     return transport;
   }
 
-  private static upstreamIdFrom(url: string | undefined): string | null {
-    const encoded = (url || "").match(/^\/mcp\/([^/?]+)/)?.[1];
+  private static endpointFrom(url: string | undefined): string | null {
+    const [, kind, encoded] = (url || "").match(/^\/(mcp|browser)\/([^/?]+)/) || [];
 
     if (!encoded) {
       return null;
     }
 
     try {
-      return decodeURIComponent(encoded);
+      return `${kind}/${decodeURIComponent(encoded)}`;
     } catch {
       return null;
     }

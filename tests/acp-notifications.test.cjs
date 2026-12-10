@@ -37,7 +37,7 @@ async function setup(t) {
   const cache = new Map();
   const globalHandlers = new Map();
   const app = {
-    setting: { acp: { customs: [], mcpServers: [] }, bookmarks: [] }, acp: { visible: false, registry: [] }, notifications: [], notificationOpen: false, workspaceId: 'workspace',
+    setting: { acp: { customs: [], mcpServers: [] }, bookmarks: [] }, acp: { visible: false, registry: [] }, notifications: [], notificationOpen: false, workspaceId: 'workspace', sessionId: 'active',
     workspaces: [{ id: 'workspace', path: '/workspace', acp: { sessionId: 'active', sessions: [] } }, { id: 'other', path: '/other' }],
     updateApp: update => Object.assign(app, update(app)), connect() {},
   };

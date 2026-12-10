@@ -12,7 +12,7 @@ import { EMPTY_TAB_PATH, MOCK_PATH, MockPreview, showMockTool } from "main/brows
 import { SharedBrowser, webOrigin } from "main/browser/mcp/sharedbrowser";
 import { BrowserViewports, browserViewportTool } from "main/browser/mcp/viewport";
 import { waitForLoadOrThrow } from "main/browser/mcp/wait";
-import { browserTabs } from "main/browser/tabs";
+import { browserTabs, type BrowserOwner } from "main/browser/tabs";
 import { Emit, WorkspaceEmit } from "main/emit";
 
 interface BrowserTab {
@@ -29,7 +29,7 @@ function textResult(value: unknown, isError = false): CallToolResult {
   return { ...(isError ? { isError: true as const } : {}), content: [{ type: "text", text }] };
 }
 
-export class BrowserTools {
+export class BrowserTools implements BrowserOwner {
   public readonly mock: MockPreview;
   private readonly shared: SharedBrowser;
   private readonly controller = new AbortController();
@@ -43,12 +43,13 @@ export class BrowserTools {
 
   private readonly emit: WorkspaceEmit;
 
-  constructor(workspaceId: string, private readonly origin: () => Promise<string>) {
+  constructor(public readonly id: string, public readonly workspaceId: string, public sessionId: string | undefined,
+    private readonly origin: () => Promise<string>) {
     this.emit = new WorkspaceEmit(workspaceId);
     this.viewports = new BrowserViewports(id => this.shared.has(id));
     this.notify = detail => Emit.send("app:notification", workspaceId, { source: "app", name: "Browser", kind: "info", detail } satisfies INotification);
     this.downloads = new Downloads(this.notify, guestId => this.shared.has(guestId), (path, filename) => this.neovimFile(path, filename));
-    this.shared = new SharedBrowser(workspaceId, guest => {
+    this.shared = new SharedBrowser(this, guest => {
       this.playwrightConnection?.remove(guest);
       Dialogs.release(guest.id);
     }, guest => {
@@ -58,7 +59,11 @@ export class BrowserTools {
         onHold: dialog => this.notify(`The agent is answering ${Dialogs.describe(dialog)} in tab ${guest.id}. Stop sharing the tab to answer it yourself.`),
       });
     });
-    this.mock = new MockPreview(this.shared, async () => `${await origin()}${MOCK_PATH}/${workspaceId}`);
+    this.mock = new MockPreview(this.shared, async () => `${await origin()}${MOCK_PATH}/${id}`);
+  }
+
+  bind(sessionId: string): void {
+    this.sessionId = sessionId;
   }
 
   toggle(guestId: number, share: boolean): void {
@@ -67,14 +72,14 @@ export class BrowserTools {
   }
 
   dispose(): void {
-    this.controller.abort(new Error("The workspace browser was closed."));
+    this.controller.abort(new Error("The shared browser was closed."));
     this.playwrightConnection?.close();
     for (const [guest, timer] of this.settling) {
       clearTimeout(timer);
       BrowserTools.throttle(guest);
     }
     this.settling.clear();
-    this.shared.revoke();
+    this.shared.close();
     this.downloads.dispose();
     this.mock.html = undefined;
   }

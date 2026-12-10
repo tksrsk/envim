@@ -85,7 +85,7 @@ export class PlaywrightWorkspace {
     if (sessionId) {
       const child = this.children.get(sessionId);
       const target = child?.target ?? this.sessions.get(sessionId);
-      if (!target || !this.available(target.guest)) throw new Error("This tab is no longer shared in this workspace.");
+      if (!target || !this.available(target.guest)) throw new Error("This tab is no longer shared.");
       if (method === "Target.setAutoAttach") params = { ...params, waitForDebuggerOnStart: false };
       if (!child && method === "Page.bringToFront") {
         if (this.targets.has(target.guest)) this.active = target;
@@ -101,7 +101,7 @@ export class PlaywrightWorkspace {
       case "Target.closeTarget": {
         const { targetId } = params as { targetId: string };
         const target = [...this.targets.values()].find(target => target.targetInfo.targetId === targetId);
-        if (!target || !this.available(target.guest)) throw new Error("This tab is no longer shared in this workspace.");
+        if (!target || !this.available(target.guest)) throw new Error("This tab is no longer shared.");
         target.guest.close();
         return { success: true };
       }
@@ -128,13 +128,13 @@ export class PlaywrightWorkspace {
 
     const context = await this.context;
     this.controller.signal.throwIfAborted();
-    if (!this.available(guest)) throw new Error("This tab is no longer shared in this workspace.");
+    if (!this.available(guest)) throw new Error("This tab is no longer shared.");
 
     const { send, release } = acquireDebugger(guest);
     try {
       const { targetInfo } = await send("Target.getTargetInfo") as { targetInfo: TargetInfo };
       this.controller.signal.throwIfAborted();
-      if (!this.available(guest)) throw new Error("This tab is no longer shared in this workspace.");
+      if (!this.available(guest)) throw new Error("This tab is no longer shared.");
       const target: Target = {
         guest, sessionId: `envim-tab-${++this.nextSession}`, targetInfo: { ...targetInfo, type: "page", attached: true },
         detach: () => {
@@ -158,7 +158,7 @@ export class PlaywrightWorkspace {
         sessionId: target.sessionId, targetInfo: target.targetInfo, waitingForDebugger: false,
       } });
       target.page = await page;
-      if (this.targets.get(guest) !== target || !this.available(guest)) throw new Error("This tab is no longer shared in this workspace.");
+      if (this.targets.get(guest) !== target || !this.available(guest)) throw new Error("This tab is no longer shared.");
       return target;
     } catch (error) {
       this.remove(guest);

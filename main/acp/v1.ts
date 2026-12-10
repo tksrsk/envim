@@ -3,6 +3,7 @@ import { constants } from "os";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 import type { IAcpSession, IAcpTerminalOutput } from "common/interface";
 import { Mcp } from "main/mcp";
+import { browserServer } from "main/browser/mcp/server";
 import { addListedSession, clientInfo, listParams, stripAnsi, type AcpAdapter, type AcpHost, type InitialConfig } from "./adapter";
 
 export class AcpV1 implements AcpAdapter {
@@ -69,11 +70,14 @@ export class AcpV1 implements AcpAdapter {
     this.host.setState({ ...this.host.getState(), status: "processing" });
     const connection = this.connection!;
     await this.closeActiveSession();
-    const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize);
+    const browser = browserServer.scope(this.host.workspace.id);
+    const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browser.id);
     const params: AcpSDK.NewSessionRequest = {
       cwd: this.host.workspace.cwd, mcpServers, ...(configOptions.length ? { configOptions: configOptions.map(this.configValue) } : {}),
     };
-    return connection.agent.request(AcpSDK.methods.agent.session.new, params);
+    const response = await connection.agent.request(AcpSDK.methods.agent.session.new, params);
+    browser.bind(response.sessionId);
+    return response;
   }
 
   async sessionOptions() {
@@ -96,8 +100,11 @@ export class AcpV1 implements AcpAdapter {
   async forkSession(sessionId: string) {
     this.host.setState({ ...this.host.getState(), status: "processing" });
     const connection = this.connection!;
-    const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize);
-    return connection.agent.request(AcpSDK.methods.agent.session.fork, { sessionId, cwd: this.host.workspace.cwd, mcpServers });
+    const browser = browserServer.scope(this.host.workspace.id);
+    const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browser.id);
+    const response = await connection.agent.request(AcpSDK.methods.agent.session.fork, { sessionId, cwd: this.host.workspace.cwd, mcpServers });
+    browser.bind(response.sessionId);
+    return response;
   }
 
   deleteSession(sessionId: string) {
@@ -151,6 +158,7 @@ export class AcpV1 implements AcpAdapter {
     this.host.resetChildActivity(sessionId, true);
     const connection = this.connection;
     await connection.agent.request(AcpSDK.methods.agent.session.close, { sessionId });
+    browserServer.release(this.host.workspace.id, sessionId);
     if (connection === this.connection) this.host.resetChildActivity(sessionId, true);
   }
 
@@ -165,7 +173,7 @@ export class AcpV1 implements AcpAdapter {
       (session.loaded && this.host.getState().initialize?.agentCapabilities?.sessionCapabilities?.resume) ||
       (!session.loaded && this.host.getState().initialize?.agentCapabilities?.loadSession)
     ) {
-      const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize);
+      const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browserServer.scope(this.host.workspace.id, sessionId).id);
       if (!this.connection) return;
       const operation = session.loaded ? "resume" : "load";
       const method = AcpSDK.methods.agent.session[operation];

@@ -2,7 +2,6 @@ import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
 import { Workspace } from "main/envim/workspace";
 import { BROWSER_TOOLS_SERVER_NAME } from "main/browser/mcp/tools";
-import { browserServer } from "main/browser/mcp/server";
 import { Setting } from "main/setting";
 
 type HttpMcpServer = Extract<AcpSDK.McpServer, { type: "http" }>;
@@ -10,25 +9,23 @@ type HttpMcpServer = Extract<AcpSDK.McpServer, { type: "http" }>;
 export class Mcp {
   private static syncPromise: Promise<void> = Promise.resolve();
 
-  static servers(workspace: Workspace, initialize?: AcpSDK.InitializeResponse): Promise<AcpSDK.McpServer[]> {
-    const operation = Mcp.syncPromise.then(() => Mcp.syncServers(workspace, initialize));
+  static servers(workspace: Workspace, initialize?: AcpSDK.InitializeResponse, browserScope?: string): Promise<AcpSDK.McpServer[]> {
+    const operation = Mcp.syncPromise.then(() => Mcp.syncServers(workspace, initialize, browserScope));
 
     Mcp.syncPromise = operation.then(() => undefined, () => undefined);
 
     return operation;
   }
 
-  private static async syncServers(workspace: Workspace, initialize?: AcpSDK.InitializeResponse): Promise<AcpSDK.McpServer[]> {
+  private static async syncServers(workspace: Workspace, initialize?: AcpSDK.InitializeResponse, browserScope?: string): Promise<AcpSDK.McpServer[]> {
     const servers = (Setting.get()?.acp?.mcpServers || [])
       .filter(mcp => mcp.enabled)
       .map(mcp => mcp.server);
-    const browserMcp: HttpMcpServer | undefined = initialize?.agentCapabilities?.mcpCapabilities?.http
-      ? await browserServer.url(workspace.id).then(url => ({ type: "http", name: BROWSER_TOOLS_SERVER_NAME, url, headers: [] }), () => undefined)
-      : undefined;
-    const httpServers = [...servers.filter(Mcp.isHttpServer), ...(browserMcp ? [browserMcp] : [])];
+    const browser = initialize?.agentCapabilities?.mcpCapabilities?.http ? browserScope : undefined;
+    const httpServers = servers.filter(Mcp.isHttpServer);
     const gateway = workspace.mcpGateway;
 
-    if (httpServers.length === 0) {
+    if (httpServers.length === 0 && !browser) {
       await gateway.upstreams.sync([]);
       gateway.app.onUpstreamsChanged([]);
 
@@ -54,9 +51,9 @@ export class Mcp {
 
       return { type: "http", name: server.name, url, headers: [] };
     };
-    const browserViaGateway = browserMcp && viaGateway(browserMcp);
+    const browserMcp: HttpMcpServer[] = browser ? [{ type: "http", name: BROWSER_TOOLS_SERVER_NAME, url: `${gatewayUrl}/browser/${browser}`, headers: [] }] : [];
 
-    return [...servers.map(server => viaGateway(server) ?? server), ...(browserViaGateway ? [browserViaGateway] : [])];
+    return [...servers.map(server => viaGateway(server) ?? server), ...browserMcp];
   }
 
   private static isHttpServer(server: AcpSDK.McpServer): server is HttpMcpServer {

@@ -27,12 +27,12 @@ function notificationDetail({ kind, detail }: INotification) {
 }
 
 export function NotificationComponent() {
-  const { setting, acp: { visible }, notifications, notificationOpen, workspaces, workspaceId: current, updateApp, connect } = useApp();
+  const { setting, acp: { visible }, notifications, notificationOpen, workspaces, workspaceId: current, sessionId: currentSession, updateApp, connect } = useApp();
   const [hover, setHover] = React.useState(false);
   const timer = React.useRef(0);
   const workspace = (id: string) => workspaces.find(workspace => workspace.id === id);
   const items = notifications.filter(item => !item.workspaceId || workspace(item.workspaceId));
-  const viewing = visible ? workspace(current)?.acp?.sessionId : undefined;
+  const viewing = visible ? currentSession : undefined;
   const color = items.some(item => item.kind === "error") ? "red" : "yellow";
   const isViewing = ({ workspaceId, source, sessionId, kind, detail }: Item) => (kind === "waiting" || kind === "done" && !detail) &&
     !!workspaceId && workspaceId === current && (source === "neovim" || sessionId === viewing);

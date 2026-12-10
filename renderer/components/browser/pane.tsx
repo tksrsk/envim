@@ -1,7 +1,7 @@
 import React from "react";
 import { ActionIcon, Box, Group, Stack, TextInput } from "@mantine/core";
 
-import type { BrowserTabCommand, IBrowserTab } from "common/interface";
+import type { BrowserTabCommand, IBrowserGroup, IBrowserTab } from "common/interface";
 import { useApp } from "renderer/context/app";
 import { Emit, WorkspaceEmit } from "renderer/utils/emit";
 import { FocusProvider } from "renderer/context/focus";
@@ -12,11 +12,11 @@ import { useCommandMode } from "renderer/components/browser/commandmode";
 import { ViewportMenuComponent } from "renderer/components/browser/viewport";
 import { SearchEngineMenuComponent, useSearchEngines } from "renderer/components/browser/engines";
 
-export function BrowserPaneComponent({ tab }: { tab: IBrowserTab }) {
-  const { workspaceId } = useApp();
+export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab: IBrowserTab }) {
+  const { workspaceId, sessionId } = useApp();
   const emit = workspaceId ? new WorkspaceEmit(workspaceId) : undefined;
-  const shared = !!emit && tab.owner === workspaceId;
-  const locked = !!tab.owner && !shared;
+  const shared = !!emit && !!sessionId && group.sessionId === sessionId;
+  const locked = !!group.sessionId && !shared;
   const area = React.useRef<HTMLDivElement>(null);
   const address = React.useRef<HTMLInputElement>(null);
   const searchInput = React.useRef<HTMLInputElement>(null);
@@ -74,7 +74,7 @@ export function BrowserPaneComponent({ tab }: { tab: IBrowserTab }) {
           style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
           onKeyDown={mode.onKeyDown} onFocus={mode.onFocus} onBlur={mode.onBlur} />
         <Group gap={0} wrap="nowrap" mx={2} pt={4} pb={2} style={{ whiteSpace: "nowrap" }}>
-          <div style={{ display: "contents" }} inert={!!tab.owner}>
+          <div style={{ display: "contents" }} inert={!!group.sessionId}>
             <ActionIcon onClick={() => void command("back")}><i></i></ActionIcon>
             <ActionIcon onClick={() => void command("forward")}><i></i></ActionIcon>
             <ActionIcon onClick={() => void command(tab.loading ? "stop" : "reload")}><i>{tab.loading ? uiIcons.stop : uiIcons.refresh}</i></ActionIcon>
@@ -98,7 +98,7 @@ export function BrowserPaneComponent({ tab }: { tab: IBrowserTab }) {
               <MenuItemComponent leftSection={<i>󱁤</i>} onClick={() => void command("devtools")}>DevTools</MenuItemComponent>
             </MenuComponent>
           </div>
-          <ActionIcon color="violet" disabled={locked || !emit} onClick={() => void Emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
+          <ActionIcon color="violet" disabled={locked || !emit || !sessionId} onClick={() => void Emit.send("browser:share:toggle", tab.id, !shared)}><i>{uiIcons.agent}</i></ActionIcon>
         </Group>
         <Stack gap={0} m={2} p={viewport ? 12 : 2} style={{ flex: "1 0 0", overflow: "hidden", border: "1px solid", borderRadius: 4, ...(frameColor
             ? { color: `var(--mantine-color-${frameColor}-text)`, background: `var(--mantine-color-${frameColor}-light)` }

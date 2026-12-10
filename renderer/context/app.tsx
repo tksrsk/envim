@@ -12,7 +12,6 @@ interface AcpState {
 interface AppState {
   setting: ISetting;
   mode: "editor" | "browser";
-  browserFocus: Record<string, number>;
   acp: AcpState;
   notifications: (INotification & { workspaceId: string })[];
   notificationOpen: boolean;
@@ -26,6 +25,7 @@ interface AppState {
 type UpdateApp = (update: (current: AppState) => AppState) => boolean;
 
 interface AppContextType extends AppState, Readonly<IAppState> {
+  sessionId?: string;
   grid: ReturnType<typeof gridSize>;
   updateApp: UpdateApp;
   connect: (setting: ISetting, bookmark?: string) => void;
@@ -43,8 +43,8 @@ function gridSize({ width, height }: Pick<ISetting["font"], "width" | "height">)
 const AppContext = React.createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", browserFocus: {}, acp: { visible: false }, notifications: [], notificationOpen: false, history: false, cwd: "" }));
-  const [state, setState] = React.useState<IAppState>({ workspaceId: "", workspaces: [], browser: { tabs: [] } });
+  const [app, setApp] = React.useState<AppState>(() => ({ setting: settingSchema.parse({ font: { scale: window.devicePixelRatio } }), mode: "editor", acp: { visible: false }, notifications: [], notificationOpen: false, history: false, cwd: "" }));
+  const [state, setState] = React.useState<IAppState>({ workspaceId: "", workspaces: [], browser: { groups: [] } });
   const current = React.useRef(app);
 
   const receive = React.useCallback((next: AppState) => {
@@ -88,7 +88,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const { width, height } = app.setting.font;
   const grid = React.useMemo(() => gridSize({ width, height }), [width, height]);
-  const value = React.useMemo(() => ({ ...app, ...state, grid, updateApp, connect }), [app, state, grid, updateApp, connect]);
+  const value = React.useMemo(() => {
+    const sessionId = state.workspaces.find(workspace => workspace.id === state.workspaceId)?.acp?.sessionId;
+    return { ...app, ...state, sessionId, grid, updateApp, connect };
+  }, [app, state, grid, updateApp, connect]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

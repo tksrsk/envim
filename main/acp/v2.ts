@@ -3,6 +3,7 @@ import * as V2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 import type { IAcpSession, IAcpTerminalOutput } from "common/interface";
 import { Mcp } from "main/mcp";
+import { browserServer } from "main/browser/mcp/server";
 import { addListedSession, clientInfo, listParams, stripAnsi, toolKey, type AcpAdapter, type AcpHost, type InitialConfig } from "./adapter";
 
 export class AcpV2 implements AcpAdapter {
@@ -90,19 +91,23 @@ export class AcpV2 implements AcpAdapter {
 
   async createSession(configOptions: InitialConfig[]) {
     const connection = this.connection!;
+    const browser = browserServer.scope(this.host.workspace.id);
     const response = await connection.agent.request(V2.methods.agent.session.new, {
-      cwd: this.host.workspace.cwd, mcpServers: await this.mcpServers(),
+      cwd: this.host.workspace.cwd, mcpServers: await this.mcpServers(browser.id),
       ...(configOptions.length ? { configOptions: configOptions.map(this.configValue) } : {}),
     });
+    browser.bind(response.sessionId);
     return { sessionId: response.sessionId, activity: "idle" as const, commands: (response.availableCommands ?? []) as AcpSDK.AvailableCommand[],
       configOptions: this.normalizeConfig(response.configOptions) };
   }
 
   async forkSession(sessionId: string) {
     const connection = this.connection!;
+    const browser = browserServer.scope(this.host.workspace.id);
     const response = await connection.agent.request(V2.methods.agent.session.fork, {
-      sessionId, cwd: this.host.getSessions()[sessionId]?.cwd ?? this.host.workspace.cwd, mcpServers: await this.mcpServers(),
+      sessionId, cwd: this.host.getSessions()[sessionId]?.cwd ?? this.host.workspace.cwd, mcpServers: await this.mcpServers(browser.id),
     });
+    browser.bind(response.sessionId);
     return { sessionId: response.sessionId };
   }
 
@@ -265,7 +270,7 @@ export class AcpV2 implements AcpAdapter {
     const replay = { updates: [] as V2.UpdateSessionNotification[], sessions: new Set([session.id]), complete: false };
     this.replays.set(session.id, replay);
     try {
-      const mcpServers = await this.mcpServers();
+      const mcpServers = await this.mcpServers(browserServer.scope(this.host.workspace.id, session.id).id);
       if (connection !== this.connection) return;
       const response = await connection.agent.request(V2.methods.agent.session.resume, {
         sessionId: session.id, cwd: session.cwd ?? this.host.workspace.cwd,
@@ -292,10 +297,10 @@ export class AcpV2 implements AcpAdapter {
     }
   }
 
-  private async mcpServers(): Promise<V2.McpServer[]> {
+  private async mcpServers(browserScope: string): Promise<V2.McpServer[]> {
     const capabilities = this.mcpCapabilities;
     if (!capabilities) return [];
-    const servers = await Mcp.servers(this.host.workspace, this.host.getState().initialize);
+    const servers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browserScope);
     return servers.flatMap((server): V2.McpServer[] => {
       if (!("type" in server)) return capabilities.stdio ? [{ ...server, type: "stdio" }] : [];
       if (server.type === "http") return capabilities.http ? [server] : [];

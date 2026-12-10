@@ -12,7 +12,7 @@ import { SettingComponent } from "renderer/components/setting";
 import { EnvimComponent } from "renderer/components/envim";
 import { TablineComponent } from "renderer/components/tabline";
 import { BrowserPaneComponent } from "renderer/components/browser/pane";
-import { SharedTabsComponent, selectedTab } from "renderer/components/browser/shared";
+import { GroupTabsComponent, selectedTab } from "renderer/components/browser/shared";
 import { FormHostComponent } from "renderer/components/form";
 
 interface States {
@@ -32,8 +32,7 @@ export function AppComponent() {
   };
   const main = { width: state.window.width, height: Math.max(0, state.window.height - header.height) };
   const surface = { width: main.width - (workspaceId && acp.visible ? 400 : 0), height: main.height };
-  const { tabs } = browser;
-  const tab = selectedTab(browser);
+  const selection = selectedTab(browser);
 
   React.useEffect(() => {
     if (!overlay) return;
@@ -58,8 +57,8 @@ export function AppComponent() {
   }, []);
 
   React.useEffect(() => {
-    tabs.length || updateApp(app => app.mode === "editor" ? app : { ...app, mode: "editor" });
-  }, [tabs.length]);
+    browser.groups.length || updateApp(app => app.mode === "editor" ? app : { ...app, mode: "editor" });
+  }, [browser.groups.length]);
 
   function onAppResize (width: number, height: number) {
     setState(state => ({ ...state, window: { width, height } }));
@@ -82,12 +81,12 @@ export function AppComponent() {
             ))
             : <SettingComponent {...main} />
           }
-          {mode === "browser" && tab && (
+          {mode === "browser" && selection && (
             <div className="envim-row envim-workspace" style={{ position: "absolute", top: header.height, left: 0, ...surface }}>
               <div className="envim-row envim-surface envim-frame" style={{ width: col2X(x2Col(surface.width - 8)), height: row2Y(y2Row(surface.height - 8)), overflow: "hidden" }}>
-                {tab.owner !== undefined
-                  ? <SharedTabsComponent tab={tab} />
-                  : <BrowserPaneComponent key={tab.id} tab={tab} />}
+                {selection.group.tabs.length > 1
+                  ? <GroupTabsComponent {...selection} />
+                  : <BrowserPaneComponent key={selection.tab.id} {...selection} />}
               </div>
             </div>
           )}

@@ -1,7 +1,7 @@
 import * as Electron from "electron";
 import { addAbortListener } from "events";
 
-import { browserTabs } from "main/browser/tabs";
+import { browserTabs, type BrowserOwner } from "main/browser/tabs";
 
 export function webOrigin(url: string): string | undefined {
   try {
@@ -20,7 +20,7 @@ interface SharedTab {
 export class SharedBrowser {
   private readonly tabs = new Map<number, SharedTab>();
 
-  constructor(private readonly workspace: string, private readonly onRelease?: (guest: Electron.WebContents) => void,
+  constructor(private readonly owner: BrowserOwner, private readonly onRelease?: (guest: Electron.WebContents) => void,
     private readonly onShare?: (guest: Electron.WebContents) => void) {}
 
   async open(url: unknown, signal: AbortSignal): Promise<Electron.WebContents> {
@@ -57,27 +57,31 @@ export class SharedBrowser {
       });
       guest.once("destroyed", close);
       this.onShare?.(guest);
-      browserTabs.setOwner(guestId, this.workspace);
+      browserTabs.assign(guestId, this.owner);
     }
   }
 
-  revoke(guestId?: number): void {
-    for (const tab of [...this.tabs.values()]) {
-      if (guestId !== undefined && tab.id !== guestId) continue;
+  revoke(guestId: number): void {
+    const tab = this.tabs.get(guestId);
+    if (!tab) return;
 
-      this.onRelease?.(tab.guest);
-      this.tabs.delete(tab.id);
-      tab.detach();
-      browserTabs.setOwner(tab.id, undefined);
-    }
+    this.onRelease?.(tab.guest);
+    this.tabs.delete(guestId);
+    tab.detach();
+    browserTabs.assign(guestId, undefined);
+  }
+
+  close(): void {
+    for (const { guest } of this.tabs.values()) guest.close();
   }
 
   owns(guest: Electron.WebContents): boolean {
-    return !guest.isDestroyed() && browserTabs.owner(guest.id) === this.workspace;
+    return !guest.isDestroyed() && browserTabs.owner(guest.id) === this.owner;
   }
 
   shareable(guest: Electron.WebContents): boolean {
-    return browserTabs.has(guest.id) && [undefined, this.workspace].includes(browserTabs.owner(guest.id));
+    const owner = browserTabs.owner(guest.id);
+    return browserTabs.has(guest.id) && (!owner || owner === this.owner);
   }
 
   has(guestId: number): boolean {

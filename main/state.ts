@@ -2,7 +2,7 @@ import type { IAppState } from "common/interface";
 import { Emit } from "main/emit";
 
 class AppState {
-  private state: IAppState = { workspaceId: "", workspaces: [], browser: { tabs: [] } };
+  private state: IAppState = { workspaceId: "", workspaces: [], browser: { groups: [] } };
 
   constructor() {
     Emit.on("app:init", () => Emit.send("app:state", this.state));
@@ -10,6 +10,11 @@ class AppState {
 
   get(): IAppState {
     return this.state;
+  }
+
+  current(): { workspaceId: string; sessionId?: string } {
+    const { workspaceId, workspaces } = this.state;
+    return { workspaceId, sessionId: workspaces.find(workspace => workspace.id === workspaceId)?.acp?.sessionId };
   }
 
   update(recipe: (state: IAppState) => IAppState): void {

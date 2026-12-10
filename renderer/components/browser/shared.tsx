@@ -1,18 +1,23 @@
 import React from "react";
 import { ActionIcon, Box, Group, Stack, ThemeIcon } from "@mantine/core";
 
-import type { IBrowserState, IBrowserTab } from "common/interface";
+import type { IBrowserGroup, IBrowserState, IBrowserTab } from "common/interface";
 import { useApp } from "renderer/context/app";
 import { Emit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
 import { BrowserPaneComponent } from "renderer/components/browser/pane";
 
-export function selectedTab({ tabs, selected }: IBrowserState) {
-  return tabs.find(tab => tab.id === selected);
+export function selectedTab({ groups, selected }: IBrowserState) {
+  for (const group of groups) {
+    const tab = group.tabs.find(tab => tab.id === selected);
+    if (tab) return { group, tab };
+  }
+  return undefined;
 }
 
-function ThumbnailComponent({ tab, selected, area }: { tab: IBrowserTab; selected: boolean; area: React.RefObject<HTMLDivElement | null> }) {
-  const { workspaceId, updateApp } = useApp();
+function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGroup; tab: IBrowserTab; selected: boolean; area: React.RefObject<HTMLDivElement | null> }) {
+  const { sessionId } = useApp();
+  const active = group.active === tab.id;
   const [image, setImage] = React.useState<string>();
 
   React.useEffect(() => {
@@ -29,39 +34,32 @@ function ThumbnailComponent({ tab, selected, area }: { tab: IBrowserTab; selecte
       disposed = true;
       clearInterval(timer);
     };
-  }, [tab.id, tab.url, tab.title, tab.loading, tab.active]);
-
-  function focus() {
-    const { owner } = tab;
-    if (owner) updateApp(app => ({ ...app, browserFocus: { ...app.browserFocus, [owner]: tab.id } }));
-    void Emit.send("browser:tabs:select", tab.id);
-  }
+  }, [tab.id, tab.url, tab.title, tab.loading, active]);
 
   return (
-    <Box pos="relative" h={104} title={tab.title || tab.url} onClick={focus}
+    <Box pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", tab.id)}
       style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6, border: "1px solid var(--mantine-color-default-border)",
-        ...(tab.active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
+        ...(active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
       {image && <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />}
       {selected && <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4}><i>󰈈</i></ThemeIcon>}
-      <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={tab.owner !== workspaceId}
-        onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>
+      {group.sessionId && <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={group.sessionId !== sessionId}
+        onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>}
     </Box>
   );
 }
 
-export function SharedTabsComponent({ tab }: { tab: IBrowserTab }) {
-  const { browser } = useApp();
+export function GroupTabsComponent({ group, tab }: { group: IBrowserGroup; tab: IBrowserTab }) {
   const area = React.useRef<HTMLDivElement>(null);
 
   return (
     <Group gap={0} wrap="nowrap" pos="absolute" inset={0} align="stretch">
       <Stack gap={8} p={8} w={180} style={{ flexShrink: 0, overflowY: "auto", borderRight: "1px solid var(--mantine-color-default-border)" }}>
-        {browser.tabs.filter(item => item.owner === tab.owner).map(item => (
-          <ThumbnailComponent key={item.id} tab={item} selected={item.id === tab.id} area={area} />
+        {group.tabs.map(item => (
+          <ThumbnailComponent key={item.id} group={group} tab={item} selected={item.id === tab.id} area={area} />
         ))}
       </Stack>
       <Box ref={area} pos="relative" style={{ flex: 1, minWidth: 0 }}>
-        <BrowserPaneComponent key={tab.id} tab={tab} />
+        <BrowserPaneComponent key={tab.id} group={group} tab={tab} />
       </Box>
     </Group>
   );

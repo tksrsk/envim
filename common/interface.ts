@@ -175,8 +175,6 @@ export interface IBrowserViewport {
 export interface IBrowserTab {
   id: number;
   favicon?: string;
-  owner?: string;
-  active: boolean;
   focused: boolean;
   url: string;
   title: string;
@@ -186,9 +184,18 @@ export interface IBrowserTab {
   viewport?: IBrowserViewport;
 }
 
+export interface IBrowserGroup {
+  id: string;
+  name?: string;
+  tabs: IBrowserTab[];
+  focus?: number;
+  active?: number;
+  sessionId?: string;
+}
+
 export interface IBrowserState {
   selected?: number;
-  tabs: IBrowserTab[];
+  groups: IBrowserGroup[];
 }
 
 export interface IAppState {

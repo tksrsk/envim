@@ -1,48 +1,51 @@
+import { randomUUID } from "crypto";
 import { createServer, IncomingMessage, ServerResponse } from "http";
 import { AddressInfo } from "net";
 
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
-import { Server } from "@modelcontextprotocol/server";
-
 import { Emit } from "main/emit";
 import { appState } from "main/state";
-import { BROWSER_TOOLS_SERVER_NAME, BrowserTools } from "main/browser/mcp/tools";
+import { BrowserTools } from "main/browser/mcp/tools";
 import { EMPTY_TAB_PATH, MOCK_HEADERS, MOCK_PATH } from "main/browser/mcp/preview";
+import { browserTabs } from "main/browser/tabs";
 
 const HOST = "127.0.0.1";
-const MCP_PATH = "/mcp/browser";
 
 export class BrowserServer {
   private readonly scopes = new Map<string, BrowserTools>();
   private port?: Promise<number>;
 
   constructor() {
-    Emit.on("browser:share:toggle", (guestId: number, share: boolean) => this.tools(appState.get().workspaceId).toggle(guestId, share));
-    Emit.on("browser:share", (workspaceId: string, guestId: number) => this.tools(workspaceId).toggle(guestId, true));
+    Emit.on("browser:share:toggle", (guestId: number, share: boolean) => {
+      const { workspaceId, sessionId } = appState.current();
+      const owner = share ? sessionId && this.scope(workspaceId, sessionId) : browserTabs.owner(guestId);
+      if (owner && owner.workspaceId === workspaceId && owner.sessionId === sessionId) owner.toggle(guestId, share);
+    });
   }
 
-  tools(workspaceId: string): BrowserTools {
-    let tools = this.scopes.get(workspaceId);
-    if (!tools) {
-      tools = new BrowserTools(workspaceId, () => this.origin());
-      this.scopes.set(workspaceId, tools);
-    }
+  scope(workspaceId: string, sessionId?: string): BrowserTools {
+    const existing = [...this.scopes.values()].find(tools => sessionId && tools.workspaceId === workspaceId && tools.sessionId === sessionId);
+    if (existing) return existing;
+
+    const tools = new BrowserTools(randomUUID(), workspaceId, sessionId, () => this.origin());
+    this.scopes.set(tools.id, tools);
     return tools;
   }
 
-  url(workspaceId: string): Promise<string> {
-    this.tools(workspaceId);
-    return this.origin().then(origin => `${origin}${MCP_PATH}/${workspaceId}`);
+  tools(id: string): BrowserTools | undefined {
+    return this.scopes.get(id);
   }
 
-  release(workspaceId: string): void {
-    this.scopes.get(workspaceId)?.dispose();
-    this.scopes.delete(workspaceId);
+  release(workspaceId: string, sessionId?: string): void {
+    for (const tools of [...this.scopes.values()]) {
+      if (tools.workspaceId !== workspaceId || (sessionId !== undefined && tools.sessionId !== sessionId)) continue;
+      tools.dispose();
+      this.scopes.delete(tools.id);
+    }
   }
 
   private origin(): Promise<string> {
     this.port ??= new Promise<number>((resolve, reject) => {
-      const server = createServer((req, res) => this.onRequest(req, res).catch(() => res.headersSent || res.writeHead(500).end()));
+      const server = createServer((req, res) => this.onRequest(req, res));
 
       server.once("error", reject);
       server.listen(0, HOST, () => resolve((server.address() as AddressInfo).port)).unref();
@@ -54,32 +57,17 @@ export class BrowserServer {
     return this.port.then(port => `http://${HOST}:${port}`);
   }
 
-  private async onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private onRequest(req: IncomingMessage, res: ServerResponse): void {
     const path = req.url?.split("?")[0] ?? "";
-    if (req.method === "GET" && path === EMPTY_TAB_PATH) {
-      res.writeHead(200, MOCK_HEADERS).end("<!doctype html><title>New shared tab</title>");
-      return;
-    }
-    const [, base, id] = /^(\/mock|\/mcp\/browser)\/([^/]+)$/.exec(path) ?? [];
-    const tools = id ? this.scopes.get(id) : undefined;
-    if (req.method === "GET" && base === MOCK_PATH) {
-      const html = tools?.mock.html;
-      if (html === undefined) res.writeHead(404).end(); else res.writeHead(200, MOCK_HEADERS).end(html);
-      return;
-    }
-
-    if (req.headers.origin !== undefined || base !== MCP_PATH || !tools) {
+    if (req.method !== "GET") {
       res.writeHead(404).end();
-      return;
+    } else if (path === EMPTY_TAB_PATH) {
+      res.writeHead(200, MOCK_HEADERS).end("<!doctype html><title>New shared tab</title>");
+    } else {
+      const [, id] = new RegExp(`^${MOCK_PATH}/([^/]+)$`).exec(path) ?? [];
+      const html = id ? this.scopes.get(id)?.mock.html : undefined;
+      if (html === undefined) res.writeHead(404).end(); else res.writeHead(200, MOCK_HEADERS).end(html);
     }
-
-    const server = new Server({ name: BROWSER_TOOLS_SERVER_NAME, version: "1.0.0" }, { capabilities: { tools: {} } });
-    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    tools.registerTools(server);
-    res.on("close", () => void server.close());
-
-    await server.connect(transport);
-    await transport.handleRequest(req, res);
   }
 }
 
