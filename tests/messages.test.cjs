@@ -43,6 +43,7 @@ function setup() {
     react: { __esModule: true, default: react },
     'renderer/context/editor': { useEditor: () => ({ options: {} }) },
     'renderer/context/workspace': { useWorkspace: () => ({ emit, highlights: { style: () => ({}) } }) },
+    'renderer/context/app': { useApp: () => ({ history: false, updateApp() {} }) },
     'common/schema': schemaModule,
     '@mantine/core': {},
     'renderer/components/menu': {}, 'renderer/utils/icons': {}, 'renderer/utils/emit': {}

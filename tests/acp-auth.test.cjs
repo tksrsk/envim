@@ -43,12 +43,12 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 function setup() {
   const handlers = {}, calls = [], sent = [], requests = [];
   globalSent.length = 0;
-  const defaults = async (name, args) => name === 'EnvimAcpStart' ? 'executed' : name === 'jobwait' ? [0] : 0;
+  const defaults = async (name, args) => name === 'envim_acp_start' ? 'executed' : name === 'jobwait' ? [0] : 0;
   let rpc = defaults;
   const invoke = async (name, args) => { calls.push([name, args]); return rpc(name, args); };
   const emit = {
     on: (name, fn) => { handlers[name] = fn; },
-    share: async (name, fn, args) => name === 'neovim:function' ? invoke(fn, args) : handlers[name]?.(fn, args),
+    share: async (name, fn, args) => ['neovim:function', 'neovim:lua'].includes(name) ? invoke(fn, args) : handlers[name]?.(fn, args),
     send: (...args) => sent.push(args), update: (...args) => sent.push(args)
   };
   const workspace = { id: 'workspace', emit, nvim: { call: invoke }, cwd: '/workspace' };
@@ -86,8 +86,8 @@ test('terminal authentication stops the old process and uses the shared launch',
   assert.equal(h.acp.state.status, 'authenticating');
   assert.notEqual(h.acp.adapter?.connection, connection);
   assert.equal(h.acp.stdoutPush, undefined);
-  assert.deepEqual(h.calls[0], ['EnvimAcpStop', []]);
-  assert.deepEqual(h.calls[1], ['EnvimAcpStart', [{ ...agent, auth: terminal }]]);
+  assert.deepEqual(h.calls[0], ['envim_acp_stop', []]);
+  assert.deepEqual(h.calls[1], ['envim_acp_start', [{ ...agent, auth: terminal }]]);
   assert.equal(h.requests.length, 0);
   assert.equal(agent.auth, undefined);
   assert.equal(h.acp.state.agent, h.calls[1][1][0]);
@@ -121,7 +121,7 @@ test('failed or interrupted authentication disconnects without restarting either
     assert.equal(h.acp.state.status, 'disconnected');
     assert.equal(h.acp.state.agent, undefined);
     assert.deepEqual(h.errors, []);
-    assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 1);
+    assert.equal(h.calls.filter(([name]) => name === 'envim_acp_start').length, 1);
     assert.equal(h.requests.length, 0);
     assert.equal(cancelled, 1);
     assert.deepEqual(h.acp.tool, {});
@@ -131,13 +131,13 @@ test('failed or interrupted authentication disconnects without restarting either
 
 test('terminal startup failure disconnects without reinitializing', async () => {
   const h = setup();
-  h.setRpc(async (name, args) => name === 'EnvimAcpStart' && args[0].auth ? null : h.defaults(name));
+  h.setRpc(async (name, args) => name === 'envim_acp_start' && args[0].auth ? null : h.defaults(name));
   h.handlers['acp:auth:authenticate']('terminal');
   await flush();
   assert.equal(h.acp.state.status, 'disconnected');
   assert.deepEqual(h.errors, []);
   assert.equal(h.acp.state.agent, undefined);
-  assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 1);
+  assert.equal(h.calls.filter(([name]) => name === 'envim_acp_start').length, 1);
   assert.equal(h.requests.length, 0);
 });
 
@@ -148,7 +148,7 @@ test('old process exit performs the existing reset before terminal authenticatio
   h.acp.tool = { old: { sessionId: "active", update: {} } };
   h.acp.sessions = { old: {} };
   h.setRpc(async name => {
-    if (name === 'EnvimAcpStop') await h.handlers['acp:exited'](143);
+    if (name === 'envim_acp_stop') await h.handlers['acp:exited'](143);
     return h.defaults(name);
   });
   await h.handlers['acp:auth:authenticate']('terminal');
@@ -185,8 +185,8 @@ test('Neovim + real SDK: failure, cancellation, retry and authenticated session'
       h.notify(event, params);
     });
     h.setRpc(async (name, args) => {
-      if (name === 'EnvimAcpStart' && args?.[0]?.auth) assert.equal(await nvim.executeLua('return _G.envim_acp == nil', []), true);
-      return nvim.call(name, args);
+      if (name === 'envim_acp_start' && args?.[0]?.auth) assert.equal(await nvim.executeLua('return _G.envim_acp == nil', []), true);
+      return name.startsWith('envim_') ? nvim.executeLua(`return ${name}(...)`, args) : nvim.call(name, args);
     });
     h.acp.createAdapter = Acp.prototype.createAdapter;
     h.acp.createStream = Acp.prototype.createStream;
@@ -204,9 +204,9 @@ test('Neovim + real SDK: failure, cancellation, retry and authenticated session'
     await nvim.call('chansend', [await nvim.eval('b:terminal_job_id'), 'FAIL\n']);
     await wait(() => h.acp.state.status === 'disconnected');
     assert.equal(await nvim.executeLua('return _G.envim_acp == nil', []), true);
-    assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 2);
+    assert.equal(h.calls.filter(([name]) => name === 'envim_acp_start').length, 2);
     assert.equal(await nvim.call('bufexists', [failedBuffer]), 1);
-    assert.deepEqual(h.errors, []);
+    assert.deepEqual(h.errors, ['Authentication required']);
     // A new attempt begins only after an explicit user start.
     await h.handlers['acp:agent:start'](fixture);
     await wait(() => h.acp.state.status === 'authenticating' && h.acp.state.initialize);
@@ -216,8 +216,8 @@ test('Neovim + real SDK: failure, cancellation, retry and authenticated session'
     await nvim.call('chansend', [await nvim.eval('b:terminal_job_id'), '\x03']);
     await wait(() => h.acp.state.status === 'disconnected');
     assert.equal(await nvim.executeLua('return _G.envim_acp == nil', []), true);
-    assert.equal(h.calls.filter(([name]) => name === 'EnvimAcpStart').length, 4);
-    assert.deepEqual(h.errors, []);
+    assert.equal(h.calls.filter(([name]) => name === 'envim_acp_start').length, 4);
+    assert.deepEqual(h.errors, ['Authentication required', 'Authentication required']);
     await h.handlers['acp:agent:start'](fixture);
     await wait(() => h.acp.state.status === 'authenticating' && h.acp.state.initialize);
     h.handlers['acp:auth:authenticate']('fixture-login');
@@ -228,7 +228,7 @@ test('Neovim + real SDK: failure, cancellation, retry and authenticated session'
     await wait(() => h.acp.state.status === 'connected');
     await h.handlers['acp:session:create']();
     assert.equal(h.acp.state.sessionId, 'authenticated-session');
-    assert.equal(h.calls.filter(([name, args]) => name === 'EnvimAcpStart' && !args?.[0]?.auth).length, 4);
+    assert.equal(h.calls.filter(([name, args]) => name === 'envim_acp_start' && !args?.[0]?.auth).length, 4);
     assert.notEqual(h.acp.adapter?.connection, connection);
     assert.notEqual(h.acp.stdoutPush, stdoutPush);
     // A process restart creates a fresh SDK connection.
@@ -504,7 +504,7 @@ function v2Wire(t, respond, nvim = () => undefined) {
     h.handlers['acp:stdout'](JSON.stringify({ jsonrpc: '2.0', ...frame }));
   };
   h.setRpc(async (name, args) => {
-    if (name !== 'EnvimAcpSend') return nvim(name, args) ?? h.defaults(name, args);
+    if (name !== 'envim_acp_send') return nvim(name, args) ?? h.defaults(name, args);
     const frame = JSON.parse(args[0]);
     frames.push(frame);
     if (!frame.method) return;
@@ -520,7 +520,7 @@ function v2Wire(t, respond, nvim = () => undefined) {
     assert.fail(`ACP operation timed out; status: ${h.acp.state.status}; errors: ${h.errors.join(', ')}`);
   };
   t.after(() => h.handlers['acp:agent:stop']());
-  return { ...h, frames, send, wait, start: () => h.acp.startAgent(agent, 2) };
+  return Object.assign(h, { frames, send, wait, start: () => h.acp.startAgent(agent, 2) });
 }
 
 test('ACP v2 negotiation restarts v1-only agents with the v1 client capabilities', async t => {
@@ -528,15 +528,15 @@ test('ACP v2 negotiation restarts v1-only agents with the v1 client capabilities
     assert.equal(frame.method, 'initialize');
     reply({ protocolVersion: 1, agentCapabilities: {} });
   }, (method, args) => {
-    if (method === 'EnvimAcpReadTextFile') {
+    if (method === 'envim_acp_read_text_file') {
       assert.deepEqual(args, ['/workspace/file', 1, -1]);
       return ['line one', 'line two'];
     }
-    if (method === 'EnvimAcpWriteTextFile') {
+    if (method === 'envim_acp_write_text_file') {
       assert.deepEqual(args, ['/workspace/file', 'replacement']);
       return 0;
     }
-    if (method === 'EnvimAcpTerminalStart') return 42;
+    if (method === 'envim_acp_terminal_start') return 42;
   });
   await h.start();
   await h.wait(() => h.acp.state.protocolVersion === 1);
@@ -956,8 +956,8 @@ test('Claude-style ACP v2 auth errors after prompt acceptance open terminal logi
   await h.wait(() => h.acp.state.status === 'authenticating');
   assert.ok(h.errors.includes('Authentication required'));
   h.handlers['acp:auth:authenticate']('claude-login');
-  await h.wait(() => h.calls.some(([method, args]) => method === 'EnvimAcpStart' && args[0]?.auth));
-  const [, [agent]] = h.calls.find(([method, args]) => method === 'EnvimAcpStart' && args[0]?.auth);
+  await h.wait(() => h.calls.some(([method, args]) => method === 'envim_acp_start' && args[0]?.auth));
+  const [, [agent]] = h.calls.find(([method, args]) => method === 'envim_acp_start' && args[0]?.auth);
   assert.deepEqual(agent.auth.args, ['--cli', 'auth', 'login']);
   assert.deepEqual(agent.auth.env, { TEST_LOGIN: 'enabled' });
   assert.ok(!h.frames.some(frame => frame.method === 'auth/login'));

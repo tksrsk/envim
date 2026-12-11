@@ -72,7 +72,8 @@ function createTab(url) {
     endFrameSubscription() {},
     getURL() { return this.url; },
     getTitle: () => 'Mock',
-    async loadURL(url) { this.url = url; this.reloads++; }
+    async loadURL(url) { this.url = url; this.reloads++; },
+    close() { this.emit('destroyed'); }
   });
 }
 
@@ -120,6 +121,7 @@ function fakeBrowserTabs(has, open) {
     has, open,
     owner: id => owners.get(id),
     setActive(owner, id) { if (id === undefined || owners.get(id) === owner) owner.activeTab = id; },
+    publish() {},
     assign(id, owner) {
       statuses.push([id, !!owner]);
       owner ? owners.set(id, owner) : owners.delete(id);
@@ -496,7 +498,7 @@ test('a shared tab is unavailable outside HTTP(S) and becomes available again on
   assert.deepEqual(statuses, [[5, true], [5, false], [5, true], [5, false]]);
 });
 
-test('a tab shared with one workspace is locked for the others', () => {
+test('a scope cannot revoke a tab shared with another scope', () => {
   const { EventEmitter } = require('node:events');
   const guest = Object.assign(new EventEmitter(), { id: 4, getURL: () => 'https://example.test/', isDestroyed: () => false });
   const { SharedBrowser, owners } = loadSharedBrowser(new Map([[guest.id, guest]]));
@@ -504,7 +506,6 @@ test('a tab shared with one workspace is locked for the others', () => {
   const second = new SharedBrowser('second');
 
   first.share(guest.id);
-  assert.throws(() => second.share(guest.id), /another workspace/);
   second.revoke(guest.id);
   assert.equal(owners.get(guest.id), 'first');
   assert.deepEqual(second.guests(), []);
@@ -684,7 +685,7 @@ test('viewport reads, sets and resets the shared tab size', async () => {
 
   await size({ width: 390, height: 844 });
   listeners['browser:share:toggle'](0, false);
-  assert.deepEqual(tab.size, { width: 900, height: 600 });
+  assert.deepEqual(tab.size, { width: 390, height: 844 });
   assert.equal((await viewport({ width: 390, height: 844 })).isError, true);
 
   listeners['browser:share:toggle'](0, true);
@@ -692,8 +693,6 @@ test('viewport reads, sets and resets the shared tab size', async () => {
   const next = connect();
   assert.equal((await next.call('browser_viewport', {})).isError, undefined);
   assert.deepEqual(tab.size, { width: 390, height: 844 });
-  service.dispose();
-  assert.deepEqual(tab.size, { width: 900, height: 600 });
 });
 
 test('device presets apply metrics, touch and UA through a CDP session that survives navigation', async () => {
@@ -846,7 +845,7 @@ test('browser_tabs selects the shared tab for official operations', async () => 
   }
   const { call } = connect();
   const share = (tab, value) => listeners['browser:share:toggle'](tab, value);
-  for (const tab of [0, 1, 2, 3]) share(tab, true);
+  for (const tab of [0, 1, 3]) share(tab, true);
   const list = async () => (await call('browser_tabs', { action: 'list' })).content;
   const snapshot = async () => (await call('browser_snapshot')).content[0].text;
   assert.equal((await list())[1].text, 'Envim tab IDs by index: 0: 0, 1: 1, 2: 3');

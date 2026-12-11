@@ -128,7 +128,9 @@ export class Downloads {
     }
 
     const started = [...capture.started];
-    await Promise.race([Promise.all(started.map(entry => entry.done)), new Promise(resolve => setTimeout(resolve, COMPLETE_TIMEOUT))]);
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.all(started.map(entry => entry.done)), new Promise(resolve => timer = setTimeout(resolve, COMPLETE_TIMEOUT))]);
+    clearTimeout(timer);
     return { value, error, downloads: started.map(Downloads.public) };
   }
 

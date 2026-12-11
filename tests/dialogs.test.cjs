@@ -44,8 +44,21 @@ function openDialog(guest, dialogType, messageText) {
 
 // One module cache, so BrowserTools and the tests share the Dialogs state.
 const cache = new Map();
+const owners = new Map();
+const notifications = [];
 const overrides = {
   electron: { webContents: { fromId: id => guests.get(id) } },
+  'main/browser/tabs': { browserTabs: {
+    has: id => guests.has(id),
+    owner: id => owners.get(id),
+    assign: (id, owner) => owner ? owners.set(id, owner) : owners.delete(id),
+    setActive() {},
+    publish() {},
+  } },
+  'main/emit': {
+    Emit: { send: (event, _workspaceId, notification) => event === 'app:notification' && notifications.push(notification) },
+    WorkspaceEmit: class { update() {} },
+  },
   'main/browser/mcp/playwright': { PlaywrightWorkspace: class {
     async sync([guest]) { this.selected = guest; }
     callTool() { return openDialog(this.selected, 'confirm', 'Delete the item?'); }
@@ -53,7 +66,6 @@ const overrides = {
     remove() {}
     close() {}
   } },
-  'main/mcp/picker': { pickElement: async () => {}, stopPicking: () => {}, isPicking: () => false },
 };
 const guests = new Map();
 const { Dialogs } = loadModule('main/browser/mcp/dialogs.ts', overrides, cache);
@@ -202,21 +214,15 @@ test('browser_click reports a dialog and browser_handle_dialog responds', async 
     getTitle: () => 'Example',
     isLoadingMainFrame: () => false,
     executeJavaScriptInIsolatedWorld: async () => ({ ok: true, value: false }),
+    close() { this.destroyed = true; this.emit('destroyed'); },
   });
-  const notices = [];
   guests.set(guest.id, guest);
   Dialogs.track(guest);
-  const listeners = new Map();
-  loadModule('main/browser/mcp/sharedbrowser.ts', overrides, cache).registerBrowserOwner(guest, 'workspace');
-  const service = new BrowserTools({ id: 'workspace', browserTabs: { setShared() {} }, emit: {
-    on: (channel, listener) => listeners.set(channel, listener),
-    send() {},
-    update: (event, _async, notice) => notices.push([event, notice]),
-  } }, async () => 'http://127.0.0.1:1');
+  const service = new BrowserTools('workspace', 'workspace', undefined, async () => 'http://127.0.0.1:1');
   const handlers = {};
   service.registerTools({ setRequestHandler: (name, handler) => { handlers[name] = handler; } });
   const call = (name, args) => handlers['tools/call']({ params: { name, arguments: args } });
-  listeners.get("browser:share:toggle")(guest.id, true);
+  service.toggle(guest.id, true);
 
   const tools = (await handlers['tools/list']()).tools.map(tool => tool.name);
   assert.ok(tools.includes('browser_handle_dialog'));
@@ -224,8 +230,7 @@ test('browser_click reports a dialog and browser_handle_dialog responds', async 
   const clicked = await call('browser_click', { target: '#delete' });
   assert.equal(clicked.isError, undefined);
   assert.match(clicked.content[0].text, /confirm dialog "Delete the item\?" and waits for an answer/);
-  assert.equal(notices.at(-1)[0], 'acp:notice:changed');
-  assert.match(notices.at(-1)[1].title, /The agent is answering a confirm dialog .* Stop sharing the tab/);
+  assert.match(notifications.at(-1).detail, /The agent is answering a confirm dialog .* Stop sharing the tab/);
 
   const blocked = await call('browser_snapshot', {});
   assert.equal(blocked.isError, true);

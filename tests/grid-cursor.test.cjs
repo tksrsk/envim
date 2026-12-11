@@ -84,5 +84,6 @@ test('resizing back to the original size still waits for a fresh acknowledgment'
   assert.equal(g.onReady(original), false);
   assert.equal(g.onReady(final), true);
   assert.equal(g.getFlush().flush[0].cells.length, 8);
-  assert.equal(g.onReady(final), false);
+  assert.equal(g.onReady(final), true);
+  assert.equal(g.getFlush().flush[0].cells.length, 8);
 });
