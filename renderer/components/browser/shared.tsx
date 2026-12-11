@@ -7,6 +7,8 @@ import { Emit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
 import { BrowserPaneComponent } from "renderer/components/browser/pane";
 
+export const draggingTab: { current?: { tabId: number; groupId: string } } = {};
+
 export function selectedTab({ groups, selected }: IBrowserState) {
   for (const group of groups) {
     const tab = group.tabs.find(tab => tab.id === selected);
@@ -45,12 +47,15 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
 
   return (
     <Box pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", "tab", tab.id)}
+      draggable={!group.sessionId || (group.sessionId === sessionId && !active)}
+      onDragStart={() => { draggingTab.current = { tabId: tab.id, groupId: group.id }; }}
+      onDragEnd={() => { draggingTab.current = undefined; }}
       style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6, border: "1px solid var(--mantine-color-default-border)",
         ...(active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
       {selected
         ? <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4} role="img" aria-label="Viewing"><i aria-hidden="true">󰈈</i></ThemeIcon>
         : image
-          ? <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
+          ? <img src={image} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
           : <Center h="100%"><Loader size="sm" type="dots" /></Center>}
       {group.sessionId && <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={active || group.sessionId !== sessionId}
         onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>}

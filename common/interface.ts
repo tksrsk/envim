@@ -193,6 +193,8 @@ export interface IBrowserGroup {
   sessionId?: string;
 }
 
+export type BrowserDropSide = "before" | "after" | "join";
+
 export interface IBrowserState {
   selected?: number;
   groups: IBrowserGroup[];

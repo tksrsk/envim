@@ -1,7 +1,7 @@
 import * as Electron from "electron";
 import { randomUUID } from "node:crypto";
 
-import type { BrowserTabCommand, IBrowserGroup, IBrowserTab, IBrowserState } from "common/interface";
+import type { BrowserDropSide, BrowserTabCommand, IBrowserGroup, IBrowserTab, IBrowserState } from "common/interface";
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
@@ -54,6 +54,8 @@ class BrowserTabs {
     Emit.on("browser:tabs:select", this.onBrowserTabsSelect);
     Emit.on("browser:tabs:close", this.onBrowserTabsClose);
     Emit.on("browser:groups:move", this.onBrowserGroupsMove);
+    Emit.on("browser:groups:merge", this.onBrowserGroupsMerge);
+    Emit.on("browser:tab:move", this.onBrowserTabMove);
     Emit.on("browser:bounds:update", this.onBrowserBoundsUpdate);
     Emit.on("browser:tab:command", this.onBrowserTabCommand);
     Emit.on("browser:devices", viewportDevices);
@@ -184,6 +186,51 @@ class BrowserTabs {
     this.publish();
   };
 
+  private onBrowserGroupsMerge = (id: string, target: string) => {
+    const group = this.groups.find(group => group.id === id);
+    const dest = this.groups.find(group => group.id === target);
+    if (!group || !dest || group === dest || group.owner) return;
+
+    for (const tab of [...group.tabs]) this.join(tab, dest);
+    this.publish();
+  };
+
+  private onBrowserTabMove = (id: number, target: string, side: BrowserDropSide) => {
+    const tab = this.tabs.get(id);
+    const dest = this.groups.find(group => group.id === target);
+    if (!tab || !dest || tab.group === dest && tab.group.tabs.length === 1) return;
+
+    if (side === "join") this.join(tab, dest);
+    else if (this.release(tab)) {
+      if (tab.group.tabs.length > 1) this.place(tab);
+      this.groups.splice(this.groups.indexOf(tab.group), 1);
+      this.groups.splice(this.groups.indexOf(dest) + (side === "after" ? 1 : 0), 0, tab.group);
+    }
+    this.publish();
+  };
+
+  private join(tab: Tab, dest: Group): void {
+    if (tab.group === dest) return;
+    if (!dest.owner) {
+      if (this.release(tab)) this.place(tab, dest);
+    } else if (this.controls(dest.owner) && !tab.group.owner) {
+      dest.owner.toggle(tab.id, true);
+    }
+  }
+
+  private release(tab: Tab): boolean {
+    const { owner, active } = tab.group;
+    if (!owner) return true;
+    if (!this.controls(owner) || active === tab.id) return false;
+    owner.toggle(tab.id, false);
+    return true;
+  }
+
+  private controls(owner: BrowserOwner): boolean {
+    const { workspaceId, sessionId } = appState.current();
+    return owner.workspaceId === workspaceId && owner.sessionId === sessionId;
+  }
+
   private onBrowserSnapshot = async (id: number, bounds: Electron.Rectangle, mode?: "thumbnail"): Promise<string | undefined> => {
     const tab = this.tabs.get(id);
     const page = tab?.view.webContents;
@@ -253,8 +300,7 @@ class BrowserTabs {
           const tab = this.visible;
           const owner = tab?.group.owner;
           if (!tab || !owner) return;
-          const { workspaceId, sessionId } = appState.current();
-          const picking = owner.workspaceId === workspaceId && owner.sessionId === sessionId;
+          const picking = this.controls(owner);
           if (input.type === "mouseMove" || input.type === "mouseLeave") {
             if (picking) this.pickAt(tab, input);
             return;
