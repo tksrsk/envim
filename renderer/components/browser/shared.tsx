@@ -1,5 +1,5 @@
 import React from "react";
-import { ActionIcon, Box, Group, Stack, ThemeIcon } from "@mantine/core";
+import { ActionIcon, Box, Center, Group, Loader, Stack, ThemeIcon } from "@mantine/core";
 
 import type { IBrowserGroup, IBrowserState, IBrowserTab } from "common/interface";
 import { useApp } from "renderer/context/app";
@@ -49,7 +49,9 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
         ...(active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
       {selected
         ? <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4} role="img" aria-label="Viewing"><i aria-hidden="true">󰈈</i></ThemeIcon>
-        : image && <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />}
+        : image
+          ? <img src={image} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
+          : <Center h="100%"><Loader size="sm" type="dots" /></Center>}
       {group.sessionId && <ActionIcon color="violet" pos="absolute" top={4} right={4} title="Stop sharing with the agent" disabled={active || group.sessionId !== sessionId}
         onClick={e => { e.stopPropagation(); void Emit.send("browser:share:toggle", tab.id, false); }}><i>{uiIcons.agent}</i></ActionIcon>}
     </Box>
