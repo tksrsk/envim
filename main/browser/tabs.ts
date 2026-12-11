@@ -47,7 +47,7 @@ class BrowserTabs {
   private visible?: Tab;
   private inputShield?: Electron.WebContentsView;
   private bounds?: Electron.Rectangle;
-  private boundsGroup?: Group;
+  private boundsTabId?: number;
 
   constructor() {
     Emit.on("browser:open", async (url: string) => { await this.open(url); });
@@ -221,7 +221,7 @@ class BrowserTabs {
   }
 
   private onBrowserBoundsUpdate = (bounds: Electron.Rectangle | null, tabId?: number) => {
-    this.boundsGroup = tabId === undefined ? undefined : this.tabs.get(tabId)?.group;
+    this.boundsTabId = tabId;
     this.bounds = bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
       bounds.width > 0 && bounds.height > 0 ? bounds : undefined;
     this.updateVisibility();
@@ -230,7 +230,7 @@ class BrowserTabs {
   private updateVisibility(): void {
     const window = Bootstrap.win;
     const tab = this.bounds && this.selected !== undefined ? this.tabs.get(this.selected) : undefined;
-    if (tab && tab.group !== this.boundsGroup) return;
+    if (tab && tab.group !== this.tabs.get(this.boundsTabId!)?.group) return;
     if (this.inputShield && !tab?.group.owner) this.inputShield.setVisible(false);
     if (this.visible && this.visible !== tab) {
       void this.cursorHints(this.visible, null);
