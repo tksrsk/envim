@@ -8,7 +8,7 @@ import { useFocus } from "renderer/context/focus";
 type InputRef = React.RefObject<HTMLInputElement | null>;
 type Anchor = { x: number; y: number; line: boolean };
 
-const cursors = new Map<number, { x: number; y: number }>();
+let cursor = { x: 0, y: 0 };
 
 interface Options {
   tab: IBrowserTab;
@@ -30,7 +30,6 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   function cursorRect() {
     const width = grid.col2X(1);
     const height = grid.row2Y(1);
-    const cursor = cursors.get(tab.id) ?? { x: 0, y: 0 };
     const x = Math.max(0, Math.min(cursor.x, (area.current?.clientWidth ?? 0) - width));
     const y = Math.max(0, Math.min(cursor.y, (area.current?.clientHeight ?? 0) - height));
     return { x, y, width, height };
@@ -65,9 +64,9 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   }
 
   function placeCursor(nextX: number, nextY: number) {
-    cursors.set(tab.id, { x: nextX, y: nextY });
+    cursor = { x: nextX, y: nextY };
     const point = cursorRect();
-    cursors.set(tab.id, point);
+    cursor = point;
     void command("cursor", { point, selection: selectionRect() });
   }
 
