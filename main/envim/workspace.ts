@@ -14,7 +14,7 @@ import { Function } from "main/envim/function";
 import { Grids } from "main/envim/grid";
 import { Messages } from "main/envim/message";
 import { Highlights } from "main/envim/highlight";
-import { browserServer } from "main/browser/mcp/server";
+import { browserScopes } from "main/browser/mcp/scopes";
 import { McpGateway } from "main/mcp/gateway";
 
 export class Workspace {
@@ -128,7 +128,7 @@ export class Workspace {
 
   dispose() {
     this.emit.dispose();
-    browserServer.release(this.id);
+    browserScopes.release(this.id);
     this.mcpGateway.dispose();
   }
 }

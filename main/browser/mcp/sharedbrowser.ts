@@ -3,12 +3,12 @@ import { addAbortListener } from "events";
 
 import { browserTabs, type BrowserOwner } from "main/browser/tabs";
 
-export function webOrigin(url: string): string | undefined {
+export function browsable(url: string): boolean {
   try {
-    const parsed = new URL(url);
-    if (["http:", "https:"].includes(parsed.protocol)) return parsed.origin;
-  } catch {}
-  return undefined;
+    return ["http:", "https:", "file:", "about:"].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
 }
 
 interface SharedTab {
@@ -25,7 +25,7 @@ export class SharedBrowser {
 
   async open(url: unknown, signal: AbortSignal): Promise<Electron.WebContents> {
     const destination = typeof url === "string" ? url.trim() : "";
-    if (!webOrigin(destination)) throw new Error("Provide an absolute HTTP or HTTPS URL.");
+    if (!browsable(destination)) throw new Error("Provide an absolute HTTP, HTTPS, file, or about URL.");
     signal.throwIfAborted();
 
     const openSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
@@ -83,11 +83,11 @@ export class SharedBrowser {
 
   has(guestId: number): boolean {
     const tab = this.tabs.get(guestId);
-    return !!tab && this.owns(tab.guest) && !!webOrigin(tab.guest.getURL());
+    return !!tab && this.owns(tab.guest) && browsable(tab.guest.getURL());
   }
 
   private liveTabs(): SharedTab[] {
-    return [...this.tabs.values()].filter(tab => this.owns(tab.guest) && webOrigin(tab.guest.getURL()));
+    return [...this.tabs.values()].filter(tab => this.owns(tab.guest) && browsable(tab.guest.getURL()));
   }
 
   guests(): Electron.WebContents[] {

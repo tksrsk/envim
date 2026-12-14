@@ -7,7 +7,7 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { isInitializeRequest, Server } from "@modelcontextprotocol/server";
 
 import { BROWSER_TOOLS_SERVER_NAME } from "main/browser/mcp/tools";
-import { browserServer } from "main/browser/mcp/server";
+import { browserScopes } from "main/browser/mcp/scopes";
 import { McpAppService } from "main/mcp/app";
 import { McpUpstream, McpUpstreamRegistry } from "main/mcp/upstream";
 import { Workspace } from "main/envim/workspace";
@@ -153,7 +153,7 @@ export class McpGateway {
     const [kind, id] = endpoint.split("/");
 
     if (kind === "browser") {
-      const tools = browserServer.tools(id);
+      const tools = browserScopes.tools(id);
 
       return tools?.workspaceId === this.workspace.id && origin === undefined ? () => {
         const server = new Server({ name: BROWSER_TOOLS_SERVER_NAME, version: "1.0.0" }, { capabilities: { tools: {} } });

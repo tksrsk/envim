@@ -3,7 +3,7 @@ import * as V2 from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 import type { IAcpSession, IAcpTerminalOutput } from "common/interface";
 import { Mcp } from "main/mcp";
-import { browserServer } from "main/browser/mcp/server";
+import { browserScopes } from "main/browser/mcp/scopes";
 import { addListedSession, clientInfo, listParams, stripAnsi, toolKey, type AcpAdapter, type AcpHost, type InitialConfig } from "./adapter";
 
 export class AcpV2 implements AcpAdapter {
@@ -91,7 +91,7 @@ export class AcpV2 implements AcpAdapter {
 
   async createSession(configOptions: InitialConfig[]) {
     const connection = this.connection!;
-    const browser = browserServer.scope(this.host.workspace.id);
+    const browser = browserScopes.scope(this.host.workspace.id);
     const response = await connection.agent.request(V2.methods.agent.session.new, {
       cwd: this.host.workspace.cwd, mcpServers: await this.mcpServers(browser.id),
       ...(configOptions.length ? { configOptions: configOptions.map(this.configValue) } : {}),
@@ -103,7 +103,7 @@ export class AcpV2 implements AcpAdapter {
 
   async forkSession(sessionId: string) {
     const connection = this.connection!;
-    const browser = browserServer.scope(this.host.workspace.id);
+    const browser = browserScopes.scope(this.host.workspace.id);
     const response = await connection.agent.request(V2.methods.agent.session.fork, {
       sessionId, cwd: this.host.getSessions()[sessionId]?.cwd ?? this.host.workspace.cwd, mcpServers: await this.mcpServers(browser.id),
     });
@@ -270,7 +270,7 @@ export class AcpV2 implements AcpAdapter {
     const replay = { updates: [] as V2.UpdateSessionNotification[], sessions: new Set([session.id]), complete: false };
     this.replays.set(session.id, replay);
     try {
-      const mcpServers = await this.mcpServers(browserServer.scope(this.host.workspace.id, session.id).id);
+      const mcpServers = await this.mcpServers(browserScopes.scope(this.host.workspace.id, session.id).id);
       if (connection !== this.connection) return;
       const response = await connection.agent.request(V2.methods.agent.session.resume, {
         sessionId: session.id, cwd: session.cwd ?? this.host.workspace.cwd,

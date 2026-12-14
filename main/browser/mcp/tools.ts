@@ -8,8 +8,8 @@ import { Dialogs, type ActionOutcome } from "main/browser/mcp/dialogs";
 import { Downloads, downloadsTool } from "main/browser/mcp/downloads";
 import { PlaywrightWorkspace } from "main/browser/mcp/playwright";
 import { defaultFindMaxResults, isFileTool, listPlaywrightTools, playwrightToolNames } from "main/browser/mcp/playwright-tools";
-import { EMPTY_TAB_PATH, MOCK_PATH, MockPreview, showMockTool } from "main/browser/mcp/preview";
-import { SharedBrowser, webOrigin } from "main/browser/mcp/sharedbrowser";
+import { MockPreview, showMockTool } from "main/browser/mcp/preview";
+import { SharedBrowser, browsable } from "main/browser/mcp/sharedbrowser";
 import { BrowserViewports, browserViewportTool } from "main/browser/mcp/viewport";
 import { waitForLoadOrThrow } from "main/browser/mcp/wait";
 import { browserTabs, type BrowserOwner } from "main/browser/tabs";
@@ -43,8 +43,7 @@ export class BrowserTools implements BrowserOwner {
 
   private readonly emit: WorkspaceEmit;
 
-  constructor(public readonly id: string, public readonly workspaceId: string, public sessionId: string | undefined,
-    private readonly origin: () => Promise<string>) {
+  constructor(public readonly id: string, public readonly workspaceId: string, public sessionId: string | undefined) {
     this.emit = new WorkspaceEmit(workspaceId);
     this.viewports = new BrowserViewports(id => this.shared.has(id));
     this.notify = detail => Emit.send("app:notification", workspaceId, { source: "app", name: "Browser", kind: "info", detail } satisfies INotification);
@@ -59,7 +58,7 @@ export class BrowserTools implements BrowserOwner {
         onHold: dialog => this.notify(`The agent is answering ${Dialogs.describe(dialog)} in tab ${guest.id}. Stop sharing the tab to answer it yourself.`),
       });
     });
-    this.mock = new MockPreview(this.shared, async () => `${await origin()}${MOCK_PATH}/${id}`);
+    this.mock = new MockPreview(this.shared, this.emit);
   }
 
   bind(sessionId: string): void {
@@ -77,7 +76,6 @@ export class BrowserTools implements BrowserOwner {
     this.playwrightConnection?.close();
     this.shared.close();
     this.downloads.dispose();
-    this.mock.html = undefined;
   }
 
   private static tabId(value: unknown): number | undefined {
@@ -91,7 +89,7 @@ export class BrowserTools implements BrowserOwner {
     signal.throwIfAborted();
     const connection = this.playwrightConnection ??= new PlaywrightWorkspace(
       guest => !signal.aborted && this.shared.owns(guest) && this.shared.has(guest.id),
-      async connectSignal => this.shared.open(`${await this.origin()}${EMPTY_TAB_PATH}`, connectSignal),
+      connectSignal => this.shared.open("about:blank", connectSignal),
     );
     await connection.sync(this.shared.guests());
     signal.throwIfAborted();
@@ -137,7 +135,7 @@ export class BrowserTools implements BrowserOwner {
 
   private static navigationUrl(value: unknown): string {
     const url = typeof value === "string" ? value.trim() : "";
-    if (!/^https?:\/\//i.test(url) || !webOrigin(url)) throw new Error("Provide an absolute HTTP or HTTPS URL.");
+    if (!/^https?:\/\//i.test(url) || !browsable(url)) throw new Error("Provide an absolute HTTP or HTTPS URL.");
     return url;
   }
 
@@ -292,7 +290,7 @@ export class BrowserTools implements BrowserOwner {
 
   private async callTool(signal: AbortSignal, name: string, args?: Record<string, unknown>): Promise<CallToolResult> {
     switch (name) {
-      case showMockTool.name: return textResult(await this.mock.show(args?.html, signal));
+      case showMockTool.name: return textResult(await this.mock.show(args, signal));
       case "browser_tabs": return this.browserTabs(signal, args);
       case browserViewportTool.name: {
         const connection = await this.playwright(signal);

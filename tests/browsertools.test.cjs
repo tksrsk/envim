@@ -144,7 +144,7 @@ function setup({ openLater = false } = {}) {
     'main/browser/tabs': { browserTabs },
     'main/emit': { Emit: { send() {} }, WorkspaceEmit: class {
       update() {}
-      share(_event, name, args) { return neovim[name](...args); }
+      async share(_event, name, args) { return neovim[name](...args); }
     } },
   };
   overrides['main/browser/mcp/playwright'] = { PlaywrightWorkspace: FakePlaywrightWorkspace };
@@ -155,8 +155,9 @@ function setup({ openLater = false } = {}) {
     tempname: async () => `/nvim/${temp++}`,
     writefile: (lines, file, flags) => { files[file] = [...(flags === 'a' && files[file] || []), ...lines]; },
     envim_write_blob: (file, data, append) => { files[file] = Buffer.concat([append ? files[file] : Buffer.alloc(0), Buffer.from(data, 'base64')]); },
+    filereadable: file => files[file] ? 1 : 0,
   };
-  const create = id => new BrowserTools(id, id, undefined, async () => 'http://127.0.0.1:1');
+  const create = id => new BrowserTools(id, id, undefined);
   const service = create('workspace');
   const listeners = { 'browser:share:toggle': (id, share) => service.toggle(id, share) };
 
@@ -179,40 +180,44 @@ function loadSharedBrowser(guests, open) {
   return { SharedBrowser, ...fake };
 }
 
-test('show_mock opens a shared tab on the served page and updates it in place without dropping its fragment', async () => {
-  const { service, tabs, connect, listeners } = setup();
+test('show_mock writes the mock file on the Neovim side, opens it in a shared tab and reloads it in place without dropping its fragment', async () => {
+  const { service, tabs, connect, listeners, files } = setup();
   const show = connect();
-  assert.equal((await show('')).isError, true);
+  const source = '/nvim/0.html';
+  assert.equal((await show.call('show_mock', { html: 1 })).isError, true);
+  assert.equal((await show.call('show_mock', {})).isError, true);
   assert.equal(tabs.length, 0);
 
   const opened = await show('<button>Settings</button>');
   assert.equal(opened.isError, undefined);
-  assert.match(opened.content[0].text, /in new shared tab 0/);
-  assert.equal(service.mock.html, '<button>Settings</button>');
+  const result = text => { const { hint, ...rest } = JSON.parse(text); assert.match(hint, /Edit source directly/); return rest; };
+  assert.deepEqual(result(opened.content[0].text), { tab: 0, opened: true, source });
+  assert.equal(files[source].toString(), '<button>Settings</button>');
   const [tab] = tabs;
-  assert.equal(tab.url, 'http://127.0.0.1:1/mock/workspace');
-  assert.match((await show.call('browser_tabs', { action: 'list' })).content[0].text, /current.*\/mock/);
+  assert.equal(tab.url, 'file:///nvim/0.html');
+  assert.match((await show.call('browser_tabs', { action: 'list' })).content[0].text, /current.*file:\/\/\/nvim\/0\.html/);
 
-  // Updating reloads the tab at a new revision and keeps the page's state in the fragment.
+  // Replacing the document reloads the tab at a new revision and keeps the page's state in the fragment.
   tab.url += '#settings=open';
-  assert.match((await show('<button>Preferences</button>')).content[0].text, /Updated the mock preview in shared tab 0/);
+  assert.deepEqual(result((await show('<button>Preferences</button>')).content[0].text), { tab: 0, opened: false, source });
+  assert.equal(files[source].toString(), '<button>Preferences</button>');
   assert.equal(tabs.length, 1);
   assert.equal(tab.reloads, 1);
-  assert.match(tab.url, /\/mock\/workspace\?revision=[^#]+#settings=open$/);
+  assert.match(tab.url, /^file:\/\/\/nvim\/0\.html\?revision=[^#]+#settings=open$/);
 
-  // A tab that is no longer shared is shared again, not duplicated.
+  // Without html the file edited by the agent is reloaded, and an unshared tab is shared again instead of duplicated.
+  files[source] = Buffer.from('<button>Profile</button>');
   listeners['browser:share:toggle'](tab.id, false);
-  await show('<button>Profile</button>');
+  assert.deepEqual(result((await show.call('show_mock', {})).content[0].text), { tab: 0, opened: false, source });
+  assert.equal(files[source].toString(), '<button>Profile</button>');
   assert.equal(tabs.length, 1);
   assert.equal(tab.reloads, 2);
   assert.equal((await show.call('browser_tabs', { action: 'list' })).content[1].text, 'Envim tab IDs by index: 0: 0');
 
   const next = connect();
-  assert.equal(service.mock.html, '<button>Profile</button>');
-  assert.match((await next.call('browser_tabs', { action: 'list' })).content[0].text, /current.*\/mock/);
+  assert.match((await next.call('browser_tabs', { action: 'list' })).content[0].text, /current.*file:\/\/\/nvim\/0\.html/);
 
   service.dispose();
-  assert.equal(service.mock.html, undefined);
   assert.equal((await next.call('browser_tabs', { action: 'list' })).isError, true);
 });
 
@@ -414,8 +419,8 @@ test('opens and shares tabs independently and aborts a pending open', async () =
   assert.equal(await second, guests.get(3));
   assert.deepEqual(list(), [2, 3]);
 
-  for (const url of ['/relative', 'file:///tmp/example', 'https://']) {
-    await assert.rejects(open(url), /absolute HTTP or HTTPS/);
+  for (const url of ['/relative', 'data:text/html,', 'https://']) {
+    await assert.rejects(open(url), /absolute HTTP, HTTPS, file, or about URL/);
   }
 
   // A manually shared tab is added without unsharing the others.
@@ -454,10 +459,10 @@ test('show_mock waits for a newly opened tab before sharing', async () => {
   assert.equal(tabs.length, 1);
 });
 
-test('a shared tab is unavailable outside HTTP(S) and becomes available again on return', () => {
+test('a shared tab is unavailable outside HTTP(S), file and about pages and becomes available again on return', () => {
   const { EventEmitter } = require('node:events');
   const guest = Object.assign(new EventEmitter(), {
-    id: 5, getType: () => 'webview', url: 'about:blank', getURL() { return this.url; }, isDestroyed: () => false,
+    id: 5, getType: () => 'webview', url: 'data:text/html,', getURL() { return this.url; }, isDestroyed: () => false,
   });
   const { SharedBrowser, statuses } = loadSharedBrowser(new Map([[guest.id, guest]]));
   const shared = new SharedBrowser('workspace');
@@ -474,7 +479,13 @@ test('a shared tab is unavailable outside HTTP(S) and becomes available again on
   guest.emit('did-navigate');
   assert.deepEqual(shared.guests(), [guest]);
 
-  guest.url = 'about:blank';
+  for (const url of ['file:///tmp/mock.html', 'about:blank']) {
+    guest.url = url;
+    guest.emit('did-navigate');
+    assert.deepEqual(shared.guests(), [guest]);
+  }
+
+  guest.url = 'data:text/html,';
   guest.emit('did-navigate');
   assert.deepEqual(shared.guests(), []);
   assert.equal(shared.has(guest.id), false);
@@ -484,7 +495,7 @@ test('a shared tab is unavailable outside HTTP(S) and becomes available again on
   assert.deepEqual(shared.guests(), [guest]);
   assert.equal(shared.has(guest.id), true);
 
-  guest.url = 'about:blank';
+  guest.url = 'data:text/html,';
   shared.revoke(guest.id);
   guest.url = 'https://other.test/';
   assert.deepEqual(shared.guests(), []);
@@ -525,7 +536,7 @@ test('each session gets its own browser scope and the gateway serves its tools',
     'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler) }, WorkspaceEmit: class { on() {} share() {} } },
   };
   const cache = new Map();
-  const { browserServer: server } = loadModule('main/browser/mcp/server.ts', overrides, cache);
+  const { browserScopes: scopes } = loadModule('main/browser/mcp/scopes.ts', overrides, cache);
   const { McpGateway } = loadModule('main/mcp/gateway.ts', {
     ...overrides,
     'main/envim/workspace': {},
@@ -533,18 +544,18 @@ test('each session gets its own browser scope and the gateway serves its tools',
     'main/mcp/app': { McpAppService: class {} },
   }, cache);
 
-  const fresh = server.scope('workspace');
+  const fresh = scopes.scope('workspace');
   assert.equal(fresh.sessionId, undefined);
   fresh.bind('one');
-  assert.equal(server.scope('workspace', 'one'), fresh);
-  const two = server.scope('workspace', 'two');
+  assert.equal(scopes.scope('workspace', 'one'), fresh);
+  const two = scopes.scope('workspace', 'two');
   assert.notEqual(two.id, fresh.id);
   assert.equal(two.sessionId, 'two');
-  assert.notEqual(server.scope('other', 'one'), fresh);
+  assert.notEqual(scopes.scope('other', 'one'), fresh);
 
   const gateway = new McpGateway({ id: 'workspace', emit: { share() {} } });
   assert.equal(gateway.serverFor(`browser/${fresh.id}`, 'https://example.com'), undefined);
-  assert.equal(gateway.serverFor(`browser/${server.scope('other', 'one').id}`), undefined);
+  assert.equal(gateway.serverFor(`browser/${scopes.scope('other', 'one').id}`), undefined);
   assert.equal(gateway.serverFor('mcp/unknown'), undefined);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await gateway.serverFor(`browser/${fresh.id}`)().connect(serverTransport);
@@ -570,27 +581,14 @@ test('each session gets its own browser scope and the gateway serves its tools',
   assert.deepEqual(tools.find(tool => tool.name === 'browser_tabs').inputSchema.properties.action.enum, ['list', 'new', 'close', 'select']);
   await client.close();
 
-  // The mock preview is served per scope, sandboxed and offline.
-  const origin = await fresh.mock.url();
-  assert.match(origin, new RegExp(`^http://127\\.0\\.0\\.1:\\d+/mock/${fresh.id}$`));
-  assert.equal((await fetch(origin)).status, 404);
-  fresh.mock.html = '<p>Mock</p>';
-  assert.equal((await fetch(origin.replace(fresh.id, two.id))).status, 404);
-  const mock = await fetch(`${origin}?revision=1`);
-  assert.equal(mock.status, 200);
-  assert.equal(await mock.text(), '<p>Mock</p>');
-  assert.match(mock.headers.get('content-security-policy'), /^sandbox allow-scripts; default-src 'none'/);
-  assert.equal((await fetch(origin, { method: 'POST' })).status, 404);
-
   // Releasing a session drops only its scope; releasing the workspace drops the rest.
-  server.release('workspace', 'one');
-  assert.equal(server.tools(fresh.id), undefined);
-  assert.equal(server.tools(two.id), two);
-  assert.equal((await fetch(origin)).status, 404);
-  server.release('workspace');
-  assert.equal(server.tools(two.id), undefined);
+  scopes.release('workspace', 'one');
+  assert.equal(scopes.tools(fresh.id), undefined);
+  assert.equal(scopes.tools(two.id), two);
+  scopes.release('workspace');
+  assert.equal(scopes.tools(two.id), undefined);
   assert.equal(gateway.serverFor(`browser/${two.id}`), undefined);
-  server.release('other');
+  scopes.release('other');
 });
 
 test('MCP servers pass the browser tools through the gateway only when asked for', async () => {
