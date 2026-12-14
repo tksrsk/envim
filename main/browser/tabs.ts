@@ -1,11 +1,13 @@
 import * as Electron from "electron";
 import { randomUUID } from "node:crypto";
+import { join } from "path";
 
 import type { BrowserDropSide, BrowserTabCommand, IBrowserGroup, IBrowserTab, IBrowserState } from "common/interface";
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
 import { BrowserPage } from "main/browser/page";
-import { elementHints, placeCaret, scrollDelta, snapshotScroll } from "main/browser/cursor";
+import { watchPasswords } from "main/browser/passwords";
+import { callPage } from "main/browser/preload";
 import { Emit } from "main/emit";
 import { appState } from "main/state";
 import { acquireDebugger } from "main/browser/mcp/cdp";
@@ -326,8 +328,8 @@ class BrowserTabs {
     const zoom = page.getZoomFactor();
     const point = input && input.type !== "mouseLeave" ? { x: input.x / zoom, y: input.y / zoom } : null;
     const token = input?.type === "mouseDown" ? randomUUID() : undefined;
-    void page.executeJavaScriptInIsolatedWorld(1001, [{ code: pickScript(point, token, clearStyle) }]).then(picked => {
-      if (token && picked === true) Emit.send(`browser:element-picked:${page.id}`, token);
+    void callPage(page, "pick", point, token, clearStyle).then(picked => {
+      if (token && picked) Emit.send(`browser:element-picked:${page.id}`, token);
     }).catch(() => {});
   }
 
@@ -335,7 +337,7 @@ class BrowserTabs {
     const window = Bootstrap.win;
     if (!window || window.isDestroyed()) throw new Error("The browser window is unavailable.");
     const view = new Electron.WebContentsView({ ...options, webPreferences: {
-      ...options?.webPreferences, preload: undefined, webviewTag: false, nodeIntegration: false, contextIsolation: true, sandbox: true,
+      ...options?.webPreferences, preload: join(__dirname, "../preload/browser.js"), webviewTag: false, nodeIntegration: false, contextIsolation: true, sandbox: true,
     } });
     view.setBounds({ x: 0, y: 0, width: 1024, height: 768 });
     view.setVisible(false);
@@ -352,6 +354,7 @@ class BrowserTabs {
     page.on("before-input-event", event => {
       if (tab.group.owner) event.preventDefault();
     });
+    watchPasswords(page, () => !!tab.group.owner);
     tab.page = new BrowserPage(page, url => void this.open(url).catch(() => {}), details => {
       if (!/^(https?:\/\/|about:blank$)/i.test(details.url)) return { action: "deny" };
       return {
@@ -402,9 +405,7 @@ class BrowserTabs {
     });
     page.on("found-in-page", (_event, { finalUpdate, selectionArea }) => {
       if (!finalUpdate || !selectionArea) return;
-      void page.executeJavaScriptInIsolatedWorld(1001, [{
-        code: `(${scrollDelta.toString()})(${page.getZoomFactor()})`,
-      }]).catch(() => ({ x: 0, y: 0 })).then(({ x, y }: { x: number; y: number }) => {
+      void callPage(page, "scrollDelta", page.getZoomFactor()).catch(() => ({ x: 0, y: 0 })).then(({ x, y }) => {
         if (!Bootstrap.win) return;
         const zoom = Bootstrap.win.webContents.getZoomFactor();
         Emit.send(`browser:found:${id}`, { x: (selectionArea.x - x) / zoom, y: (selectionArea.y - y) / zoom });
@@ -472,32 +473,7 @@ class BrowserTabs {
   private async paintSelection(tab: Tab, bounds?: Electron.Rectangle, waitForPaint = false): Promise<void> {
     const page = tab.view.webContents;
     if (page.isDestroyed()) return;
-    const zoom = page.getZoomFactor();
-    await page.executeJavaScriptInIsolatedWorld(1001, [{ code: `(() => {
-      const bounds = ${JSON.stringify(bounds ?? null)};
-      let marker = globalThis.envimCaptureMarker;
-      if (!bounds) {
-        marker?.remove();
-      } else {
-        marker ??= document.createElement("div");
-        globalThis.envimCaptureMarker = marker;
-        const scale = ${zoom} * (window.visualViewport?.scale || 1);
-        Object.assign(marker.style, {
-          position: "fixed", left: "0", top: "0", zIndex: "2147483647", pointerEvents: "none",
-          transition: "transform 100ms linear, width 100ms linear, height 100ms linear",
-          backdropFilter: "invert(1)", boxShadow: "0 0 2px 2px rgba(0, 0, 0, 0.2)",
-          transform: "translate(" + bounds.x / scale + "px, " + bounds.y / scale + "px)",
-          width: bounds.width / scale + "px", height: bounds.height / scale + "px",
-        });
-        if (!marker.isConnected) document.documentElement.append(marker);
-      }
-      if (${waitForPaint} && !document.hidden) {
-        return new Promise(resolve => {
-          requestAnimationFrame(() => requestAnimationFrame(resolve));
-          setTimeout(resolve, 150);
-        });
-      }
-    })()` }]);
+    await callPage(page, "paintSelection", bounds ?? null, page.getZoomFactor(), waitForPaint).catch(() => {});
   }
 
   private showSelection(tab: Tab, rect: unknown): Promise<void> {
@@ -541,9 +517,7 @@ class BrowserTabs {
       if (!point) return null;
       input = point;
     }
-    const result = await page.executeJavaScriptInIsolatedWorld(1001, [{
-      code: `(${elementHints.toString()})(${JSON.stringify(input)}, ${page.getZoomFactor()})`,
-    }]).catch(() => null);
+    const result = await callPage(page, "elementHints", input, page.getZoomFactor()).catch(() => null);
     if (!result || this.visible !== tab) return null;
     return Array.isArray(result) ? result : { x: result.x / zoom, y: result.y / zoom };
   }
@@ -557,11 +531,9 @@ class BrowserTabs {
     if (!text) return page.stopFindInPage("clearSelection");
     const point = this.visible === tab ? this.pageRect(tab, origin) : undefined;
     if (point) {
-      await page.executeJavaScriptInIsolatedWorld(1001, [{
-        code: `(${placeCaret.toString()})(${JSON.stringify(point)}, ${page.getZoomFactor()})`,
-      }]).catch(() => {});
+      await callPage(page, "placeCaret", point, page.getZoomFactor()).catch(() => {});
     }
-    await page.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${snapshotScroll.toString()})()` }]).catch(() => {});
+    await callPage(page, "snapshotScroll").catch(() => {});
     if (!page.isDestroyed()) page.findInPage(text, { forward, findNext: !!point });
   }
 
@@ -617,7 +589,7 @@ class BrowserTabs {
       }
       case "scroll-edge":
         if (this.visible === tab) {
-          void page.executeJavaScript(arg === "top" ? "window.scrollTo(0, 0)" : "window.scrollTo(0, document.documentElement.scrollHeight)").catch(() => {});
+          void callPage(page, "scrollEdge", arg === "top" ? "top" : "bottom").catch(() => {});
         }
         break;
       case "focus": if (this.visible === tab) page.focus(); break;
@@ -629,43 +601,3 @@ class BrowserTabs {
 }
 
 export const browserTabs = new BrowserTabs();
-
-function pickScript(point: { x: number; y: number } | null, token?: string, clearStyle = false): string {
-  return `(() => {
-    const point = ${JSON.stringify(point)};
-    const token = ${JSON.stringify(token)};
-    const hit = point && document.elementFromPoint(point.x, point.y);
-    let target = hit instanceof Element && hit !== document.body && hit !== document.documentElement ? hit : null;
-    while (target?.parentElement && !(target instanceof HTMLElement)) {
-      target = target.parentElement;
-    }
-    if (target === document.body || target === document.documentElement) target = hit;
-    const previous = globalThis.envimPickHighlight;
-    if (previous !== target) {
-      previous?.removeAttribute('data-envim-picking');
-      target?.setAttribute('data-envim-picking', '');
-      globalThis.envimPickHighlight = target;
-    }
-    if (target && !globalThis.envimPickStyle?.isConnected) {
-      const style = document.createElement('style');
-      style.textContent = [
-        '[data-envim-pick-current]{outline:2px solid #9968cc!important}',
-        '[data-envim-picking]:not([data-envim-pick-current]){outline:2px dotted #9968cc!important}',
-      ].join(' ');
-      document.documentElement.append(style);
-      globalThis.envimPickStyle = style;
-    }
-    if (${clearStyle}) {
-      globalThis.envimCurrentPick?.removeAttribute('data-envim-pick-current');
-      delete globalThis.envimCurrentPick;
-      globalThis.envimPickStyle?.remove();
-      delete globalThis.envimPickStyle;
-    }
-    if (!target || !token) return false;
-    globalThis.envimCurrentPick?.removeAttribute('data-envim-pick-current');
-    target.setAttribute('data-envim-pick-current', '');
-    globalThis.envimCurrentPick = target;
-    target.setAttribute('data-envim-picked', [target.getAttribute('data-envim-picked'), token].filter(Boolean).join(' '));
-    return true;
-  })()`;
-}

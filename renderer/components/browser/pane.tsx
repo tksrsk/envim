@@ -11,6 +11,7 @@ import { useBrowserBounds } from "renderer/components/browser/bounds";
 import { useCommandMode } from "renderer/components/browser/commandmode";
 import { ViewportMenuComponent } from "renderer/components/browser/viewport";
 import { SearchEngineMenuComponent, useSearchEngines } from "renderer/components/browser/engines";
+import { PasswordFieldMenuComponent, PasswordMenuComponent, usePasswords } from "renderer/components/browser/passwords";
 
 export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab: IBrowserTab }) {
   const { workspaceId, sessionId } = useApp();
@@ -24,6 +25,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
   const search = tab.search ?? "";
   const viewport = tab.viewport;
   const searchEngines = useSearchEngines();
+  const passwords = usePasswords(tab.id, tab.url);
 
   const command = React.useCallback(function command<T = unknown>(...command: BrowserTabCommand) {
     return Emit.send<T>("browser:tab:command", tab.id, ...command);
@@ -84,6 +86,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
                 <TextInput key={tab.url} size="xs" ref={address} onFocus={selectAll} onKeyDown={mode.onTextKey} defaultValue={tab.url === "about:blank" ? "" : tab.url} />
               </form>
             </Box>
+            <PasswordMenuComponent {...passwords} />
             <i style={{ paddingInline: 4 }}>{uiIcons.search}</i>
             <Box style={{ flex: "0 3 13em", minWidth: "5em" }}>
               <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); void command("find", searchInput.current?.value ?? "", true, mode.cursorRect()); mode.focusCommand(); }}>
@@ -104,8 +107,9 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
             ? { color: `var(--mantine-color-${frameColor}-text)`, background: `var(--mantine-color-${frameColor}-light)` }
             : { borderColor: "transparent" }) }}>
           {viewport && <Box ta="center" pb={8}>{viewport.device ?? "Viewport"} · {viewport.style.width} × {viewport.style.height}</Box>}
-          <div ref={area} style={viewport ? { width: viewport.style.width, height: viewport.style.height, maxWidth: "100%", maxHeight: "100%", marginInline: "auto", flexShrink: 1, outline: "1px solid currentColor" } : { flex: 1 }}>
+          <div ref={area} style={viewport ? { position: "relative", width: viewport.style.width, height: viewport.style.height, maxWidth: "100%", maxHeight: "100%", marginInline: "auto", flexShrink: 1, outline: "1px solid currentColor" } : { position: "relative", flex: 1 }}>
             {snapshot && <img src={snapshot} style={{ display: "block", width: "100%", height: "100%" }} />}
+            <PasswordFieldMenuComponent {...passwords} />
           </div>
         </Stack>
       </Stack>

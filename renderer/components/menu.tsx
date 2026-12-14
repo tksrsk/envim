@@ -10,6 +10,9 @@ interface Props {
 
 interface MenuProps extends Props {
   children?: React.ReactNode | ((query: string) => React.ReactNode);
+  opened?: boolean;
+  onClose?: () => void;
+  targetStyle?: React.CSSProperties;
 }
 
 const openMenus = new Set<HTMLDivElement>();
@@ -54,7 +57,7 @@ export function MenuLabelComponent({ color, active, ...props }: Omit<React.Compo
   return <UnstyledButton {...props} className="menu-label" c={color} data-active={active || undefined} />;
 }
 
-export function MenuComponent({ label, color, active, children }: MenuProps) {
+export function MenuComponent({ label, color, active, children, opened: controlled, onClose, targetStyle }: MenuProps) {
   const [opened, setOpened] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const search = React.useRef<HTMLInputElement>(null);
@@ -73,7 +76,8 @@ export function MenuComponent({ label, color, active, children }: MenuProps) {
   function onChange(next: boolean) {
     if (!next && !force.current && document.activeElement === search.current) return;
     force.current = false;
-    setOpened(next);
+    if (controlled === undefined) setOpened(next);
+    else if (!next) onClose?.();
   }
 
   function close() {
@@ -82,9 +86,9 @@ export function MenuComponent({ label, color, active, children }: MenuProps) {
   }
 
   return (
-    <Menu opened={opened} onChange={onChange} disabled={!searchable && !hasContent(children)} trigger="hover" openDelay={150} closeDelay={250} position="bottom-start" shadow="md" trapFocus={false} returnFocus={false}>
+    <Menu opened={controlled ?? opened} onChange={onChange} disabled={!searchable && !hasContent(children)} trigger={controlled === undefined ? "hover" : "click"} openDelay={150} closeDelay={250} position="bottom-start" shadow="md" trapFocus={false} returnFocus={false}>
       <Menu.Target>
-        <div style={{ display: "flex", alignItems: "center", alignSelf: "center", flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", alignSelf: "center", flexShrink: 0, ...targetStyle }}>
           {typeof label === "string"
             ? <MenuLabelComponent color={color} active={active}>{label}</MenuLabelComponent>
             : label()}

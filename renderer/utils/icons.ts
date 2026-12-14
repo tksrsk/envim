@@ -14,6 +14,7 @@ export const uiIcons = {
   search: "",
   refresh: "󰑓",
   edit: "󰏫",
+  password: "󰌆",
   save: "",
   debug: "",
   notification: "",

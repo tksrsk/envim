@@ -1,15 +1,13 @@
-// Runs in the page's isolated world. Keep all DOM dependencies inside this function.
-export function elementHints(
-  cursor: { x: number; y: number; width: number; height: number } | string | null,
-  zoom: number,
-) {
-  type Point = { x: number; y: number };
-  type Session = { input: (prefix: string | null) => Point | null };
-  const state = globalThis as typeof globalThis & { envimElementHints?: Session };
+type Point = { x: number; y: number };
+
+let hintInput: ((prefix: string | null) => Point | null) | undefined;
+let findScroll: Map<Element, [number, number]> | undefined;
+
+export function elementHints(cursor: Point & { width: number; height: number } | string | null, zoom: number) {
   if (typeof cursor === "string" || cursor === null) {
-    return state.envimElementHints?.input(cursor) ?? null;
+    return hintInput?.(cursor) ?? null;
   }
-  state.envimElementHints?.input(null);
+  hintInput?.(null);
   const selector = [
     "a[href]", "button", "input:not([type=hidden])", "select", "textarea", "summary",
     "[contenteditable]:not([contenteditable=false])", "[tabindex]",
@@ -69,32 +67,30 @@ export function elementHints(
   function close() {
     controller.abort();
     host.remove();
-    delete state.envimElementHints;
+    hintInput = undefined;
   }
   window.addEventListener("scroll", close, options);
   window.addEventListener("resize", close, options);
   window.visualViewport?.addEventListener("scroll", close, options);
   window.visualViewport?.addEventListener("resize", close, options);
-  state.envimElementHints = {
-    input(prefix) {
-      const target = hints.find(hint => hint.label === prefix);
-      if (prefix && !target && host.isConnected && hints.some(hint => hint.label.startsWith(prefix))) {
-        for (const hint of hints) hint.marker.hidden = !hint.label.startsWith(prefix);
-        return null;
-      }
-      const connected = host.isConnected;
-      close();
-      if (target && connected && points(target.element).some(point => point.x === target.x && point.y === target.y)) {
-        return { x: target.x, y: target.y };
-      }
+  hintInput = prefix => {
+    const target = hints.find(hint => hint.label === prefix);
+    if (prefix && !target && host.isConnected && hints.some(hint => hint.label.startsWith(prefix))) {
+      for (const hint of hints) hint.marker.hidden = !hint.label.startsWith(prefix);
       return null;
-    },
+    }
+    const connected = host.isConnected;
+    close();
+    if (target && connected && points(target.element).some(point => point.x === target.x && point.y === target.y)) {
+      return { x: target.x, y: target.y };
+    }
+    return null;
   };
   document.documentElement.append(host);
   return hints.map(hint => hint.label);
 }
 
-export function placeCaret(cursor: { x: number; y: number }, zoom: number) {
+export function placeCaret(cursor: Point, zoom: number) {
   const scale = zoom * (window.visualViewport?.scale || 1);
   const range = document.caretRangeFromPoint(cursor.x / scale, cursor.y / scale);
   if (range) getSelection()?.collapse(range.startContainer, range.startOffset);
@@ -102,16 +98,14 @@ export function placeCaret(cursor: { x: number; y: number }, zoom: number) {
 }
 
 export function snapshotScroll() {
-  const state = globalThis as typeof globalThis & { envimFindScroll?: Map<Element, [number, number]> };
-  state.envimFindScroll = new Map([...document.querySelectorAll("*")]
+  findScroll = new Map([...document.querySelectorAll("*")]
     .filter(element => element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth)
     .map(element => [element, [element.scrollLeft, element.scrollTop]]));
 }
 
 export async function scrollDelta(zoom: number) {
-  const state = globalThis as typeof globalThis & { envimFindScroll?: Map<Element, [number, number]> };
-  const snapshot = state.envimFindScroll;
-  delete state.envimFindScroll;
+  const snapshot = findScroll;
+  findScroll = undefined;
   const measure = () => [...snapshot ?? []].reduce((sum, [element, [left, top]]) =>
     ({ x: sum.x + element.scrollLeft - left, y: sum.y + element.scrollTop - top }), { x: 0, y: 0 });
   let delta = measure();
@@ -123,4 +117,8 @@ export async function scrollDelta(zoom: number) {
   }
   const scale = zoom * (window.visualViewport?.scale || 1);
   return { x: delta.x * scale, y: delta.y * scale };
+}
+
+export function scrollEdge(edge: "top" | "bottom") {
+  window.scrollTo(0, edge === "top" ? 0 : document.documentElement.scrollHeight);
 }

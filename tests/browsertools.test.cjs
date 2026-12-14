@@ -224,11 +224,11 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
 test('shared picking highlights and marks the element at the current pointer position', () => {
   const { JSDOM } = require('jsdom');
   const { window } = new JSDOM('<button id="first"><svg><path></path></svg></button><button id="second"></button><svg id="standalone"><path></path></svg>', { runScripts: 'outside-only' });
-  const filename = 'main/browser/tabs.ts';
-  const source = ts.createSourceFile(filename, readFileSync(path.resolve(__dirname, '..', filename), 'utf8'), ts.ScriptTarget.ES2022);
-  const picker = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'pickScript');
-  const { outputText } = ts.transpileModule(picker.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
-  const pickScript = new Function(outputText + '\nreturn pickScript;')();
+  const { outputText } = ts.transpileModule(readFileSync(path.resolve(__dirname, '../preload/browser/pick.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  new Function('exports', 'document', 'Element', 'HTMLElement', outputText)(exports, window.document, window.Element, window.HTMLElement);
 
   try {
     const first = window.document.querySelector('#first');
@@ -237,7 +237,7 @@ test('shared picking highlights and marks the element at the current pointer pos
     const point = { x: 10, y: 10 };
     let hit = first.querySelector('path');
     window.document.elementFromPoint = () => hit;
-    const pick = (point, token) => window.eval(pickScript(point, token));
+    const pick = (point, token) => exports.pick(point, token);
 
     assert.equal(pick(point), false);
     assert.equal(first.hasAttribute('data-envim-picking'), true);
@@ -259,7 +259,7 @@ test('shared picking highlights and marks the element at the current pointer pos
     assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
     assert.match(window.getComputedStyle(standalone).outline, /\bsolid\b/);
     assert.doesNotMatch(window.getComputedStyle(second).outline, /\bsolid\b/);
-    window.eval(pickScript(null, undefined, true));
+    exports.pick(null, undefined, true);
     assert.equal(window.document.querySelector('style'), null);
     assert.equal(standalone.hasAttribute('data-envim-pick-current'), false);
     assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
@@ -311,6 +311,8 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     } } },
     'main/setting': { Setting: { get: () => undefined } },
     'main/browser/page': { BrowserPage: class {} },
+    'main/browser/passwords': { watchPasswords() {} },
+    'main/browser/preload': { callPage: async () => undefined },
     'main/browser/mcp/viewport': { emulatedViewport: () => null },
     'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send() {} } },
     'main/state': { appState: { get: () => state, current: () => ({ workspaceId: 'workspace', sessionId: 'session' }), update: recipe => { state = recipe(state); } } },
