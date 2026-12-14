@@ -15,6 +15,7 @@ import { useWorkspace } from "renderer/context/workspace";
 
 import { CollapseComponent } from "renderer/components/collapse";
 import { ElicitationComponent } from "renderer/components/acp/elicitation";
+import { quotaResetLabel } from "renderer/components/acp/usage";
 
 const kindIcons: Record<string, string> = {
   read: "\u{F0219}",
@@ -199,7 +200,11 @@ const MessageMemo = React.memo(({ message, sessions }: { message: AcpSDK.Session
       );
     }
     case "notice":
-      return <Alert title={message.update.title}>{message.update.description}</Alert>;
+      return (
+        <Alert title={message.update.title} color={{ error: "red", warning: "yellow" }[message.update.severity]}>
+          {[message.update.description, quotaResetLabel(message.update._meta?.resetsAt as string | undefined)].filter(Boolean).join(" · ")}
+        </Alert>
+      );
     case "compaction_update":
       const compaction = message.update;
       const compactionLabel = compaction.status === "in_progress" ? "Compacting context…"

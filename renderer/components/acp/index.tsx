@@ -1,5 +1,5 @@
 import React from "react";
-import { ActionIcon, Badge, Box, Button, CloseButton, Group, Loader, Menu, Paper, Popover, RingProgress, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, CloseButton, Group, Loader, Menu, Paper, Popover, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
 import { ISetting, IAcpRegistryAgent, IAcpStatus, IAcpSession } from "common/interface";
@@ -15,6 +15,7 @@ import { MenuComponent, SubMenuComponent, MenuItemComponent, TreeMenuItems, trac
 import { AgentIcon, MessageComponent, SessionPlanEntries, planProgress } from "renderer/components/acp/message";
 import { McpAppsComponent, useMcpApps } from "renderer/components/acp/app";
 import { ElicitationComponent } from "renderer/components/acp/elicitation";
+import { UsageButton, UsageDrawer, hasUsage, quotaLimit, quotaResetLabel } from "renderer/components/acp/usage";
 
 interface State {
   status: IAcpStatus;
@@ -75,8 +76,9 @@ export function AcpComponent() {
   const color = { normal: "green", search: "orange" }[main as string] || "default";
 
   const [suggestion, setSuggestion] = React.useState(0);
-  const [drawer, setDrawer] = React.useState<"background" | "plans" | "apps">();
+  const [drawer, setDrawer] = React.useState<"background" | "plans" | "apps" | "usage">();
   const mcpApps = useMcpApps(state.status.sessionId);
+  React.useEffect(() => { if (drawer === "usage") emit.send("acp:quota:refresh"); }, [drawer]);
   const [suggestionsDismissed, setSuggestionsDismissed] = React.useState(false);
   const suggestionsId = React.useId();
   const sessionCapabilities = state.status.initialize?.agentCapabilities?.sessionCapabilities;
@@ -670,6 +672,8 @@ export function AcpComponent() {
   const protocol = acp.protocol ?? "v1";
   const stripRunning = state.status.status === "processing" && state.session?.activity !== "requires_action";
   const backgroundCount = state.session?.background?.length ?? 0;
+  const usage = hasUsage(state.session?.usage, state.status.quota);
+  const limit = quotaLimit(state.status.quota);
   const plan = state.session ? planProgress(state.session) : { entries: [], completed: 0 };
 
   return (
@@ -796,14 +800,14 @@ export function AcpComponent() {
         {state.status.elicitation && (
           <ElicitationComponent key={state.status.elicitation.requestId} request={state.status.elicitation} />
         )}
-        {(stripRunning || backgroundCount > 0 || plan.entries.length > 0 || mcpApps.apps.length > 0 || state.session?.usage) && (
+        {(stripRunning || backgroundCount > 0 || plan.entries.length > 0 || mcpApps.apps.length > 0 || usage) && (
           <Group gap={4} wrap="nowrap" px={2} className="acp-status-strip">
             {stripRunning && <Loader size="1em" aria-label="Running" />}
             {backgroundCount > 0 && <Button {...stripButtonProps("background", "Background work")} leftSection={<i>{uiIcons.background}</i>}>{backgroundCount}</Button>}
             {plan.entries.length > 0 && <Button {...stripButtonProps("plans", "Plans")} leftSection={<i>{uiIcons.plan}</i>}>{plan.completed}/{plan.entries.length}</Button>}
             {mcpApps.apps.length > 0 && <Button {...stripButtonProps("apps", "MCP apps")} leftSection={<i>{uiIcons.app}</i>}>{mcpApps.apps.length}</Button>}
             <Box flex={1} />
-            {state.session?.usage && <UsageComponent {...state.session.usage} />}
+            {usage && <UsageButton usage={state.session?.usage} quota={state.status.quota} {...stripButtonProps("usage", "Usage")} />}
           </Group>
         )}
         {drawer === "background" && backgroundCount > 0 && (
@@ -818,6 +822,7 @@ export function AcpComponent() {
             ))}
           </Paper>
         )}
+        {drawer === "usage" && usage && <UsageDrawer usage={state.session?.usage} quota={state.status.quota} />}
         {drawer === "plans" && plan.entries.length > 0 && (
           <Paper withBorder radius="md" p={6} mah="30vh" style={{ overflowY: "auto" }}>
             <SessionPlanEntries session={state.session!} />
@@ -831,6 +836,11 @@ export function AcpComponent() {
 
         {checkAcpStatus("connected") && (
           <Paper withBorder radius="md" p={6} className="acp-composer">
+            {limit && (
+              <Text size="xs" c="red" mb={4}>
+                <i>{uiIcons.error}</i> {limit.pool.label ?? limit.pool.poolId} limit reached{quotaResetLabel(limit.meter?.resetsAt) ? ` · ${quotaResetLabel(limit.meter?.resetsAt)}` : ""}
+              </Text>
+            )}
             {(state.promptContext || state.files.length > 0 || state.attachments.length > 0) && (
               <Group gap={4} mb={4}>
                 {state.promptContext && (
@@ -917,20 +927,5 @@ export function AcpComponent() {
 
       </Stack>
     </FocusProvider>
-  );
-}
-
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-
-function UsageComponent({ used, size, cost }: AcpSDK.UsageUpdate) {
-  const ratio = size > 0 ? used / size : 0;
-  const color = ratio < 0.6 ? "green" : ratio < 0.85 ? "yellow" : "red";
-
-  return (
-    <Group gap={4} wrap="nowrap" c="dimmed" fz={10} style={{ flexShrink: 0 }}>
-      <RingProgress size={16} thickness={3} sections={[{ value: ratio * 100, color }]} />
-      <span style={{ whiteSpace: "nowrap" }}>{compact.format(used)} / {compact.format(size)}</span>
-      {cost && <span style={{ whiteSpace: "nowrap" }}>{cost.amount.toLocaleString()} {cost.currency}</span>}
-    </Group>
   );
 }

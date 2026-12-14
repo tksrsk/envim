@@ -151,6 +151,7 @@ export interface IAcpStatus {
   agent?: IAcpRegistryAgent;
   elicitation?: IElicitationRequest;
   follow?: string;
+  quota?: { pools: AcpSDK.QuotaPool[]; updatedAt: number };
 }
 
 export interface IAcpRegistryAgent {

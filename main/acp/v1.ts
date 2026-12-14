@@ -58,6 +58,11 @@ export class AcpV1 implements AcpAdapter {
     return this.connection!.agent.request(AcpSDK.methods.agent.logout, {});
   }
 
+  async quotaStatus() {
+    if (!this.host.getState().initialize?.agentCapabilities?.quota) return;
+    return this.connection!.agent.request(AcpSDK.methods.agent.quota.status, {});
+  }
+
   private configValue({ configId, value }: InitialConfig) {
     return typeof value === "boolean" ? { configId, type: "boolean" as const, value } : { configId, value };
   }
@@ -396,6 +401,7 @@ export class AcpV1 implements AcpAdapter {
       .onRequest(AcpSDK.methods.client.session.requestPermission, ctx => this.host.onRequestPermission(ctx.params, ctx.signal))
       .onRequest(AcpSDK.methods.client.elicitation.create, ctx => this.host.onCreateElicitation(ctx.params, ctx.signal))
       .onNotification(AcpSDK.methods.client.elicitation.complete, ctx => this.host.onCompleteElicitation(ctx.params))
+      .onNotification(AcpSDK.methods.client.quota.statusUpdate, ctx => this.host.onQuotaStatus(ctx.params))
       .onNotification(AcpSDK.methods.client.session.update, ctx => this.host.onSessionUpdate(ctx.params));
   }
 

@@ -47,6 +47,7 @@ export interface AcpAdapter {
   authenticate(methodId: string): Promise<unknown>;
   logout(): Promise<unknown>;
   authStatus?(): Promise<IAcpStatus["authStatus"]>;
+  quotaStatus(): Promise<SDK.QuotaStatusResponse | undefined>;
   listSessions(): void;
   createSession(configOptions: InitialConfig[]): Promise<SessionResult>;
   sessionOptions(): Promise<SDK.SessionConfigOption[]>;
@@ -88,5 +89,6 @@ export interface AcpHost {
   onCreateElicitation(params: SDK.CreateElicitationRequest, signal: AbortSignal): Promise<SDK.CreateElicitationResponse>;
   onCompleteElicitation(params: SDK.CompleteElicitationNotification): void;
   onAuthStatus(status: NonNullable<IAcpStatus["authStatus"]>): void;
+  onQuotaStatus(status: SDK.QuotaStatusResponse): void;
   onTurnEnd(sessionId: string, stopReason: string): void;
 }

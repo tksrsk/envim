@@ -85,6 +85,11 @@ export class AcpV2 implements AcpAdapter {
     return this.connection!.agent.request(V2.methods.agent.auth.status, {}).catch(() => undefined);
   }
 
+  async quotaStatus() {
+    if (!this.host.getState().initialize?.agentCapabilities?.quota) return;
+    return await this.connection!.agent.request(V2.methods.agent.quota.status, {}) as AcpSDK.QuotaStatusResponse;
+  }
+
   private configValue({ configId, value }: InitialConfig) {
     return typeof value === "boolean" ? { configId, type: "boolean" as const, value } : { configId, type: "id" as const, value };
   }
@@ -185,6 +190,7 @@ export class AcpV2 implements AcpAdapter {
       }) as AcpSDK.AuthMethod[],
       agentCapabilities: {
         auth: { logout: response.authMethods?.length ? {} : undefined },
+        quota: response.capabilities?.quota ? {} : undefined,
         promptCapabilities: {
           image: !!session?.prompt?.image,
           embeddedContext: !!session?.prompt?.embeddedContext,
@@ -507,6 +513,7 @@ export class AcpV2 implements AcpAdapter {
       })
       .onNotification(V2.methods.client.elicitation.complete, ({ params }) => this.host.onCompleteElicitation(params))
       .onNotification(V2.methods.client.auth.statusUpdate, ({ params }) => this.host.onAuthStatus(params))
+      .onNotification(V2.methods.client.quota.statusUpdate, ({ params }) => this.host.onQuotaStatus(params as AcpSDK.QuotaStatusResponse))
       .onNotification(V2.methods.client.session.update, ({ params }) => this.onUpdate(params));
   }
 

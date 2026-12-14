@@ -43,6 +43,7 @@ export class Acp {
     this.workspace.emit.on("acp:background:cancel", (sessionId, type, id) => this.adapter?.cancelBackground?.(sessionId, type, id));
     this.workspace.emit.on("acp:prompt:cancel", this.onAcpPromptCancel);
     this.workspace.emit.on("acp:prompt:send", this.onAcpPromptSend);
+    this.workspace.emit.on("acp:quota:refresh", () => this.refreshQuota());
     this.workspace.emit.on("acp:session:config", this.onAcpSessionConfig);
     this.workspace.emit.on("acp:session:create", this.onAcpSessionCreate);
     this.workspace.emit.on("acp:session:action", this.onAcpSessionAction);
@@ -473,6 +474,7 @@ export class Acp {
       this.sessions[session.id] = session;
       this.setState({ ...this.state, status: "connected", sessionId: session.id });
       this.notifySessionUpdate();
+      void this.refreshQuota();
       return session.id;
     });
   }
@@ -614,11 +616,34 @@ export class Acp {
     const session = this.sessions[sessionId];
     if (!session || session.subagent || (session.archived && !await this.archiveSession(sessionId, false))) return;
     await this.perform(adapter => adapter.switchSession(session));
+    void this.refreshQuota();
   };
 
   listSession() {
     this.adapter?.listSessions();
     this.loadSessionOptions();
+    void this.refreshQuota();
+  }
+
+  private async refreshQuota() {
+    const adapter = this.adapter;
+    const status = await adapter?.quotaStatus().catch(() => undefined);
+    if (status && adapter === this.adapter) this.onQuotaStatus(status);
+  }
+
+  private onQuotaStatus({ pools }: AcpSDK.QuotaStatusResponse) {
+    this.setState({ ...this.state, quota: { pools, updatedAt: Date.now() } });
+  }
+
+  private async reportQuotaExceeded(sessionId: string, { poolId, meterId }: { poolId?: string | null; meterId?: string | null } = {}) {
+    await this.refreshQuota();
+    const pool = this.state.quota?.pools.find(pool => pool.poolId === poolId);
+    const meter = pool?.meters.find(meter => meter.meterId === meterId);
+    this.addMessage({ sessionId, update: {
+      sessionUpdate: "notice", severity: "error", title: "Usage limit reached",
+      description: [pool?.label ?? poolId, meter?.label ?? meterId].filter(Boolean).join(" · ") || null,
+      _meta: meter?.resetsAt ? { resetsAt: meter.resetsAt } : null,
+    } });
   }
 
   private onAcpPromptCancel = (sessionId: string) => {
@@ -771,6 +796,9 @@ export class Acp {
     if (this.adapter && (authRequired || !this.adapter.keepsSessionsAttached)) {
       this.setState({ ...this.state, status: authRequired || this.state.agent?.auth ? "authenticating" : "connected" });
     }
+    if (err instanceof AcpSDK.RequestError && err.code === -32003 && this.state.sessionId) {
+      void this.reportQuotaExceeded(this.state.sessionId, err.data as Parameters<typeof this.reportQuotaExceeded>[1]);
+    }
     this.notify("error", err instanceof Error ? err.message : String(err));
   }
 
@@ -796,6 +824,7 @@ export class Acp {
       onCreateElicitation: async (params, signal) => active() ? this.onCreateElicitation(params, signal) : { action: "cancel" },
       onCompleteElicitation: params => { if (active()) this.onCompleteElicitation(params); },
       onAuthStatus: status => { if (active()) this.onAuthStatus(status); },
+      onQuotaStatus: status => { if (active()) this.onQuotaStatus(status); },
       onTurnEnd: (id, stopReason) => { if (active()) this.notify("done", stopReason === "end_turn" ? "" : stopReason, id); },
     };
     adapter = version === 1 ? new AcpV1(host) : new AcpV2(host);
