@@ -70,6 +70,7 @@ end
 
 _G.envim_acp_start = function(agent)
   local pkg, auth = agent.package, agent.auth or {}
+  local auth_env = auth.env ~= vim.NIL and auth.env or nil
 
   if _G.envim_acp then
     return "initialized"
@@ -86,7 +87,7 @@ _G.envim_acp_start = function(agent)
 
   vim.list_extend(command, auth.args or {})
   local opts = {
-    env = (pkg.env or auth.env) and vim.tbl_extend("force", pkg.env or {}, auth.env or {}),
+    env = (pkg.env or auth_env) and vim.tbl_extend("force", pkg.env or {}, auth_env or {}),
     term = agent.auth ~= nil,
     on_exit = function(_, code)
       _G.envim_acp = nil
