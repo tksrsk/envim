@@ -43,16 +43,9 @@ export function quotaResetLabel(resetsAt?: string | null) {
   return resetsAt && new Date(resetsAt).getTime() > Date.now() ? `Resets ${formatTime(resetsAt)}` : undefined;
 }
 
-export function quotaLimit(quota?: Quota) {
-  const pool = quota?.pools.find(pool => pool.state === "exhausted");
-  if (!pool) return;
-  const meter = pool.meters.find(meter => meter.status === "exceeded") ?? pool.meters.find(meter => meter.resetsAt);
-  if (meter?.resetsAt && new Date(meter.resetsAt).getTime() <= Date.now()) return;
-  return { pool, meter };
-}
 
 export function hasUsage(usage?: AcpSDK.UsageUpdate, quota?: Quota) {
-  return !!usage || !!busiestMeter(quota);
+  return !!usage || !!quota?.pools.length;
 }
 
 function Rings({ rings }: { rings: { value: number; color: string }[] }) {
@@ -77,16 +70,15 @@ function Rings({ rings }: { rings: { value: number; color: string }[] }) {
 
 export function UsageButton({ usage, quota, ...props }: { usage?: AcpSDK.UsageUpdate; quota?: Quota } & React.ComponentProps<typeof Button<"button">>) {
   const meter = busiestMeter(quota);
-  const limit = quotaLimit(quota);
   const ratio = usage && usage.size > 0 ? usage.used / usage.size : 0;
   const reset = meter?.resetsAt && new Date(meter.resetsAt).getTime() > Date.now() ? formatShortTime(meter.resetsAt) : undefined;
   const rings = [
-    ...(meter ? [{ value: meter.usedPercent!, color: limit ? "red" : meterColor(meter) }] : []),
+    ...(meter ? [{ value: meter.usedPercent!, color: meterColor(meter) }] : []),
     ...(usage ? [{ value: ratio * 100, color: contextColor(ratio) }] : []),
   ];
 
   return (
-    <Button {...props} c={limit ? "red" : undefined} leftSection={<Rings rings={rings} />}>{reset}</Button>
+    <Button {...props} leftSection={<Rings rings={rings} />}>{rings.length ? reset : "Usage"}</Button>
   );
 }
 

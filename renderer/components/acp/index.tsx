@@ -15,7 +15,7 @@ import { MenuComponent, SubMenuComponent, MenuItemComponent, TreeMenuItems, trac
 import { AgentIcon, MessageComponent, SessionPlanEntries, planProgress } from "renderer/components/acp/message";
 import { McpAppsComponent, useMcpApps } from "renderer/components/acp/app";
 import { ElicitationComponent } from "renderer/components/acp/elicitation";
-import { UsageButton, UsageDrawer, hasUsage, quotaLimit, quotaResetLabel } from "renderer/components/acp/usage";
+import { UsageButton, UsageDrawer, hasUsage } from "renderer/components/acp/usage";
 
 interface State {
   status: IAcpStatus;
@@ -673,7 +673,6 @@ export function AcpComponent() {
   const stripRunning = state.status.status === "processing" && state.session?.activity !== "requires_action";
   const backgroundCount = state.session?.background?.length ?? 0;
   const usage = hasUsage(state.session?.usage, state.status.quota);
-  const limit = quotaLimit(state.status.quota);
   const plan = state.session ? planProgress(state.session) : { entries: [], completed: 0 };
 
   return (
@@ -836,11 +835,6 @@ export function AcpComponent() {
 
         {checkAcpStatus("connected") && (
           <Paper withBorder radius="md" p={6} className="acp-composer">
-            {limit && (
-              <Text size="xs" c="red" mb={4}>
-                <i>{uiIcons.error}</i> {limit.pool.label ?? limit.pool.poolId} limit reached{quotaResetLabel(limit.meter?.resetsAt) ? ` · ${quotaResetLabel(limit.meter?.resetsAt)}` : ""}
-              </Text>
-            )}
             {(state.promptContext || state.files.length > 0 || state.attachments.length > 0) && (
               <Group gap={4} mb={4}>
                 {state.promptContext && (
