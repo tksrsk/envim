@@ -1,5 +1,5 @@
 import React from "react";
-import { ActionIcon, Box, Center, Group, Loader, Stack, ThemeIcon } from "@mantine/core";
+import { ActionIcon, Box, Center, Group, Loader, Stack } from "@mantine/core";
 
 import type { IBrowserGroup, IBrowserState, IBrowserTab } from "common/interface";
 import { useApp } from "renderer/context/app";
@@ -20,6 +20,7 @@ export function selectedTab({ groups, selected }: IBrowserState) {
 function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGroup; tab: IBrowserTab; selected: boolean; area: React.RefObject<HTMLDivElement | null> }) {
   const { sessionId } = useApp();
   const active = group.active === tab.id;
+  const highlight = active ? "var(--mantine-color-violet-filled)" : selected ? "var(--mantine-primary-color-filled)" : undefined;
   const [image, setImage] = React.useState<string>();
 
   React.useEffect(() => {
@@ -50,10 +51,12 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
       draggable={!group.sessionId || (group.sessionId === sessionId && !active)}
       onDragStart={() => { draggingTab.current = { tabId: tab.id, groupId: group.id }; }}
       onDragEnd={() => { draggingTab.current = undefined; }}
-      style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6, border: "1px solid var(--mantine-color-default-border)",
-        ...(active && { borderColor: "var(--mantine-color-violet-filled)", boxShadow: "0 0 0 1px var(--mantine-color-violet-filled)" }) }}>
+      style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6,
+        border: `1px solid ${highlight ?? "var(--mantine-color-default-border)"}`,
+        background: selected ? "var(--mantine-primary-color-light)" : undefined,
+        boxShadow: highlight ? `0 0 0 1px ${highlight}` : undefined }}>
       {selected
-        ? <ThemeIcon size="sm" radius="xl" color="yellow" pos="absolute" top={4} left={4} role="img" aria-label="Viewing"><i aria-hidden="true">󰈈</i></ThemeIcon>
+        ? <Center h="100%" fz={24} c="var(--mantine-primary-color-light-color)" role="img" aria-label="Viewing"><i aria-hidden="true">󰈈</i></Center>
         : image
           ? <img src={image} alt="" draggable={false} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "top" }} />
           : <Center h="100%"><Loader size="sm" type="dots" /></Center>}
