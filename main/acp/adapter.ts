@@ -1,8 +1,15 @@
 import type * as SDK from "@agentclientprotocol/sdk/unstable";
 import type { IAcpSession, IAcpStatus, INotification } from "common/interface";
+import type { BrowserTools } from "main/browser/mcp/tools";
 import type { Workspace } from "main/envim/workspace";
 
 export const clientInfo = { name: "Envim", title: "Envim Editor", version: "1.0.0" };
+
+export async function sessionDirectories(host: AcpHost, browser: BrowserTools) {
+  const capabilities = host.getState().initialize?.agentCapabilities;
+  if (!capabilities?.mcpCapabilities?.http || !capabilities.sessionCapabilities?.additionalDirectories) return {};
+  return { additionalDirectories: [await browser.sessionDirectory()] };
+}
 
 export function toolKey(sessionId: string, toolCallId: string) {
   return JSON.stringify([sessionId, toolCallId]);

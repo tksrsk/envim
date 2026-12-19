@@ -27,10 +27,9 @@ function baseUrl(url: string): string {
 }
 
 export class MockPreview {
-  private path?: Promise<string>;
   private pending: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly shared: SharedBrowser, private readonly emit: WorkspaceEmit) {}
+  constructor(private readonly shared: SharedBrowser, private readonly emit: WorkspaceEmit, private readonly sessionDirectory: () => Promise<string>) {}
 
   show(args: Record<string, unknown> | undefined, signal: AbortSignal) {
     const operation = this.pending.then(() => this.update(args ?? {}, signal));
@@ -48,7 +47,7 @@ export class MockPreview {
   }
 
   private async update({ html }: Record<string, unknown>, signal: AbortSignal) {
-    const path = await (this.path ??= this.emit.share("neovim:function", "tempname", []).then(name => `${name}.html`));
+    const path = `${await this.sessionDirectory()}/mock.html`;
     await this.write(path, html);
     signal.throwIfAborted();
 

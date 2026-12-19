@@ -4,7 +4,7 @@ import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 import type { IAcpSession, IAcpTerminalOutput } from "common/interface";
 import { Mcp } from "main/mcp";
 import { browserScopes } from "main/browser/mcp/scopes";
-import { addListedSession, clientInfo, listParams, stripAnsi, type AcpAdapter, type AcpHost, type InitialConfig } from "./adapter";
+import { sessionDirectories, addListedSession, clientInfo, listParams, stripAnsi, type AcpAdapter, type AcpHost, type InitialConfig } from "./adapter";
 
 export class AcpV1 implements AcpAdapter {
   readonly keepsSessionsAttached = false;
@@ -78,7 +78,9 @@ export class AcpV1 implements AcpAdapter {
     const browser = browserScopes.scope(this.host.workspace.id);
     const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browser.id);
     const params: AcpSDK.NewSessionRequest = {
-      cwd: this.host.workspace.cwd, mcpServers, ...(configOptions.length ? { configOptions: configOptions.map(this.configValue) } : {}),
+      cwd: this.host.workspace.cwd, mcpServers,
+      ...await sessionDirectories(this.host, browser),
+      ...(configOptions.length ? { configOptions: configOptions.map(this.configValue) } : {}),
     };
     const response = await connection.agent.request(AcpSDK.methods.agent.session.new, params);
     browser.bind(response.sessionId);
@@ -107,7 +109,9 @@ export class AcpV1 implements AcpAdapter {
     const connection = this.connection!;
     const browser = browserScopes.scope(this.host.workspace.id);
     const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browser.id);
-    const response = await connection.agent.request(AcpSDK.methods.agent.session.fork, { sessionId, cwd: this.host.workspace.cwd, mcpServers });
+    const response = await connection.agent.request(AcpSDK.methods.agent.session.fork, {
+      sessionId, cwd: this.host.workspace.cwd, mcpServers, ...await sessionDirectories(this.host, browser),
+    });
     browser.bind(response.sessionId);
     return response;
   }
@@ -178,7 +182,9 @@ export class AcpV1 implements AcpAdapter {
       (session.loaded && this.host.getState().initialize?.agentCapabilities?.sessionCapabilities?.resume) ||
       (!session.loaded && this.host.getState().initialize?.agentCapabilities?.loadSession)
     ) {
-      const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browserScopes.scope(this.host.workspace.id, sessionId).id);
+      const browser = browserScopes.scope(this.host.workspace.id, sessionId);
+      const mcpServers = await Mcp.servers(this.host.workspace, this.host.getState().initialize, browser.id);
+      const directories = await sessionDirectories(this.host, browser);
       if (!this.connection) return;
       const operation = session.loaded ? "resume" : "load";
       const method = AcpSDK.methods.agent.session[operation];
@@ -188,7 +194,7 @@ export class AcpV1 implements AcpAdapter {
 
       this.host.setState({ ...this.host.getState(), status: "processing", sessionId });
       void this.callAgent(method, {
-        sessionId, cwd: this.host.workspace.cwd, mcpServers
+        sessionId, cwd: this.host.workspace.cwd, mcpServers, ...directories,
       }).then(response => {
         if (connection !== this.connection || this.attachingSessions.get(sessionId) !== operation) return;
         this.attachingSessions.delete(sessionId);

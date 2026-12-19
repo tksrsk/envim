@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import type * as Electron from "electron";
 import { open, readFile, rm } from "fs/promises";
 import { isCallToolResult, type CallToolResult } from "@modelcontextprotocol/client";
@@ -37,6 +38,7 @@ export class BrowserTools implements BrowserOwner {
   private settling?: NodeJS.Timeout;
   private playwrightConnection?: PlaywrightWorkspace;
   private readonly viewports: BrowserViewports;
+  private sessionRoot?: Promise<string>;
   private readonly downloads: Downloads;
   private readonly notify: (message: string) => void;
   private readonly consoleLogs = new Map<string, { path: string; lines: number }>();
@@ -58,7 +60,7 @@ export class BrowserTools implements BrowserOwner {
         onHold: dialog => this.notify(`The agent is answering ${Dialogs.describe(dialog)} in tab ${guest.id}. Stop sharing the tab to answer it yourself.`),
       });
     });
-    this.mock = new MockPreview(this.shared, this.emit);
+    this.mock = new MockPreview(this.shared, this.emit, () => this.sessionDirectory());
   }
 
   bind(sessionId: string): void {
@@ -219,7 +221,7 @@ export class BrowserTools implements BrowserOwner {
     if (!match) return result;
 
     const lines = match[1].split("\n");
-    const path = `${await this.neovim("tempname")}.yml`;
+    const path = `${await this.sessionDirectory()}/${randomUUID()}.yml`;
     await this.neovim("writefile", [lines, path]);
     const text = first.text.replace(match[0], () => `### Snapshot\n- Saved ${lines.length} lines to ${path}. Read or search the file for refs.`);
     return { ...result, content: [{ ...first, text }, ...rest] };
@@ -232,7 +234,7 @@ export class BrowserTools implements BrowserOwner {
     if (!match) return result;
 
     const [line, source, range, end] = match;
-    const log = this.consoleLogs.get(source) ?? { path: `${await this.neovim("tempname")}.log`, lines: 0 };
+    const log = this.consoleLogs.get(source) ?? { path: `${await this.sessionDirectory()}/${randomUUID()}.log`, lines: 0 };
     this.consoleLogs.set(source, log);
     const lines = (await readFile(source, "utf8")).split("\n").slice(log.lines, Number(end ?? range.slice(2)));
     await this.neovim("writefile", [lines, log.path, "a"]);
@@ -245,8 +247,21 @@ export class BrowserTools implements BrowserOwner {
     return this.emit.share("neovim:function", name, args);
   }
 
+  sessionDirectory(): Promise<string> {
+    return this.sessionRoot ??= this.emit.share("neovim:lua", "envim_tempdir", [])
+      .then(path => {
+        if (typeof path !== "string" || !path) throw new Error("Neovim did not return a temporary directory");
+        return path;
+      })
+      .catch(error => {
+        this.sessionRoot = undefined;
+        throw error;
+      });
+  }
+
   private async neovimFile(source: string, filename: string): Promise<string> {
-    const path = `${await this.neovim("tempname")}/${filename}`;
+    const directory = `${await this.sessionDirectory()}/${randomUUID()}`;
+    const path = `${directory}/${filename}`;
     const file = await open(source, "r");
     try {
       const buffer = Buffer.alloc(FILE_CHUNK_BYTES);

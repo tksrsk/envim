@@ -59,6 +59,14 @@ end
 _G.envim_write_blob = function (path, data, append)
   vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
   local file = assert(io.open(path, append and "ab" or "wb"))
-  file:write(vim.base64.decode(data))
-  file:close()
+  local written, write_err = file:write(vim.base64.decode(data))
+  local closed, close_err = file:close()
+  assert(written, write_err)
+  assert(closed, close_err)
+end
+
+_G.envim_tempdir = function ()
+  local path = vim.fn.fnamemodify(vim.fn.tempname(), ":p")
+  assert(vim.fn.mkdir(path, "", 448) == 1, "Cannot create temporary directory")
+  return path
 end

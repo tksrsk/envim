@@ -150,11 +150,12 @@ function setup({ openLater = false } = {}) {
   overrides['main/browser/mcp/playwright'] = { PlaywrightWorkspace: FakePlaywrightWorkspace };
   const { BrowserTools } = loadModule('main/browser/mcp/tools.ts', overrides, cache);
   const files = {};
-  let temp = 0;
   const neovim = {
-    tempname: async () => `/nvim/${temp++}`,
+    envim_tempdir: async () => '/remote/downloads',
     writefile: (lines, file, flags) => { files[file] = [...(flags === 'a' && files[file] || []), ...lines]; },
-    envim_write_blob: (file, data, append) => { files[file] = Buffer.concat([append ? files[file] : Buffer.alloc(0), Buffer.from(data, 'base64')]); },
+    envim_write_blob: (file, data, append) => {
+      files[file] = Buffer.concat([append ? files[file] : Buffer.alloc(0), Buffer.from(data, 'base64')]);
+    },
     filereadable: file => files[file] ? 1 : 0,
   };
   const create = id => new BrowserTools(id, id, undefined);
@@ -168,7 +169,7 @@ function setup({ openLater = false } = {}) {
     return Object.assign(html => call('show_mock', { html }), { call });
   }
 
-  return { service, tabs, connect, listeners, owners, files, create };
+  return { service, tabs, connect, listeners, owners, files, create, neovim };
 }
 
 function loadSharedBrowser(guests, open) {
@@ -183,7 +184,7 @@ function loadSharedBrowser(guests, open) {
 test('show_mock writes the mock file on the Neovim side, opens it in a shared tab and reloads it in place without dropping its fragment', async () => {
   const { service, tabs, connect, listeners, files } = setup();
   const show = connect();
-  const source = '/nvim/0.html';
+  const source = '/remote/downloads/mock.html';
   assert.equal((await show.call('show_mock', { html: 1 })).isError, true);
   assert.equal((await show.call('show_mock', {})).isError, true);
   assert.equal(tabs.length, 0);
@@ -194,8 +195,8 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
   assert.deepEqual(result(opened.content[0].text), { tab: 0, opened: true, source });
   assert.equal(files[source].toString(), '<button>Settings</button>');
   const [tab] = tabs;
-  assert.equal(tab.url, 'file:///nvim/0.html');
-  assert.match((await show.call('browser_tabs', { action: 'list' })).content[0].text, /current.*file:\/\/\/nvim\/0\.html/);
+  assert.equal(tab.url, 'file:///remote/downloads/mock.html');
+  assert.match((await show.call('browser_tabs', { action: 'list' })).content[0].text, /current.*file:\/\/\/remote\/downloads\/mock\.html/);
 
   // Replacing the document reloads the tab at a new revision and keeps the page's state in the fragment.
   tab.url += '#settings=open';
@@ -203,7 +204,7 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
   assert.equal(files[source].toString(), '<button>Preferences</button>');
   assert.equal(tabs.length, 1);
   assert.equal(tab.reloads, 1);
-  assert.match(tab.url, /^file:\/\/\/nvim\/0\.html\?revision=[^#]+#settings=open$/);
+  assert.match(tab.url, /^file:\/\/\/remote\/downloads\/mock\.html\?revision=[^#]+#settings=open$/);
 
   // Without html the file edited by the agent is reloaded, and an unshared tab is shared again instead of duplicated.
   files[source] = Buffer.from('<button>Profile</button>');
@@ -215,7 +216,7 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
   assert.equal((await show.call('browser_tabs', { action: 'list' })).content[1].text, 'Envim tab IDs by index: 0: 0');
 
   const next = connect();
-  assert.match((await next.call('browser_tabs', { action: 'list' })).content[0].text, /current.*file:\/\/\/nvim\/0\.html/);
+  assert.match((await next.call('browser_tabs', { action: 'list' })).content[0].text, /current.*file:\/\/\/remote\/downloads\/mock\.html/);
 
   service.dispose();
   assert.equal((await next.call('browser_tabs', { action: 'list' })).isError, true);
@@ -646,7 +647,7 @@ test('each workspace hands over only its own recordings as Neovim files', async 
 
     assert.equal((await otherCall('browser_stop_video')).content[0].text, 'No videos were recorded.');
     const { recordings: [recording] } = JSON.parse((await call('browser_stop_video')).content[0].text);
-    assert.match(recording.path, /^\/nvim\/\d+\/recording\.webm$/);
+    assert.match(recording.path, /^\/remote\/downloads\/[\da-f-]+\/recording\.webm$/);
     assert.deepEqual(files[recording.path], bytes);
     await assert.rejects(readFile(file), { code: 'ENOENT' });
     assert.deepEqual(JSON.parse((await call('downloads')).content[0].text), [recording]);
@@ -878,10 +879,14 @@ test('browser_snapshot saves the tree to a file on the Neovim side', async () =>
     return { content: [{ type: 'text', text }, { type: 'image', data: '', mimeType: 'image/png' }] };
   };
   const result = await call('browser_snapshot', { depth: 4 });
+  const [snapshot] = Object.keys(files);
+  assert.match(snapshot, /^\/remote\/downloads\/[\da-f-]+\.yml$/);
   assert.equal(result.content[0].text, ['### Page', '- Page Title: Catalog', '### Snapshot',
-    '- Saved 2 lines to /nvim/0.yml. Read or search the file for refs.', '### Events', '- New console entries: console.log'].join('\n'));
+    `- Saved 2 lines to ${snapshot}. Read or search the file for refs.`, '### Events', '- New console entries: console.log'].join('\n'));
   assert.equal(result.content[1].type, 'image');
-  assert.deepEqual(files, { '/nvim/0.yml': ['- list "Products" [ref=e1]:', '  - link "$&" [ref=e2]'] });
+  assert.deepEqual(files, { [snapshot]: ['- list "Products" [ref=e1]:', '  - link "$&" [ref=e2]'] });
+  await call('browser_snapshot', { depth: 4 });
+  assert.equal(Object.keys(files).length, 2);
 });
 
 test('console entries are copied to a log file on the Neovim side', async () => {
@@ -889,18 +894,26 @@ test('console entries are copied to a log file on the Neovim side', async () => 
   const { call } = connect();
   await call('browser_tabs', { action: 'new', url: 'https://example.test/' });
   const directory = await mkdtemp(path.join(tmpdir(), 'envim-console-'));
-  const source = path.join(directory, 'console.log');
+  let source = path.join(directory, 'console.log');
   const workspace = await service.playwright(new AbortController().signal);
   let range;
   workspace.callTool = async () => ({ content: [{ type: 'text', text: `### Result\nDone\n### Events\n- New console entries: ${source}${range}` }] });
   try {
     await writeFile(source, 'one\ntwo\n');
     range = '#L1-L2';
-    assert.equal((await call('browser_wait_for', { time: 1 })).content[0].text, '### Result\nDone\n### Events\n- New console entries: /nvim/0.log#L1-L2');
+    const first = await call('browser_wait_for', { time: 1 });
+    const [log] = Object.keys(files);
+    assert.match(log, /^\/remote\/downloads\/[\da-f-]+\.log$/);
+    assert.equal(first.content[0].text, `### Result\nDone\n### Events\n- New console entries: ${log}#L1-L2`);
     await writeFile(source, 'one\ntwo\nthree\nfour $&\n');
     range = '#L4';
-    assert.match((await call('browser_snapshot')).content[0].text, /- New console entries: \/nvim\/0\.log#L4$/);
-    assert.deepEqual(files, { '/nvim/0.log': ['one', 'two', 'three', 'four $&'] });
+    assert.ok((await call('browser_snapshot')).content[0].text.endsWith(`${log}#L4`));
+    assert.deepEqual(files, { [log]: ['one', 'two', 'three', 'four $&'] });
+    source = path.join(directory, 'other.log');
+    await writeFile(source, 'other\n');
+    range = '#L1';
+    await call('browser_snapshot');
+    assert.deepEqual(Object.values(files), [['one', 'two', 'three', 'four $&'], ['other']]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -942,4 +955,102 @@ test('browser_tabs new opens and selects a shared HTTP tab', async () => {
     assert.equal(result.isError, undefined, result.content[0].text);
     assert.ok(result.content[0].text.split('\n').some(line => line.includes('(current)') && line.includes(url)));
   }
+});
+
+test('download directories are scoped and preserve filenames without collisions', async t => {
+  const { service, create, files, neovim } = setup();
+  const dir = await mkdtemp(path.join(tmpdir(), 'envim-download-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let count = 0;
+  neovim.envim_tempdir = () => `/root/${++count}`;
+  assert.deepEqual(await Promise.all([service.sessionDirectory(), service.sessionDirectory()]), ['/root/1', '/root/1']);
+  assert.equal(await create('other').sessionDirectory(), '/root/2');
+  const paths = new Set();
+  const source = path.join(dir, 'source');
+  for (const name of ['a\\b', 'a:b?. ', '...', 'file', 'file']) {
+    await writeFile(source, 'data');
+    const saved = await service.neovimFile(source, name);
+    assert.match(saved, /^\/root\/1\/[\da-f-]+\//);
+    assert.equal(path.posix.basename(saved), name);
+    assert.equal(path.posix.normalize(saved), saved);
+    assert.equal(saved.includes('\x00'), false);
+    assert.equal(paths.has(saved), false);
+    paths.add(saved);
+    assert.equal(files[saved].toString(), 'data');
+  }
+  neovim.envim_tempdir = () => { throw new Error('unavailable'); };
+  const retry = create('retry');
+  await writeFile(source, 'test');
+  await assert.rejects(retry.neovimFile(source, 'file'), /unavailable/);
+  neovim.envim_tempdir = () => '';
+  await assert.rejects(retry.neovimFile(source, 'file'), /temporary directory/);
+  neovim.envim_tempdir = () => '/remote/retry';
+  const saved = await retry.neovimFile(source, 'file');
+  assert.match(saved, /^\/remote\/retry\/[\da-f-]+\/file$/);
+  assert.equal(files[saved].toString(), 'test');
+});
+
+test('shared downloads above 10 MiB wait for transfer regardless of advertised size', async t => {
+  const { EventEmitter } = require('node:events');
+  const { Downloads } = loadModule('main/browser/mcp/downloads.ts');
+  const session = new EventEmitter();
+  const guest = { id: 1, isDestroyed: () => false };
+  const size = 10 * 1024 * 1024 + 1;
+  for (const total of [size, 0]) {
+    const transfer = Promise.withResolvers();
+    const downloads = new Downloads(() => {}, id => id === guest.id, () => transfer.promise);
+    t.after(() => downloads.dispose());
+    downloads.watch(session);
+    const item = Object.assign(new EventEmitter(), {
+      getTotalBytes: () => total, getReceivedBytes: () => size,
+      getFilename: () => total ? '../large.zip' : '', getMimeType: () => 'application/zip', getURL: () => '',
+      setSavePath() {}, cancel: () => assert.fail('unexpected cancellation'),
+    });
+    const result = await downloads.capture(guest, async () => {
+      session.emit('will-download', {}, item, guest);
+      item.emit('updated');
+      item.emit('done', {}, 'completed');
+      assert.equal(downloads.list()[0].state, 'downloading');
+      transfer.resolve('/nvim/large.zip');
+    });
+    assert.ifError(result.error);
+    assert.equal(result.downloads[0].state, 'completed');
+    assert.equal(result.downloads[0].size, size);
+    assert.equal(result.downloads[0].filename, total ? 'large.zip' : 'download');
+    assert.equal(result.downloads[0].path, '/nvim/large.zip');
+    downloads.dispose();
+  }
+});
+
+test('failed browser transfers are interrupted without exposing a path', async t => {
+  const { EventEmitter } = require('node:events');
+  const { Downloads } = loadModule('main/browser/mcp/downloads.ts');
+  const session = new EventEmitter();
+  const guest = { id: 1, isDestroyed: () => false };
+  const downloads = new Downloads(() => {}, () => true, async () => { throw new Error('No space left'); });
+  t.after(() => downloads.dispose());
+  downloads.watch(session);
+  const item = Object.assign(new EventEmitter(), {
+    getTotalBytes: () => 123, getReceivedBytes: () => 123, getFilename: () => 'file.txt',
+    getMimeType: () => 'text/plain', getURL: () => '', setSavePath() {},
+  });
+  const result = await downloads.capture(guest, async () => {
+    session.emit('will-download', {}, item, guest);
+    item.emit('done', {}, 'completed');
+  });
+  assert.ifError(result.error);
+  assert.equal(result.downloads[0].state, 'interrupted');
+  assert.equal(result.downloads[0].error, 'No space left');
+  assert.equal(result.downloads[0].path, undefined);
+  assert.deepEqual(downloads.list(), result.downloads);
+});
+
+test('mock uses the directory passed to ACP', async () => {
+  const { sessionDirectories } = loadModule('main/acp/adapter.ts');
+  const { service, connect } = setup();
+  const agentCapabilities = { mcpCapabilities: { http: true }, sessionCapabilities: { additionalDirectories: {} } };
+  const host = { getState: () => ({ initialize: { agentCapabilities } }) };
+  const { additionalDirectories: [root] } = await sessionDirectories(host, service);
+  const result = await connect()('<p>mock</p>');
+  assert.equal(JSON.parse(result.content[0].text).source, root + '/mock.html');
 });

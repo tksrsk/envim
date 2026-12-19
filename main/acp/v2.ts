@@ -4,7 +4,7 @@ import type * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 import type { IAcpSession, IAcpTerminalOutput } from "common/interface";
 import { Mcp } from "main/mcp";
 import { browserScopes } from "main/browser/mcp/scopes";
-import { addListedSession, clientInfo, listParams, stripAnsi, toolKey, type AcpAdapter, type AcpHost, type InitialConfig } from "./adapter";
+import { sessionDirectories, addListedSession, clientInfo, listParams, stripAnsi, toolKey, type AcpAdapter, type AcpHost, type InitialConfig } from "./adapter";
 
 export class AcpV2 implements AcpAdapter {
   readonly keepsSessionsAttached = true;
@@ -99,6 +99,7 @@ export class AcpV2 implements AcpAdapter {
     const browser = browserScopes.scope(this.host.workspace.id);
     const response = await connection.agent.request(V2.methods.agent.session.new, {
       cwd: this.host.workspace.cwd, mcpServers: await this.mcpServers(browser.id),
+      ...await sessionDirectories(this.host, browser),
       ...(configOptions.length ? { configOptions: configOptions.map(this.configValue) } : {}),
     });
     browser.bind(response.sessionId);
@@ -111,6 +112,7 @@ export class AcpV2 implements AcpAdapter {
     const browser = browserScopes.scope(this.host.workspace.id);
     const response = await connection.agent.request(V2.methods.agent.session.fork, {
       sessionId, cwd: this.host.getSessions()[sessionId]?.cwd ?? this.host.workspace.cwd, mcpServers: await this.mcpServers(browser.id),
+      ...await sessionDirectories(this.host, browser),
     });
     browser.bind(response.sessionId);
     return { sessionId: response.sessionId };
@@ -198,6 +200,7 @@ export class AcpV2 implements AcpAdapter {
         },
         mcpCapabilities: { http: !!session?.mcp?.http },
         sessionCapabilities: {
+          additionalDirectories: session?.additionalDirectories,
           list: session ? {} : undefined,
           resume: session ? {} : undefined,
           close: session ? {} : undefined,
@@ -276,11 +279,13 @@ export class AcpV2 implements AcpAdapter {
     const replay = { updates: [] as V2.UpdateSessionNotification[], sessions: new Set([session.id]), complete: false };
     this.replays.set(session.id, replay);
     try {
-      const mcpServers = await this.mcpServers(browserScopes.scope(this.host.workspace.id, session.id).id);
+      const browser = browserScopes.scope(this.host.workspace.id, session.id);
+      const mcpServers = await this.mcpServers(browser.id);
+      const directories = await sessionDirectories(this.host, browser);
       if (connection !== this.connection) return;
       const response = await connection.agent.request(V2.methods.agent.session.resume, {
         sessionId: session.id, cwd: session.cwd ?? this.host.workspace.cwd,
-        mcpServers, replayFrom: { type: "start" },
+        mcpServers, ...directories, replayFrom: { type: "start" },
       });
       if (connection !== this.connection) return;
       if (!replay.complete) throw new Error("ACP agent did not finish replaying session history");

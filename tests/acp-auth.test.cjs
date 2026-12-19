@@ -20,7 +20,7 @@ function loadAcpModule(file) {
     if (name === 'main/setting') return { Setting: { get: () => ({ acp: { protocol: defaultProtocol } }) } };
     if (name === 'main/mcp') return { Mcp: { servers: async () => mcpServers } };
     if (name === 'main/state') return { appState: { updateWorkspace() {} } };
-    if (name === 'main/browser/mcp/scopes') return { browserScopes: { scope: () => ({ id: 'scope', bind() {} }), release() {} } };
+    if (name === 'main/browser/mcp/scopes') return { browserScopes: { scope: () => ({ id: 'scope', sessionDirectory: async () => '/downloads', bind() {} }), release() {} } };
     return require(name);
   };
   loaded._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
@@ -587,7 +587,7 @@ test('ACP v2 applies new-session options and forks named by the title before arc
   const h = v2Wire(t, (frame, { reply, update }) => {
     switch (frame.method) {
       case 'initialize':
-        reply({ protocolVersion: 2, info: { name: 'fixture', version: '1' }, capabilities: { session: { archive: {}, fork: {}, options: {}, title: {} } } });
+        reply({ protocolVersion: 2, info: { name: 'fixture', version: '1' }, capabilities: { session: { additionalDirectories: {}, mcp: { http: {} }, archive: {}, fork: {}, options: {}, title: {} } } });
         break;
       case 'session/list':
         reply({ sessions: [{ sessionId: 'old', cwd: '/workspace', title: 'Old', archived: true }] });
@@ -627,6 +627,9 @@ test('ACP v2 applies new-session options and forks named by the title before arc
   const before = methods().length;
   await h.acp.updateSession('new', { title: ' renamed ', fork: true, archived: true });
   assert.deepEqual(methods().slice(before), ['session/fork', 'session/resume', 'session/set_title', 'session/archive']);
+  for (const method of ["session/new", "session/fork", "session/resume"]) {
+    assert.deepEqual(h.frames.find(frame => frame.method === method).params.additionalDirectories, ["/downloads"]);
+  }
   assert.deepEqual(h.frames.find(frame => frame.method === 'session/set_title').params, { sessionId: 'forked', title: 'renamed' });
   assert.equal(h.acp.sessions.forked.name, 'RENAMED');
   assert.notEqual(h.acp.sessions.new.name, 'RENAMED');
@@ -991,3 +994,36 @@ test('permission requests and finished turns announce attention on the root sess
   h.acp.adapter.applyUpdate({ sessionId: 'other', update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } });
   assert.deepEqual(attention().slice(2), [{ source: 'agent', sessionId: 'other', name: 'Other', kind: 'done', detail: '' }]);
 });
+
+for (const version of [1, 2]) {
+  test(`v${version} only sends browser directories to capable agents on new and fork`, async () => {
+    for (const [capability, http] of [[undefined, true], [null, true], [{}, false], [{}, true]]) {
+      const { acp, requests } = setup();
+      acp.state.initialize.agentCapabilities.mcpCapabilities = { http };
+      acp.state.initialize.agentCapabilities.sessionCapabilities = { additionalDirectories: capability };
+      const adapter = acp.createAdapter(version);
+      adapter.connection = acp.adapter.connection;
+      await adapter.createSession([]);
+      await adapter.forkSession('parent');
+      assert.equal(requests.length, 2);
+      for (const [, params] of requests) {
+        if (capability && http) assert.deepEqual(params.additionalDirectories, ['/downloads']);
+        else assert.equal('additionalDirectories' in params, false);
+      }
+    }
+  });
+}
+
+for (const operation of ['load', 'resume']) {
+  test(`v1 session/${operation} sends the current browser directory`, async () => {
+    const { acp, requests } = setup();
+    acp.state.initialize.agentCapabilities = {
+      mcpCapabilities: { http: true }, loadSession: true,
+      sessionCapabilities: { additionalDirectories: {}, resume: {} },
+    };
+    await acp.adapter.switchSession({ id: 'saved', loaded: operation === 'resume' });
+    assert.deepEqual(requests, [[sdk.methods.agent.session[operation], {
+      sessionId: 'saved', cwd: '/workspace', mcpServers: [], additionalDirectories: ['/downloads'],
+    }]]);
+  });
+}
