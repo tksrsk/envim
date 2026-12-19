@@ -12,6 +12,7 @@ let cursor = { x: 0, y: 0 };
 
 interface Options {
   tab: IBrowserTab;
+  shared: boolean;
   area: React.RefObject<HTMLDivElement | null>;
   commandInput: InputRef;
   address: InputRef;
@@ -20,12 +21,27 @@ interface Options {
   command: <T = unknown>(...command: BrowserTabCommand) => Promise<T>;
 }
 
-export function useCommandMode({ tab, area, commandInput, address, searchInput, search, command }: Options) {
+export function useCommandMode({ tab, shared, area, commandInput, address, searchInput, search, command }: Options) {
   const { grid } = useApp();
   const hints = React.useRef<{ labels?: string[]; prefix: string; selecting?: boolean }>(undefined);
-  const [anchor, setAnchor] = React.useState<Anchor>();
+  const [visual, setVisual] = React.useState<Anchor | "element">();
+  const anchor = shared || visual === "element" ? undefined : visual;
   const { active } = useFocus();
-  const mode = active && active === commandInput.current ? anchor ? "visual" : "command" : undefined;
+  const focused = active && active === commandInput.current;
+  const picking = shared && visual === "element" && focused;
+  const mode = focused ? picking || anchor ? "visual" : "command" : undefined;
+
+  React.useLayoutEffect(() => {
+    if (!picking) return;
+    const stop = () => setVisual(undefined);
+    window.addEventListener("blur", stop);
+    void command("picking", true);
+    return () => {
+      window.removeEventListener("blur", stop);
+      void command("picking", false);
+      stop();
+    };
+  }, [picking, command]);
 
   function cursorRect() {
     const width = grid.col2X(1);
@@ -47,7 +63,8 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
   }
 
   function focusCommand() {
-    if (tab.url === "about:blank") address.current?.focus();
+    setVisual(undefined);
+    if (!shared && tab.url === "about:blank") address.current?.focus();
     else commandInput.current?.focus();
   }
 
@@ -148,29 +165,34 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
         void command("scroll-edge", event.key === "g" ? "top" : "bottom");
         return move(x, event.key === "g" ? 0 : bottom);
       case "v": case "V": {
+        if (shared) {
+          if (!event.repeat) setVisual(picking ? undefined : "element");
+          return;
+        }
         const line = event.key === "V";
         const next = anchor?.line === line ? undefined : { x, y, line };
-        setAnchor(next);
+        setVisual(next);
         return void command("selection", next ? selectionRect(next) : cursorRect());
       }
       case "y":
         if (anchor) {
           void command("capture", selectionRect());
-          setAnchor(undefined);
+          setVisual(undefined);
           void command("selection", cursorRect());
         }
         return;
       case "Y": if (!anchor) void command("capture"); return;
       case "-": return void command("zoom", -0.1);
       case "+": return void command("zoom", 0.1);
-      case "i": return void command("focus");
+      case "i": if (!shared) void command("focus"); return;
       case "Tab": return void Emit.send("browser:tabs:select", "tab", tab.id, event.shiftKey ? -1 : 1);
       case "q": return void Emit.send("browser:tabs:close", tab.id);
       case ":": return address.current?.focus();
       case "/": return searchInput.current?.focus();
       case "Escape":
+        if (picking) return setVisual(undefined);
         if (!anchor) void command("send-escape");
-        setAnchor(undefined);
+        setVisual(undefined);
         void command("selection", cursorRect());
         return void command(tab.loading ? "stop" : "stop-find");
       case "Enter": return void command("cursor-click", cursorRect());
@@ -183,7 +205,7 @@ export function useCommandMode({ tab, area, commandInput, address, searchInput, 
 
   function onBlur() {
     cancelHints();
-    setAnchor(undefined);
+    setVisual(undefined);
     void command("selection", null);
   }
 

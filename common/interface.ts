@@ -215,6 +215,7 @@ export interface IAppState {
 type BrowserRectangle = { x: number; y: number; width: number; height: number };
 
 export type BrowserTabCommand =
+  | [action: "picking", enabled: boolean]
   | [action: "back" | "forward" | "reload" | "stop" | "stop-find" | "send-escape" | "focus" | "devtools"]
   | [action: "navigate", url: string]
   | [action: "find", text: string, forward?: boolean, origin?: BrowserRectangle]

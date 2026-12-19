@@ -38,6 +38,7 @@ interface Tab {
   selection?: Electron.Rectangle;
   selectionQueue?: Promise<void>;
   selectionPaintPending?: boolean;
+  picking?: boolean;
 }
 
 const thumbnailMaxSize = 320;
@@ -97,7 +98,8 @@ class BrowserTabs {
     const owned = !!tab.group.owner;
     this.place(tab, owner && this.groups.find(group => group.owner === owner));
     tab.group.owner = owner;
-    if (owned && !owner) this.pickAt(tab, undefined, true);
+    tab.picking = false;
+    if (owned) this.pickAt(tab, undefined, true);
     if (this.visible === tab) {
       if (owner && tab.view.webContents.isFocused()) Bootstrap.win?.webContents.focus();
       this.updateVisibility();
@@ -284,6 +286,7 @@ class BrowserTabs {
     if (this.visible && this.visible !== tab) {
       void this.cursorHints(this.visible, null);
       if (this.visible.selection) void this.showSelection(this.visible, null).catch(() => {});
+      this.visible.picking = false;
       if (this.visible.group.owner) this.pickAt(this.visible);
       if (this.visible.view.webContents.isFocused()) window?.webContents.focus();
       this.visible.view.setVisible(false);
@@ -302,14 +305,18 @@ class BrowserTabs {
           const tab = this.visible;
           const owner = tab?.group.owner;
           if (!tab || !owner) return;
-          const picking = this.controls(owner);
+          const picking = tab.picking && this.controls(owner);
           if (input.type === "mouseMove" || input.type === "mouseLeave") {
             if (picking) this.pickAt(tab, input);
             return;
           }
           if (input.type !== "mouseDown" || input.button !== "left") return;
           event.preventDefault();
-          if (picking) this.pickAt(tab, input);
+          if (picking) {
+            tab.picking = false;
+            this.pickAt(tab, input);
+            this.pickAt(tab);
+          }
           window.webContents.focus();
           Emit.send(`browser:mode:command:${tab.view.webContents.id}`);
         });
@@ -327,9 +334,12 @@ class BrowserTabs {
     if (page.isDestroyed()) return;
     const zoom = page.getZoomFactor();
     const point = input && input.type !== "mouseLeave" ? { x: input.x / zoom, y: input.y / zoom } : null;
+    const owner = tab.group.owner;
     const token = input?.type === "mouseDown" ? randomUUID() : undefined;
     void callPage(page, "pick", point, token, clearStyle).then(picked => {
-      if (token && picked) Emit.send(`browser:element-picked:${page.id}`, token);
+      if (token && picked && owner && this.visible === tab && tab.group.owner === owner && this.controls(owner)) {
+        Emit.send(`browser:element-picked:${page.id}`, token);
+      }
     }).catch(() => {});
   }
 
@@ -540,6 +550,16 @@ class BrowserTabs {
   private onBrowserTabCommand = (id: number, ...[action, arg, forward = true, origin]: BrowserTabCommand) => {
     const tab = this.tabs.get(id);
     if (!tab) return;
+    if (action === "picking") {
+      if (arg) {
+        const owner = tab.group.owner;
+        tab.picking = this.visible === tab && !!owner && this.controls(owner);
+      } else if (tab.picking) {
+        tab.picking = false;
+        this.pickAt(tab);
+      }
+      return;
+    }
     if (tab.group.owner && action !== "selection" && action !== "capture" && action !== "cursor" &&
       action !== "cursor-hints") return;
     const page = tab.view.webContents;

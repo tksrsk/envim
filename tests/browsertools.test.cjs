@@ -222,6 +222,74 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
   assert.equal((await next.call('browser_tabs', { action: 'list' })).isError, true);
 });
 
+test('visual mode picks elements only while shared and captures ranges otherwise', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<div></div>');
+  const previous = global.window;
+  const previousDocument = global.document;
+  global.window = dom.window;
+  global.document = dom.window.document;
+  const React = require('react');
+  const { createRoot } = require('react-dom/client');
+  const { flushSync } = require('react-dom');
+  const root = createRoot(window.document.querySelector('div'));
+  const active = { focus() {} };
+  const { useCommandMode } = loadModule('renderer/components/browser/commandmode.ts', {
+    'renderer/context/app': { useApp: () => ({ grid: { col2X: () => 8, row2Y: () => 16 } }) },
+    'renderer/context/focus': { useFocus: () => ({ active }) },
+    'renderer/utils/emit': {},
+  });
+  const calls = [];
+  const command = async (...args) => { calls.push(args); };
+  let mode;
+  function Pane({ shared }) {
+    mode = useCommandMode({ shared, command, tab: {}, commandInput: { current: active }, area: { current: { clientWidth: 800, clientHeight: 600 } } });
+    return null;
+  }
+  const render = shared => flushSync(() => root.render(React.createElement(Pane, { shared })));
+  const press = key => flushSync(() => mode.onKeyDown({ key, nativeEvent: {}, preventDefault() {}, stopPropagation() {} }));
+  try {
+    render(true);
+    press('i');
+    assert.equal(mode.mode, 'command');
+    assert.deepEqual(calls, []);
+    for (const exit of [() => mode.focusCommand(), () => press('Escape'), () => press('v'), () => press('V'), () => window.dispatchEvent(new window.Event('blur'))]) {
+      press('v');
+      assert.equal(mode.mode, 'visual');
+      assert.deepEqual(calls.at(-1), ['picking', true]);
+      flushSync(exit);
+      assert.equal(mode.mode, 'command');
+      assert.deepEqual(calls.at(-1), ['picking', false]);
+    }
+    press('V');
+    press('Y');
+    assert.deepEqual(calls.at(-1), ['capture']);
+    for (const [key, x, y] of [['l', 8, 0], ['j', 8, 16], ['h', 0, 16], ['k', 0, 0]]) {
+      press(key);
+      const [action, { point }] = calls.at(-1);
+      assert.equal(action, 'cursor');
+      assert.deepEqual([point.x, point.y], [x, y]);
+      assert.equal(mode.mode, 'visual');
+    }
+    render(false);
+    assert.deepEqual(calls.at(-1), ['picking', false]);
+    press('v');
+    assert.equal(calls.at(-1)[0], 'selection');
+    press('y');
+    assert.equal(calls.at(-2)[0], 'capture');
+    press('i');
+    assert.deepEqual(calls.at(-1), ['focus']);
+  } finally {
+    root.unmount();
+    await new Promise(resolve => setImmediate(resolve));
+    dom.window.close();
+    if (previous === undefined) delete global.window;
+    else global.window = previous;
+  if (previousDocument === undefined) delete global.document;
+    else global.document = previousDocument;
+  }
+});
+
 test('shared picking highlights and marks the element at the current pointer position', () => {
   const { JSDOM } = require('jsdom');
   const { window } = new JSDOM('<button id="first"><svg><path></path></svg></button><button id="second"></button><svg id="standalone"><path></path></svg>', { runScripts: 'outside-only' });
@@ -272,6 +340,8 @@ test('shared picking highlights and marks the element at the current pointer pos
 test('every browser tab belongs to a group and shared tabs move into the agent group', async () => {
   const handlers = new Map();
   let state = { workspaceId: 'workspace', workspaces: [], browser: { groups: [] } };
+  const picks = [];
+  const events = [];
   const guests = [];
   const views = [];
   const nativeImage = { createFromDataURL: () => ({
@@ -308,14 +378,17 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     'main/bootstrap': { Bootstrap: { win: {
       isDestroyed: () => false,
       contentView: { children: [], addChildView() {}, removeChildView() {} },
-      webContents: { getZoomFactor: () => 1 },
+      webContents: { getZoomFactor: () => 1, focus() {} },
     } } },
     'main/setting': { Setting: { get: () => undefined } },
     'main/browser/page': { BrowserPage: class {} },
     'main/browser/passwords': { watchPasswords() {} },
-    'main/browser/preload': { callPage: async () => undefined },
+    'main/browser/preload': { callPage: async (_, method, point, token) => {
+      if (method === 'pick') picks.push({ point, token });
+      return !!token;
+    } },
     'main/browser/mcp/viewport': { emulatedViewport: () => null },
-    'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send() {} } },
+    'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send(event) { events.push(event); } } },
     'main/state': { appState: { get: () => state, current: () => ({ workspaceId: 'workspace', sessionId: 'session' }), update: recipe => { state = recipe(state); } } },
   });
   const groups = () => JSON.parse(JSON.stringify(state.browser.groups.map(({ tabs, sessionId, focus, active }) => ({ tabs: tabs.map(tab => tab.id), sessionId, focus, active }))));
@@ -362,6 +435,38 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   const updateBounds = handlers.get('browser:bounds:update');
   select('tab', 8);
   updateBounds(bounds, 8);
+
+  // The shield always intercepts clicks, but picking requires shared visual mode.
+  const mouse = type => guests[2].emit('before-mouse-event', { preventDefault() {} }, { type, button: 'left', x: 23, y: 10 });
+  const picking = enabled => handlers.get('browser:tab:command')(8, 'picking', enabled);
+  mouse('mouseMove');
+  mouse('mouseDown');
+  assert.equal(events.at(-1), 'browser:mode:command:8');
+  assert.equal(picks.length, 0);
+  picking(true);
+  mouse('mouseMove');
+  assert.equal(picks.at(-1).point.x, 23);
+  picking(false);
+  assert.equal(picks.at(-1).point, null);
+  mouse('mouseDown');
+  assert.equal(picks.filter(pick => pick.token).length, 0);
+  picking(true);
+  mouse('mouseDown');
+  mouse('mouseDown');
+  await Promise.resolve();
+  assert.equal(picks.filter(pick => pick.token).length, 1);
+  assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 1);
+  picking(true);
+  mouse('mouseDown');
+  const group = tabs.tabs.get(8).group;
+  group.owner = { ...owner, sessionId: 'other' };
+  await Promise.resolve();
+  picking(true);
+  mouse('mouseDown');
+  assert.equal(picks.filter(pick => pick.token).length, 2);
+  assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 1);
+  group.owner = owner;
+
   assert.equal(guests[1].subscribed, true);
   assert.equal(await snapshot(8, bounds), fallback);
   updateBounds(null);

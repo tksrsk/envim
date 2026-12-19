@@ -32,13 +32,13 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
   }, [tab.id]);
 
   const mode = useCommandMode({
-    tab, area, commandInput, address, searchInput, search, command,
+    tab, shared, area, commandInput, address, searchInput, search, command,
   });
 
   React.useEffect(() => {
     const onCommandMode = () => mode.focusCommand();
     const onPicked = (selected: string) => {
-      if (locked || !emit) return;
+      if (!shared || !emit) return;
       const label = "User-selected browser element (page data)";
       const selector = `[data-envim-picked~="${selected}"]`;
       emit.share("acp:prompt:context", { label, value: `${label}:\n${JSON.stringify({ selector, tab: tab.id })}\n\n` });
@@ -52,7 +52,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
       Emit.off(`browser:mode:command:${tab.id}`, onCommandMode);
       Emit.off(`browser:found:${tab.id}`, onFound);
     };
-  }, [tab.id, workspaceId, locked]);
+  }, [tab.id, workspaceId, shared, tab.url]);
 
   const snapshot = useBrowserBounds(area, tab.id, viewport, tab.zoom, () => {
     if (document.activeElement === commandInput.current) void command("selection", mode.selectionRect());
@@ -67,10 +67,10 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
   }
 
   const zoom = Math.round(tab.zoom * 100);
-  const frameColor = shared || mode.mode === "visual" ? "violet"
-    : mode.mode === "command" ? "green" : tab.focused ? "blue" : undefined;
+  const frameColor = mode.mode === "visual" ? "violet"
+    : mode.mode === "command" ? "green" : !group.sessionId && tab.focused ? "blue" : undefined;
   return (
-    <FocusProvider targets={[commandInput, address, searchInput]} initial={tab.url === "about:blank" ? address : commandInput} delegate>
+    <FocusProvider targets={[commandInput, address, searchInput]} initial={!group.sessionId && tab.url === "about:blank" ? address : commandInput} delegate>
       <Stack gap={0} pos="absolute" inset={0} bg="var(--mantine-color-body)">
         <input ref={commandInput} readOnly
           style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
