@@ -67,6 +67,7 @@
   "dependencies": {
     "@playwright/mcp": "0.0.86",
     "dockerode": "^5.0.1",
+    "fuzzysort": "^4.1.0",
     "neovim": "^5.5.0",
     "playwright-core": "1.66.0-alpha-2026-11-18",
     "react": "^19.3.1",

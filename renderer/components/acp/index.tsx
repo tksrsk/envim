@@ -10,6 +10,7 @@ import { useFocus, FocusProvider } from "renderer/context/focus";
 
 import { useApp } from "renderer/context/app";
 import { uiIcons } from "renderer/utils/icons";
+import { fuzzySearch } from "renderer/utils/fuzzy";
 
 import { MenuComponent, SubMenuComponent, MenuItemComponent, TreeMenuItems, trackMenu } from "renderer/components/menu";
 import { AgentIcon, MessageComponent, SessionPlanEntries, planProgress } from "renderer/components/acp/message";
@@ -86,7 +87,7 @@ export function AcpComponent() {
   const hasPrompt = !!(state.input.trim() || state.promptContext || state.files.length || state.attachments.length);
   const commandPrefix = state.input.match(/^\/(\S*)$/)?.[1];
   const commandSuggestions = commandPrefix !== undefined && !state.promptContext && (state.status.status !== "processing" || queueable)
-    ? (state.session?.commands ?? []).filter(command => command.name.toLowerCase().startsWith(commandPrefix.toLowerCase()))
+    ? fuzzySearch(state.session?.commands ?? [], commandPrefix)
     : [];
   const showCommandSuggestions = main === "input" && !suggestionsDismissed && commandSuggestions.length > 0;
   const selectedSuggestion = Math.min(suggestion, commandSuggestions.length - 1);

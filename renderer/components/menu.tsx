@@ -1,5 +1,6 @@
 import React from "react";
 import { Menu, UnstyledButton } from "@mantine/core";
+import { fuzzySearch } from "renderer/utils/fuzzy";
 
 
 interface Props {
@@ -112,7 +113,7 @@ export function TreeMenuItems<T extends { name: string }>({ items, query, text, 
   render: (item: T, label: string) => React.ReactNode;
 }) {
   if (query) {
-    return <>{items.filter(item => `${item.name}\n${text?.(item) ?? ""}`.toLowerCase().includes(query)).map(item => render(item, item.name))}</>;
+    return <>{fuzzySearch(items, query, text).map(item => render(item, item.name))}</>;
   }
 
   return renderTree(items, "", active, render);
