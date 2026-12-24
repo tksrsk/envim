@@ -574,3 +574,13 @@ $envim-shadow: rgba(0, 0, 0, 0.2) 0 0 2px 2px;
   background: currentColor;
   mask: center / contain no-repeat;
 }
+
+#theme:has(.envim-normal:focus) .envim-tabline::after,
+[role="dialog"]:has(.envim-normal:focus)::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--mantine-color-green-filled);
+  pointer-events: none;
+}

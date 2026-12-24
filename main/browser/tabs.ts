@@ -1,7 +1,9 @@
+import { scrollDelta } from "common/normalKeys";
 import * as Electron from "electron";
 import { randomUUID } from "node:crypto";
 import { join } from "path";
 
+import type { OverlayHint, PickRects } from "common/overlay";
 import type { BrowserDropSide, BrowserTabCommand, IBrowserGroup, IBrowserTab, IBrowserState } from "common/interface";
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
@@ -37,8 +39,9 @@ interface Tab {
   search?: string;
   selection?: Electron.Rectangle;
   selectionQueue?: Promise<void>;
-  selectionPaintPending?: boolean;
   picking?: boolean;
+  cursor?: Electron.Rectangle;
+  pickRects?: PickRects;
 }
 
 const thumbnailMaxSize = 320;
@@ -99,7 +102,10 @@ class BrowserTabs {
     this.place(tab, owner && this.groups.find(group => group.owner === owner));
     tab.group.owner = owner;
     tab.picking = false;
-    if (owned) this.pickAt(tab, undefined, true);
+    if (owned) {
+      this.clearPick(tab);
+      this.pickAt(tab, undefined, "clear");
+    }
     if (this.visible === tab) {
       if (owner && tab.view.webContents.isFocused()) Bootstrap.win?.webContents.focus();
       this.updateVisibility();
@@ -284,19 +290,28 @@ class BrowserTabs {
     if (tab && tab.group !== this.tabs.get(this.boundsTabId!)?.group) return;
     if (this.inputShield && !tab?.group.owner) this.inputShield.setVisible(false);
     if (this.visible && this.visible !== tab) {
+      Bootstrap.overlay.hints(this.visible.view.getBounds(), []);
       void this.cursorHints(this.visible, null);
-      if (this.visible.selection) void this.showSelection(this.visible, null).catch(() => {});
+      if (this.visible.selection) this.showSelection(this.visible, null);
       this.visible.picking = false;
-      if (this.visible.group.owner) this.pickAt(this.visible);
+      if (this.visible.group.owner) {
+        Bootstrap.overlay.pick();
+        this.pickAt(this.visible, undefined, "hide");
+      }
       if (this.visible.view.webContents.isFocused()) window?.webContents.focus();
       this.visible.view.setVisible(false);
     }
+    const changed = this.visible !== tab;
     this.visible = tab;
     if (!tab || !window || !this.bounds) return;
 
     tab.view.setBounds(this.scaled(this.bounds));
     tab.view.setVisible(true);
     if (tab.group.owner) {
+      if (tab.pickRects && this.controls(tab.group.owner)) {
+        if (changed) this.pickAt(tab);
+        else Bootstrap.overlay.pick(tab.view.getBounds(), tab.pickRects, tab.view.webContents.getZoomFactor());
+      }
       if (!this.inputShield) {
         this.inputShield = new Electron.WebContentsView();
         this.inputShield.setBackgroundColor("#00000000");
@@ -307,18 +322,14 @@ class BrowserTabs {
           if (!tab || !owner) return;
           const picking = tab.picking && this.controls(owner);
           if (input.type === "mouseMove" || input.type === "mouseLeave") {
-            if (picking) this.pickAt(tab, input);
+            if (picking) this.pickAt(tab, input.type === "mouseLeave" ? undefined : input);
             return;
           }
           if (input.type !== "mouseDown" || input.button !== "left") return;
           event.preventDefault();
-          if (picking) {
-            tab.picking = false;
-            this.pickAt(tab, input);
-            this.pickAt(tab);
-          }
+          if (picking) this.confirmPick(tab, input);
           window.webContents.focus();
-          Emit.send(`browser:mode:command:${tab.view.webContents.id}`);
+          Emit.send(`browser:focus-normal:${tab.view.webContents.id}`);
         });
         void this.inputShield.webContents.loadURL("about:blank").catch(() => {});
       }
@@ -329,14 +340,24 @@ class BrowserTabs {
     }
   }
 
-  private pickAt(tab: Tab, input?: Electron.MouseInputEvent, clearStyle = false): void {
+  private clearPick(tab: Tab) {
+    tab.pickRects = undefined;
+    if (this.visible === tab) Bootstrap.overlay.pick();
+  }
+
+  private confirmPick(tab: Tab, point: Electron.Point) {
+    tab.picking = false;
+    this.pickAt(tab, point, "confirm");
+  }
+
+  private pickAt(tab: Tab, input?: Electron.Point, action: "preview" | "confirm" | "hide" | "clear" = "preview"): void {
     const page = tab.view.webContents;
     if (page.isDestroyed()) return;
     const zoom = page.getZoomFactor();
-    const point = input && input.type !== "mouseLeave" ? { x: input.x / zoom, y: input.y / zoom } : null;
+    const point = input ? { x: input.x / zoom, y: input.y / zoom } : null;
     const owner = tab.group.owner;
-    const token = input?.type === "mouseDown" ? randomUUID() : undefined;
-    void callPage(page, "pick", point, token, clearStyle).then(picked => {
+    const token = action === "confirm" ? randomUUID() : undefined;
+    void callPage(page, "pick", point, token, action).then(picked => {
       if (token && picked && owner && this.visible === tab && tab.group.owner === owner && this.controls(owner)) {
         Emit.send(`browser:element-picked:${page.id}`, token);
       }
@@ -364,6 +385,14 @@ class BrowserTabs {
     page.on("before-input-event", event => {
       if (tab.group.owner) event.preventDefault();
     });
+    page.ipc.on("envim:page-hints", (event, hints: OverlayHint[]) => {
+      if (this.visible === tab && event.senderFrame === page.mainFrame) Bootstrap.overlay.hints(view.getBounds(), hints);
+    });
+    page.ipc.on("envim:page-pick", (event, rects: PickRects) => {
+      if (event.senderFrame !== page.mainFrame || this.visible !== tab || !tab.group.owner || !this.controls(tab.group.owner)) return;
+      tab.pickRects = rects.selected || rects.hover ? rects : undefined;
+      Bootstrap.overlay.pick(view.getBounds(), rects, page.getZoomFactor());
+    });
     watchPasswords(page, () => !!tab.group.owner);
     tab.page = new BrowserPage(page, url => void this.open(url).catch(() => {}), details => {
       if (!/^(https?:\/\/|about:blank$)/i.test(details.url)) return { action: "deny" };
@@ -386,14 +415,14 @@ class BrowserTabs {
           return child;
         },
       };
-    }, () => Emit.send(`browser:mode:command:${id}`));
+    }, () => Emit.send(`browser:focus-normal:${id}`));
     const publish = () => this.publish();
     page.on("did-start-loading", publish);
     page.on("did-stop-loading", () => {
       publish();
       if (tab.group.owner || this.visible !== tab || !page.isFocused() || window.isDestroyed()) return;
       window.webContents.focus();
-      Emit.send(`browser:mode:command:${id}`);
+      Emit.send(`browser:focus-normal:${id}`);
     });
     page.on("did-navigate-in-page", publish);
     page.on("page-title-updated", publish);
@@ -421,8 +450,13 @@ class BrowserTabs {
         Emit.send(`browser:found:${id}`, { x: (selectionArea.x - x) / zoom, y: (selectionArea.y - y) / zoom });
       });
     });
-    page.on("did-navigate", publish);
+    page.on("did-navigate", () => {
+      this.clearPick(tab);
+      if (this.visible === tab && tab.picking && tab.group.owner && this.controls(tab.group.owner)) this.pickAt(tab, tab.cursor);
+      publish();
+    });
     page.once("destroyed", () => {
+      this.clearPick(tab);
       if (!window.isDestroyed()) {
         window.contentView.removeChildView(view);
       }
@@ -480,37 +514,21 @@ class BrowserTabs {
     return operation;
   }
 
-  private async paintSelection(tab: Tab, bounds?: Electron.Rectangle, waitForPaint = false): Promise<void> {
-    const page = tab.view.webContents;
-    if (page.isDestroyed()) return;
-    await callPage(page, "paintSelection", bounds ?? null, page.getZoomFactor(), waitForPaint).catch(() => {});
-  }
-
-  private showSelection(tab: Tab, rect: unknown): Promise<void> {
-    tab.selection = this.visible === tab ? this.pageRect(tab, rect) : undefined;
-    if (tab.selectionPaintPending) return tab.selectionQueue!;
-    tab.selectionPaintPending = true;
-    return this.queueSelection(tab, () => {
-      tab.selectionPaintPending = false;
-      return this.paintSelection(tab, tab.selection);
-    });
+  private showSelection(tab: Tab, rect: unknown) {
+    if (this.visible !== tab) return;
+    tab.selection = this.pageRect(tab, rect);
+    Bootstrap.overlay.selection(tab.view.getBounds(), tab.selection);
   }
 
   private capture(tab: Tab, rect: unknown): Promise<void> {
     return this.queueSelection(tab, async () => {
-      if (this.visible !== tab) return;
+      if (this.visible !== tab || tab.view.webContents.isDestroyed()) return;
       const bounds = this.pageRect(tab, rect);
       if (rect != null && !bounds) return;
-      await this.paintSelection(tab, undefined, true);
-      try {
-        if (this.visible !== tab || tab.view.webContents.isDestroyed()) return;
-        const image = await tab.view.webContents.capturePage(bounds);
-        if (image.isEmpty()) return;
-        const png = new Blob([new Uint8Array(image.toPNG())], { type: "image/png" });
-        await Electron.clipboard.write([new Electron.ClipboardItem({ "image/png": png })]);
-      } finally {
-        if (this.visible === tab && tab.selection) await this.paintSelection(tab, tab.selection);
-      }
+      const image = await tab.view.webContents.capturePage(bounds);
+      if (image.isEmpty()) return;
+      const png = new Blob([new Uint8Array(image.toPNG())], { type: "image/png" });
+      await Electron.clipboard.write([new Electron.ClipboardItem({ "image/png": png })]);
     });
   }
 
@@ -554,9 +572,20 @@ class BrowserTabs {
       if (arg) {
         const owner = tab.group.owner;
         tab.picking = this.visible === tab && !!owner && this.controls(owner);
+        if (tab.picking && tab.cursor) this.pickAt(tab, tab.cursor);
       } else if (tab.picking) {
         tab.picking = false;
         this.pickAt(tab);
+      }
+      return;
+    }
+    if (tab.group.owner && action === "cursor-click") {
+      if (tab.picking && this.visible === tab && this.controls(tab.group.owner)) {
+        const point = this.pageRect(tab, arg);
+        if (point) {
+          this.confirmPick(tab, point);
+          Emit.send(`browser:focus-normal:${id}`);
+        }
       }
       return;
     }
@@ -581,8 +610,19 @@ class BrowserTabs {
       case "cursor": {
         if (this.visible !== tab || !arg || typeof arg !== "object") break;
         const { point, selection } = arg as { point?: unknown; selection?: unknown };
-        const bounds = tab.group.owner ? undefined : this.pageRect(tab, point);
-        if (bounds) page.sendInputEvent({ type: "mouseMove", x: bounds.x, y: bounds.y });
+        const bounds = this.pageRect(tab, point);
+        tab.cursor = bounds;
+        if (tab.group.owner) {
+          if (tab.picking && this.controls(tab.group.owner)) this.pickAt(tab, bounds);
+        } else if (bounds) page.sendInputEvent({ type: "mouseMove", x: bounds.x, y: bounds.y });
+        if (point && selection) {
+          const cell = point as Electron.Rectangle;
+          const range = selection as Electron.Rectangle;
+          if (cell.width === range.width && cell.height === range.height) {
+            if (tab.selection) return this.showSelection(tab, null);
+            break;
+          }
+        }
         return this.showSelection(tab, selection);
       }
       case "cursor-hints": return this.cursorHints(tab, arg);
@@ -600,11 +640,8 @@ class BrowserTabs {
         const { direction, point } = arg as { direction?: unknown; point?: unknown };
         const bounds = this.pageRect(tab, point);
         const height = tab.view.getBounds().height;
-        const delta = new Map([
-          ["h", [100, 0]], ["j", [0, -100]], ["k", [0, 100]], ["l", [-100, 0]],
-          ["u", [0, height]], ["d", [0, -height]],
-        ]).get(String(direction));
-        if (bounds && delta) page.sendInputEvent({ type: "mouseWheel", x: bounds.x, y: bounds.y, deltaX: delta[0], deltaY: delta[1] });
+        const delta = scrollDelta(String(direction), height);
+        if (bounds && delta) page.sendInputEvent({ type: "mouseWheel", x: bounds.x, y: bounds.y, deltaX: -delta.x || 0, deltaY: -delta.y || 0 });
         break;
       }
       case "scroll-edge":

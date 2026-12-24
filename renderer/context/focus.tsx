@@ -2,118 +2,108 @@ import React from "react";
 
 type FocusTarget = React.RefObject<HTMLElement | null>;
 
-interface FocusContextType {
-  active: Element | null;
-  targets: FocusTarget[];
+export interface FocusLayers {
+  normal: FocusTarget;
+  setDialogs?: React.Dispatch<React.SetStateAction<HTMLElement[]>>;
+  last?: FocusTarget;
+  primary?: FocusTarget;
+  acp?: {
+    panel: HTMLElement;
+    input: FocusTarget;
+    scroll: (direction: "up" | "down" | "pageup" | "pagedown" | "top" | "bottom") => void;
+    cancel: () => void;
+    submit: () => void;
+    search: () => void;
+    find: (step: 1 | -1) => void;
+    clearSearch: () => void;
+  };
 }
 
-interface FocusNode {
-  parent: FocusNode | null;
-  targets: FocusTarget[];
-  initial?: FocusTarget;
-  restore?: FocusTarget;
-  delegate: FocusNode | null;
+export function resumeLayer(layers: FocusLayers) {
+  for (const target of [layers.last, layers.primary]) {
+    const element = target?.current;
+    if (!element?.isConnected || element.closest("[inert], [hidden]") || !element.getClientRects().length ||
+        getComputedStyle(element).visibility !== "visible") continue;
+    element.focus();
+    if (document.activeElement === element) return;
+  }
+}
+
+interface FocusContextType {
+  layers?: FocusLayers;
+  active: Element | null;
 }
 
 interface FocusProviderProps {
   targets?: FocusTarget[];
-  initial?: FocusTarget;
-  delegate?: boolean;
+  layers?: FocusLayers;
+  layer?: "primary" | "secondary";
   children: React.ReactNode;
 }
 
-const editables = [HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLButtonElement];
-
-const styles: { [k: string]: React.CSSProperties } = {
-  scope: {
-    display: "contents",
-  },
-};
-
-const FocusContext = React.createContext<FocusContextType>({
-  active: null,
-  targets: [],
-});
-
-const FocusNodeContext = React.createContext<FocusNode | null>(null);
-
-const handled = new WeakSet<Event>();
-
-let pressed = false;
-
+const FocusContext = React.createContext<FocusContextType>({ active: null });
 export const useFocus = () => React.useContext(FocusContext);
 
-export const FocusProvider: React.FC<FocusProviderProps> = ({ targets, initial, delegate, children }) => {
-  const parent = React.useContext(FocusNodeContext);
-  const context = React.useContext(FocusContext);
-  const node = React.useRef<FocusNode>({ parent, targets: targets ?? [], delegate: null }).current;
-  const [state, setState] = React.useState<FocusContextType>({
-    active: null,
-    targets: node.targets,
-  });
+export function FocusProvider({ targets = [], layers, layer, children }: FocusProviderProps) {
+  const context = useFocus();
+  const registry = layers ?? context.layers;
+  const [active, setActive] = React.useState<Element | null>(null);
+  const command = targets[0];
 
-  targets && (node.targets = targets);
-  node.initial = initial;
+  React.useLayoutEffect(() => {
+    if (!layer || !registry || !command) return;
+    if (layer === "primary") registry.primary = command;
+    return () => {
+      const previous = document.activeElement;
+      if (targets.some(target => target.current === previous)) {
+        queueMicrotask(() => {
+          if (document.activeElement === document.body || document.activeElement === previous) {
+            registry.normal.current?.focus({ preventScroll: true });
+          }
+        });
+      }
+      if (registry.primary === command) registry.primary = undefined;
+      if (registry.last === command) registry.last = undefined;
+    };
+  }, [registry, layer, command]);
 
   React.useEffect(() => {
-    if (parent) return;
-
-    fallback(node);
-    onDocumentFocusChange();
-    document.addEventListener("focus", onDocumentFocusChange, true);
-    document.addEventListener("blur", onDocumentFocusChange, true);
-
-    return () => {
-      document.removeEventListener("focus", onDocumentFocusChange, true);
-      document.removeEventListener("blur", onDocumentFocusChange, true);
-    };
-  }, []);
-
-  React.useEffect(() => {
-    if (!parent || !delegate) return;
-
-    parent.delegate = node;
-    queueMicrotask(() => [document.body, ...parent.targets.map(target => target.current)].includes(document.activeElement as HTMLElement) && fallback(parent));
-
-    return () => {
-      parent.delegate === node && (parent.delegate = null);
-      queueMicrotask(() => [document.body, ...node.targets.map(target => target.current)].includes(document.activeElement as HTMLElement) && fallback(parent));
-    };
-  }, [delegate]);
-
-  function onDocumentFocusChange(e?: FocusEvent) {
-    setState(state => ({ ...state, active: document.activeElement }));
-    e?.type === "blur" && queueMicrotask(() => !pressed && document.activeElement === document.body && fallback(node));
-  }
-
-  function onMouse(e: React.MouseEvent) {
-    pressed = e.type === "mousedown";
-
-    if (handled.has(e.nativeEvent)) return;
-    handled.add(e.nativeEvent);
-
-    const active = document.activeElement;
-    const target = node.targets.find(target => target.current === active);
-
-    if (e.type === "mousedown") {
-      node.restore = target;
-      e.button === 0 && !e.shiftKey && window.getSelection()?.removeAllRanges();
-    } else if (!target && !editables.some(type => active instanceof type) && !window.getSelection()?.toString()) {
-      fallback(node, node.restore);
+    if (!layers) return;
+    let pressed = false;
+    function fallback() {
+      if (!pressed && document.activeElement === document.body && !window.getSelection()?.toString()) {
+        layers?.normal.current?.focus({ preventScroll: true });
+      }
     }
+    function changed() {
+      setActive(document.activeElement);
+      if (document.activeElement === document.body) queueMicrotask(fallback);
+    }
+    function down() { pressed = true; }
+    function up() {
+      pressed = false;
+      queueMicrotask(fallback);
+    }
+    document.addEventListener("focus", changed, true);
+    document.addEventListener("blur", changed, true);
+    document.addEventListener("mousedown", down, true);
+    document.addEventListener("mouseup", up, true);
+    window.addEventListener("focus", up);
+    fallback();
+    changed();
+    return () => {
+      document.removeEventListener("focus", changed, true);
+      document.removeEventListener("blur", changed, true);
+      document.removeEventListener("mousedown", down, true);
+      document.removeEventListener("mouseup", up, true);
+      window.removeEventListener("focus", up);
+    };
+  }, [layers]);
+
+  if (layers) return <FocusContext.Provider value={{ layers, active }}>{children}</FocusContext.Provider>;
+
+  function rememberLayer(event: React.FocusEvent) {
+    if (registry && layer && targets.some(target => target.current === event.target)) registry.last = command;
   }
-
-  return (
-    <FocusContext.Provider value={{ active: parent ? context.active : state.active, targets: node.targets }}>
-      <FocusNodeContext.Provider value={node}>
-        <div style={styles.scope} onMouseDown={onMouse} onMouseUp={onMouse}>
-          {children}
-        </div>
-      </FocusNodeContext.Provider>
-    </FocusContext.Provider>
-  );
-};
-
-function fallback(node: FocusNode, target = node.initial ?? node.targets[0]) {
-  node.delegate ? fallback(node.delegate) : target?.current?.focus();
+  return <div style={{ display: "contents" }} onFocusCapture={rememberLayer}>{children}</div>;
 }

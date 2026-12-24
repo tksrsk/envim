@@ -16,11 +16,12 @@ interface MenuProps extends Props {
   targetStyle?: React.CSSProperties;
 }
 
-const openMenus = new Set<HTMLDivElement>();
+const openMenus = new Set<HTMLElement>();
 export const menuLayoutEvent = "envim:menu-layout";
 
 export function menuOverlaps(bounds: DOMRectReadOnly): boolean {
   for (const menu of openMenus) {
+    if (menu.matches('[role="dialog"]')) return true;
     const rect = menu.getBoundingClientRect();
     if (rect.left < bounds.right && rect.right > bounds.left &&
         rect.top < bounds.bottom && rect.bottom > bounds.top) return true;
@@ -28,7 +29,8 @@ export function menuOverlaps(bounds: DOMRectReadOnly): boolean {
   return false;
 }
 
-export function trackMenu(element: HTMLDivElement) {
+export function trackMenu(element: HTMLElement | null): (() => void) | void {
+  if (!element) return;
   const notify = () => document.dispatchEvent(new Event(menuLayoutEvent));
   const observer = new ResizeObserver(notify);
 
@@ -51,6 +53,47 @@ function hasContent(children: React.ReactNode): boolean {
   );
 }
 
+function useMenuHints<T extends HTMLElement>(enabled: boolean, change: (opened: boolean) => void, openDelay: number, closeDelay: number, forceClose?: () => void) {
+  const handler = React.useRef(change);
+  React.useLayoutEffect(() => { handler.current = next => !next && forceClose ? forceClose() : change(next); }, [change, forceClose]);
+
+  const pending = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => pending.current?.abort(), []);
+  const hint = React.useCallback((next: boolean) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    const cancel = () => controller.abort();
+    const timer = window.setTimeout(cancel, next ? closeDelay : openDelay);
+    controller.signal.addEventListener("abort", () => window.clearTimeout(timer));
+    for (const event of ["pointerdown", "click"]) {
+      document.addEventListener(event, cancel, { capture: true, signal: controller.signal });
+    }
+    handler.current(next);
+  }, [openDelay, closeDelay]);
+  const onChange = (next: boolean) => {
+    if (!pending.current || pending.current.signal.aborted) change(next);
+  };
+
+  const target = React.useCallback((element: T | null) => {
+    if (!element || !enabled) return;
+    const open = () => hint(true);
+    element.addEventListener("envim:hint-open", open);
+    return () => element.removeEventListener("envim:hint-open", open);
+  }, [enabled, hint]);
+
+  const track = React.useCallback((element: HTMLDivElement) => {
+    const close = () => hint(false);
+    element.addEventListener("envim:hint-close", close);
+    const untrack = trackMenu(element);
+    return () => {
+      element.removeEventListener("envim:hint-close", close);
+      untrack?.();
+    };
+  }, [hint]);
+  return { onChange, openDelay, closeDelay, target: { ref: target, "data-hint-menu": enabled || undefined }, track };
+}
+
 const dropdownStyle: React.CSSProperties = { maxHeight: "50vh", maxWidth: "50vw", overflowY: "auto" };
 const activeStyle: React.CSSProperties = { background: "var(--mantine-primary-color-light)" };
 
@@ -65,6 +108,8 @@ export function MenuComponent({ label, color, active, children, opened: controll
   const force = React.useRef(false);
   const searchable = typeof children === "function";
   const content = searchable ? children(query.trim().toLowerCase()) : children;
+  const disabled = !searchable && !hasContent(content);
+  const { track, target, ...hover } = useMenuHints<HTMLDivElement>(controlled === undefined && hasContent(content), onChange, 150, 250, close);
 
   React.useEffect(() => {
     const dropdown = search.current?.closest("[data-menu-dropdown]");
@@ -87,15 +132,15 @@ export function MenuComponent({ label, color, active, children, opened: controll
   }
 
   return (
-    <Menu opened={controlled ?? opened} onChange={onChange} disabled={!searchable && !hasContent(children)} trigger={controlled === undefined ? "hover" : "click"} openDelay={150} closeDelay={250} position="bottom-start" shadow="md" trapFocus={false} returnFocus={false}>
+    <Menu opened={controlled ?? opened} {...hover} disabled={disabled} trigger={controlled === undefined ? "hover" : "click"} position="bottom-start" shadow="md" trapFocus={false} returnFocus={false}>
       <Menu.Target>
-        <div style={{ display: "flex", alignItems: "center", alignSelf: "center", flexShrink: 0, ...targetStyle }}>
+        <div {...target} data-disabled={disabled || undefined} style={{ display: "flex", alignItems: "center", alignSelf: "center", flexShrink: 0, ...targetStyle }}>
           {typeof label === "string"
             ? <MenuLabelComponent color={color} active={active}>{label}</MenuLabelComponent>
             : label()}
         </div>
       </Menu.Target>
-      <Menu.Dropdown ref={trackMenu} style={dropdownStyle} onClickCapture={() => { force.current = true; queueMicrotask(() => force.current = false); }}>
+      <Menu.Dropdown data-menu-dropdown data-hint-dropdown ref={track} style={dropdownStyle} onClickCapture={() => { force.current = true; queueMicrotask(() => force.current = false); }}>
         {searchable && <Menu.Search ref={search} size="xs" placeholder="Search" value={query} onChange={e => setQuery(e.currentTarget.value)}
           onKeyDown={e => e.key === "Escape" && close()}
           onBlur={e => (e.relatedTarget as HTMLElement | null)?.closest("[data-menu-dropdown]") || close()} />}
@@ -134,14 +179,17 @@ function renderTree<T extends { name: string }>(items: T[], prefix: string, acti
 }
 
 export function SubMenuComponent({ label, color, active, leftSection, children }: React.PropsWithChildren<Props & { leftSection?: React.ReactNode }>) {
+  const [opened, setOpened] = React.useState(false);
+  const enabled = hasContent(children);
+  const { track, target, ...hover } = useMenuHints<HTMLButtonElement>(enabled, setOpened, 100, 200);
   return (
-    <Menu.Sub disabled={!hasContent(children)} openDelay={100} closeDelay={200} floatingStrategy="fixed">
+    <Menu.Sub opened={opened} {...hover} disabled={!enabled} floatingStrategy="fixed">
       <Menu.Sub.Target>
-        <Menu.Sub.Item color={color} leftSection={leftSection} style={active ? activeStyle : undefined}>
+        <Menu.Sub.Item {...target} color={color} leftSection={leftSection} style={active ? activeStyle : undefined}>
           {typeof label === "string" ? label : label()}
         </Menu.Sub.Item>
       </Menu.Sub.Target>
-      <Menu.Sub.Dropdown ref={trackMenu} style={dropdownStyle}>
+      <Menu.Sub.Dropdown data-menu-dropdown data-hint-dropdown ref={track} style={dropdownStyle}>
         {children}
       </Menu.Sub.Dropdown>
     </Menu.Sub>

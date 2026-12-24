@@ -3,12 +3,15 @@ import { join } from "path";
 import { existsSync } from "fs";
 import { lookup } from "mime-types";
 
+import { CursorOverlay } from "main/overlay";
 import { Emit } from "main/emit";
 
 export class Bootstrap {
+  static overlay: CursorOverlay;
   static win?: Electron.BrowserWindow;
 
   constructor() {
+    if (process.platform === "linux") Electron.app.commandLine.appendSwitch("ozone-platform", "x11");
     Electron.Menu.setApplicationMenu(
       Electron.Menu.buildFromTemplate([
         { role: "editMenu", visible: true }
@@ -49,6 +52,7 @@ export class Bootstrap {
       },
     });
 
+    Bootstrap.overlay = new CursorOverlay(Bootstrap.win);
     Bootstrap.win.maximize();
     Bootstrap.win.loadFile(join(__dirname, "../renderer/index.html"));
     Bootstrap.win.on("closed", this.onQuit);

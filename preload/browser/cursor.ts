@@ -1,3 +1,5 @@
+import { ipcRenderer } from "electron";
+
 type Point = { x: number; y: number };
 
 let hintInput: ((prefix: string | null) => Point | null) | undefined;
@@ -46,27 +48,20 @@ export function elementHints(cursor: Point & { width: number; height: number } |
   }).slice(0, alphabet.length ** 2);
   if (!targets.length) return [];
 
-  const host = document.createElement("div");
-  host.setAttribute("aria-hidden", "true");
-  host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none";
-  const root = host.attachShadow({ mode: "closed" });
   const hints = targets.map((point, index) => {
-    const label = targets.length <= alphabet.length ? alphabet[index]
-      : alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length];
-    const marker = document.createElement("span");
-    marker.textContent = label;
-    marker.style.cssText = "position:absolute;font:bold 12px/16px monospace;color:#211900;" +
-      "background:#ffdf60;border:1px solid #704d00;border-radius:3px;padding:0 3px;white-space:nowrap";
-    marker.style.left = "clamp(0px, " + point.x / scale + "px, calc(100% - 24px))";
-    marker.style.top = "clamp(0px, " + point.y / scale + "px, calc(100% - 18px))";
-    root.append(marker);
-    return { ...point, label, marker };
+    const label = "s" + (targets.length <= alphabet.length ? alphabet[index]
+      : alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length]);
+    return { ...point, label };
   });
+  function draw(prefix: string) {
+    ipcRenderer.send("envim:page-hints", hints.filter(hint => hint.label.startsWith(prefix))
+      .map(({ label, x, y }) => ({ label: label.slice(prefix.length), x, y })));
+  }
   const controller = new AbortController();
   const options = { capture: true, signal: controller.signal };
   function close() {
     controller.abort();
-    host.remove();
+    ipcRenderer.send("envim:page-hints", []);
     hintInput = undefined;
   }
   window.addEventListener("scroll", close, options);
@@ -75,18 +70,17 @@ export function elementHints(cursor: Point & { width: number; height: number } |
   window.visualViewport?.addEventListener("resize", close, options);
   hintInput = prefix => {
     const target = hints.find(hint => hint.label === prefix);
-    if (prefix && !target && host.isConnected && hints.some(hint => hint.label.startsWith(prefix))) {
-      for (const hint of hints) hint.marker.hidden = !hint.label.startsWith(prefix);
+    if (prefix && !target && hints.some(hint => hint.label.startsWith(prefix))) {
+      draw(prefix);
       return null;
     }
-    const connected = host.isConnected;
     close();
-    if (target && connected && points(target.element).some(point => point.x === target.x && point.y === target.y)) {
+    if (target && points(target.element).some(point => point.x === target.x && point.y === target.y)) {
       return { x: target.x, y: target.y };
     }
     return null;
   };
-  document.documentElement.append(host);
+  draw("");
   return hints.map(hint => hint.label);
 }
 

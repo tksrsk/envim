@@ -1,0 +1,44 @@
+import { ipcRenderer } from "electron";
+import { cursorStyle, type OverlayRect, type OverlayState } from "common/overlay";
+
+window.addEventListener("DOMContentLoaded", () => {
+  const selection = document.createElement("div");
+  const cursor = document.createElement("div");
+  const hints = document.createElement("div");
+  Object.assign(selection.style, cursorStyle, { position: "absolute", background: "#65d9ca36" });
+  Object.assign(cursor.style, cursorStyle, { position: "absolute" });
+  const pick = document.createElement("div");
+  const hover = document.createElement("div");
+  const selected = document.createElement("div");
+  pick.style.cssText = "position:absolute;overflow:hidden;pointer-events:none";
+  hover.style.cssText = "position:absolute;outline:2px dotted #9968cc;outline-offset:-2px";
+  selected.style.cssText = "position:absolute;outline:2px solid #9968cc;outline-offset:-2px";
+  pick.append(hover, selected);
+  document.body.append(selection, pick, cursor, hints);
+
+  function place(element: HTMLElement, rect: OverlayRect | null, scale: number) {
+    element.hidden = !rect;
+    if (!rect) return;
+    element.style.transform = `translate(${rect.x * scale}px,${rect.y * scale}px)`;
+    element.style.width = rect.width * scale + "px";
+    element.style.height = rect.height * scale + "px";
+  }
+
+  ipcRenderer.on("envim:draw", (_, state: OverlayState) => {
+    place(pick, state.pick?.area ?? null, 1);
+    if (state.pick) {
+      place(hover, state.pick.hover, state.pick.zoom);
+      place(selected, state.pick.selected, state.pick.zoom);
+    }
+    place(cursor, state.cursor, state.zoom);
+    place(selection, state.selection, 1);
+    hints.replaceChildren(...state.hints.map(({ label, x, y }) => {
+      const marker = document.createElement("span");
+      marker.textContent = label;
+      marker.style.cssText = "position:absolute;color:#211900;background:#ffdf60;border:1px solid #704d00;" +
+        "font:bold 12px/16px monospace;border-radius:3px;padding:0 3px;transform-origin:top left;" +
+        `transform:translate(${Math.min(innerWidth - 26 * state.zoom, x * state.zoom)}px,${Math.min(innerHeight - 19 * state.zoom, y * state.zoom)}px) scale(${state.zoom})`;
+      return marker;
+    }));
+  });
+});

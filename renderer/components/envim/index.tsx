@@ -72,10 +72,6 @@ export function EnvimComponent(props: Props) {
   }, []);
 
   React.useEffect(() => {
-    active && !browser && editorInput.current?.focus();
-  }, [browser]);
-
-  React.useEffect(() => {
     emit.send("neovim:ui:resize", 0, x2Col(editor.width), y2Row(editor.height));
   }, [editor.width, editor.height]);
 
@@ -106,7 +102,7 @@ export function EnvimComponent(props: Props) {
 
         if (status === "delete") {
           delete(grids[gid]);
-        } else if (grids[gid]?.revision !== revision || JSON.stringify(curr) !== JSON.stringify(next)) {
+        } else if (grids[gid]?.revision !== revision || grids[gid]?.winid !== winid || grids[gid]?.focusable !== focusable || JSON.stringify(curr) !== JSON.stringify(next)) {
           grids[gid] = { gid, revision, winid, order, focusable, focus, shadow, type, style: next };
         }
 
@@ -125,7 +121,7 @@ export function EnvimComponent(props: Props) {
   }
 
   return (
-    <FocusProvider delegate={active && !browser}>
+    <FocusProvider targets={[editorInput]} layer={active && !browser ? "primary" : undefined}>
       <EditorProvider>
         <div style={active ? undefined : styles.offscreen} inert={!active} onMouseUp={onMouseUp}>
           <NeovimTablineComponent onFocusEditor={focusEditor} />
@@ -137,7 +133,7 @@ export function EnvimComponent(props: Props) {
               } as React.CSSProperties}>
                 <div className="envim-row envim-frame" style={{ ...editor, zIndex: 0, ...(browser ? styles.backstage : {}) }}>
                   { Object.values(state.grids).sort((a, b) => a.order - b.order).map(grid => (
-                    <EditorComponent key={grid.gid} {...grid} font={font} />
+                    <EditorComponent key={grid.gid} {...grid} font={font} editorInput={browser ? undefined : editorInput} />
                   )) }
                   <PopupmenuComponent />
                   <InputComponent input={editorInput} />

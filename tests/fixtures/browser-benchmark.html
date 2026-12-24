@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Envim browser benchmark</title>
+<body>
+<section id="envim-measure-fixture">
+  <button>Measure button</button>
+  <label>Measure input <input></label>
+</section>
+<script>
+  const fixture = document.getElementById("envim-measure-fixture");
+  for (let row = 1; row <= 200; row++) {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = `Measurement row ${row} with representative text`;
+    fixture.append(paragraph);
+  }
+</script>
+</body>
+</html>

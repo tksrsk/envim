@@ -7,12 +7,14 @@ import { useApp } from "renderer/context/app";
 import { useEditor } from "renderer/context/editor";
 import { useWorkspace } from "renderer/context/workspace";
 
+import { registerWindowHint } from "renderer/components/uiHints";
 import { uiIcons } from "renderer/utils/icons";
 
 import { ActionIcon, Menu } from "@mantine/core";
 import { MenuComponent, SubMenuComponent, MenuItemComponent } from "renderer/components/menu";
 
 interface Props {
+  editorInput?: React.RefObject<HTMLInputElement | null>;
   font: ISetting["font"];
   gid: number;
   revision: number;
@@ -57,6 +59,12 @@ export function EditorComponent(props: Props) {
   const { scale } = font;
   const { grid: { x2Col, y2Row } } = useApp();
   const visible = active && props.style.visibility === "visible";
+  const { editorInput, winid } = props;
+  const selectable = visible && props.focusable && props.gid !== 1 && winid > 0 && !state.hidden;
+  const windowHint = React.useCallback((element: HTMLDivElement | null) => {
+    if (!element || !editorInput || !selectable) return;
+    return registerWindowHint(element, editorInput, () => emit.send<number>("neovim:function", "win_gotoid", [winid]));
+  }, [editorInput, selectable, emit, winid]);
 
   React.useLayoutEffect(() => {
     if (!visible || !canvas.current) return;
@@ -117,6 +125,10 @@ export function EditorComponent(props: Props) {
   }
 
   function onMouseDown(e: React.MouseEvent) {
+    if (visible && editorInput?.current) {
+      e.preventDefault();
+      editorInput.current.focus({ preventScroll: true });
+    }
     clearTimeout(timer.current);
 
     timer.current = +setTimeout(() => {
@@ -254,7 +266,7 @@ export function EditorComponent(props: Props) {
   }
 
   return (
-    <div className="animate fade-in envim-grid" data-nomouse={state.nomouse || undefined} data-shadow={(props.shadow && !state.hidden) || undefined}
+    <div ref={windowHint} className="animate fade-in envim-grid" data-nomouse={state.nomouse || undefined} data-shadow={(props.shadow && !state.hidden) || undefined}
       style={{ ...props.style, ...(state.hidden ? { height: 0 } : {}) }} draggable={state.dragging}
       onMouseDown={state.dragging ? undefined : onMouseDown}
       onMouseMove={state.dragging ? undefined : onMouseMove}
@@ -270,7 +282,7 @@ export function EditorComponent(props: Props) {
         <>
           <div className="envim-grid-fab" data-hidden={state.hidden || undefined} onMouseDown={e => runCommand(e, "")}>
             <MenuComponent label={() => (
-              <ActionIcon variant={state.hidden ? "filled" : "subtle"} color={state.hidden ? "orange" : "gray"} radius="xl" title="Window">
+              <ActionIcon variant={state.hidden ? "filled" : "subtle"} color={state.hidden ? "orange" : "gray"} radius="xl" data-hint-key="w" title="Window">
                 <i></i>
               </ActionIcon>
             )}>

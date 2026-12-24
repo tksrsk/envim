@@ -1,0 +1,18 @@
+interface Cell { x: number; y: number; width: number; height: number }
+
+export function cursorMotion(key: string, { x, y, width, height }: Cell, right: number, bottom: number) {
+  switch (key) {
+    case "h": return { x: x - width, y };
+    case "j": return { x, y: y + height };
+    case "k": return { x, y: y - height };
+    case "l": return { x: x + width, y };
+    case "H": return { x, y: 0 };
+    case "M": return { x, y: Math.floor(bottom / 2) };
+    case "L": return { x, y: bottom };
+    case "0": return { x: 0, y };
+    case "$": return { x: right, y };
+    case "b": return { x: x - width * 15, y };
+    case "w": return { x: x + width * 15, y };
+    default: return undefined;
+  }
+}

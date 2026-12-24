@@ -19,6 +19,11 @@ export function selectedTab({ groups, selected }: IBrowserState) {
 
 function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGroup; tab: IBrowserTab; selected: boolean; area: React.RefObject<HTMLDivElement | null> }) {
   const { sessionId } = useApp();
+  const thumbnail = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (selected) thumbnail.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+
   const active = group.active === tab.id;
   const highlight = active ? "var(--mantine-color-violet-filled)" : selected ? "var(--mantine-primary-color-filled)" : undefined;
   const [image, setImage] = React.useState<string>();
@@ -47,7 +52,15 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
   }, [area, tab.id, tab.url, tab.title, tab.loading, active, selected]);
 
   return (
-    <Box pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", "tab", tab.id)}
+    <Box ref={thumbnail} role="tab" aria-selected={selected} aria-label={tab.title || tab.url}
+      tabIndex={selected ? 0 : -1} onKeyDown={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      }}
+      pos="relative" h={104} title={tab.title || tab.url} onClick={() => void Emit.send("browser:tabs:select", "tab", tab.id)}
       draggable={!group.sessionId || (group.sessionId === sessionId && !active)}
       onDragStart={() => { draggingTab.current = { tabId: tab.id, groupId: group.id }; }}
       onDragEnd={() => { draggingTab.current = undefined; }}
@@ -71,7 +84,17 @@ export function GroupTabsComponent({ group, tab }: { group: IBrowserGroup; tab: 
 
   return (
     <Group gap={0} wrap="nowrap" pos="absolute" inset={0} align="stretch">
-      <Stack gap={8} p={8} w={180} style={{ flexShrink: 0, overflowY: "auto", borderRight: "1px solid var(--mantine-color-default-border)" }}>
+      <Stack role="tablist" aria-label="Group tabs" aria-orientation="vertical"
+        onKeyDown={event => {
+          if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+          const tabs = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];
+          const index = tabs.indexOf(event.target as HTMLElement);
+          if (index < 0) return;
+          event.preventDefault();
+          const next = tabs[(index + (event.key === "ArrowUp" ? -1 : 1) + tabs.length) % tabs.length];
+          next.focus();
+          next.click();
+        }} gap={8} p={8} w={180} style={{ flexShrink: 0, overflowY: "auto", borderRight: "1px solid var(--mantine-color-default-border)" }}>
         {group.tabs.map(item => (
           <ThumbnailComponent key={item.id} group={group} tab={item} selected={item.id === tab.id} area={area} />
         ))}
