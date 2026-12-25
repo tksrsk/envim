@@ -117,7 +117,7 @@ test('Ctrl+; returns to normal and f selects UI or browser hints from one sessio
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
   hints = load('renderer/components/uiHints.ts').installUiHints({
-    enterNormal: () => input.current.focus(), isNormal: () => document.activeElement === input.current,
+    enterNormal: () => input.current.focus(),
     click: async point => { sent.push(['app:click', point.x, point.y]); },
   });
   const button = document.body.appendChild(document.createElement('button'));
@@ -164,7 +164,7 @@ test('dialog receives Normal, scopes hints, stays inside and restores keyboard c
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
   hints = load('renderer/components/uiHints.ts').installUiHints({
-    enterNormal: () => input.current.focus(), isNormal: () => document.activeElement === input.current,
+    enterNormal: () => input.current.focus(),
   });
   render(false);
   const dialog = document.body.appendChild(document.createElement('div'));
@@ -192,8 +192,7 @@ test('dialog receives Normal, scopes hints, stays inside and restores keyboard c
   press('Enter');
   press('l', { ctrlKey: true });
   assert.deepEqual([sent, scrolls.length], [[], 1]);
-  press(';', { ctrlKey: true, code: 'Semicolon' });
-  assert.ok(document.activeElement === field);
+  field.focus();
   press(';', { ctrlKey: true, code: 'Semicolon' });
   assert.ok(document.activeElement === input.current);
   render(false);
@@ -234,7 +233,7 @@ test('ACP hints click message buttons, only move to scroll regions, and Normal s
     };
   }
   document.elementFromPoint = (x, y) => x < 100 ? null : y === 40 ? button : y < 140 ? output : panel.firstChild;
-  layers.acp = { panel, input: { current: null } };
+  layers.acp = { panel };
   render(false);
   press('f');
   frame();
@@ -308,7 +307,7 @@ test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with 
   const { render, press, input, editor } = harness(t);
   let entered = 0;
   hints = load('renderer/components/uiHints.ts').installUiHints({
-    enterNormal: () => { entered++; input.current.focus(); }, isNormal: () => document.activeElement === input.current,
+    enterNormal: () => { entered++; input.current.focus(); },
   });
   render(false);
   let stopped = 0;
@@ -316,11 +315,10 @@ test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with 
   window.envimIPC.overlay = count;
   const semicolon = () => press(';', { ctrlKey: true, code: 'Semicolon' });
 
-  // Nothing to close in normal mode: the key is left to the keymap, which moves to the pane under the cursor.
-  let reached = 0;
-  input.current.addEventListener('keydown', event => { reached++; assert.ok(!event.defaultPrevented); });
-  semicolon();
-  assert.deepEqual([reached, entered, stopped], [1, 0, 0]);
+  // With nothing to close, normal mode just keeps the keyboard.
+  assert.ok(semicolon().defaultPrevented);
+  assert.ok(document.activeElement === input.current);
+  assert.equal(entered, 1);
 
   editor.focus();
   editor.dataset.cmdline = 'true';

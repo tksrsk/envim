@@ -8,10 +8,8 @@ export interface FocusLayers {
   primary?: FocusTarget;
   acp?: {
     panel: HTMLElement;
-    input: FocusTarget;
     messages: () => HTMLElement | null | undefined;
     cancel: () => void;
-    submit: () => void;
     search: () => void;
     find: (step: 1 | -1) => void;
     clearSearch: () => void;

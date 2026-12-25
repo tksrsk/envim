@@ -9,8 +9,7 @@ export interface PageActions {
   shared: boolean;
   command: (...args: BrowserTabCommand) => Promise<unknown>;
   cursorPoint: () => Point;
-  click: (point: Point) => Promise<void>;
-  input: () => void;
+  click: (point: Point, enter?: boolean) => Promise<void>;
   escape: () => void;
   pick: () => void;
   find: (forward: boolean) => void;

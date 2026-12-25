@@ -217,13 +217,13 @@ type BrowserPoint = { x: number; y: number };
 
 export type BrowserTabCommand =
   | [action: "picking", enabled: boolean]
-  | [action: "back" | "forward" | "reload" | "stop" | "stop-find" | "send-escape" | "focus" | "devtools"]
+  | [action: "back" | "forward" | "reload" | "stop" | "stop-find" | "send-escape" | "devtools"]
   | [action: "navigate", url: string]
   | [action: "find", text: string, forward?: boolean, origin?: BrowserPoint]
   | [action: "zoom", step: number]
   | [action: "viewport", device: string | null]
   | [action: "cursor", point: BrowserPoint]
   | [action: "cursor-hints", request: string | true | null]
-  | [action: "cursor-click", point: BrowserPoint]
+  | [action: "cursor-click", point: BrowserPoint & { enter?: boolean }]
   | [action: "scroll", scroll: { direction: "h" | "j" | "k" | "l" | "u" | "d"; point: BrowserPoint }]
   | [action: "scroll-edge", scroll: { edge: "top" | "bottom"; point: BrowserPoint }];

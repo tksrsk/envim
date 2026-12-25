@@ -116,11 +116,10 @@ function targets(scope: HTMLElement, includePage: boolean) {
 
 interface Host {
   enterNormal?: () => void;
-  isNormal?: () => boolean;
   click?: (point: Point) => Promise<void>;
 }
 
-export function installUiHints({ enterNormal, isNormal, click = async () => {} }: Host = {}) {
+export function installUiHints({ enterNormal, click = async () => {} }: Host = {}) {
   let active = false;
 
   let items: ReturnType<typeof targets> = [];
@@ -240,8 +239,6 @@ export function installUiHints({ enterNormal, isNormal, click = async () => {} }
     if (normalShortcut(event)) {
       // Neovim gets the key while its command line is open.
       if ((event.target as HTMLElement).dataset?.cmdline) return;
-      // With nothing to close, normal mode itself moves to the pane under the cursor.
-      if (!active && !dropdowns().length && isNormal?.()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) {

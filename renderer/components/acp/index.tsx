@@ -468,8 +468,8 @@ export function AcpComponent() {
   React.useLayoutEffect(() => {
     if (!layers || !visible || !workspaceActive || !panel.current) return;
     const current = {
-      panel: panel.current, input: textarea, messages: () => scroll.current?.parentElement,
-      cancel: onAcpPromptCancel, submit: onConfirmInput, search: onSearchInput,
+      panel: panel.current, messages: () => scroll.current?.parentElement,
+      cancel: onAcpPromptCancel, search: onSearchInput,
       find: (step: 1 | -1) => { if (state.search.query) onSearch(state.search.active + step); },
       clearSearch: () => { if (state.search.highlight) clearSearch(); },
     };

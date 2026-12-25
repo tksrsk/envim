@@ -72,9 +72,9 @@ export function useBrowserActions({ tab, owned, shared, area, address, searchInp
     });
   }
 
-  // Main moves the keyboard to the page when the click landed on a field.
-  async function click(point: Point) {
-    if (!await command<boolean>("cursor-click", point)) layers?.normal.current?.focus();
+  // Main moves the keyboard to the page when the click landed on a field, or always with enter.
+  async function click(point: Point, enter?: boolean) {
+    if (!await command<boolean>("cursor-click", enter ? { ...point, enter } : point)) layers?.normal.current?.focus();
   }
 
   React.useLayoutEffect(() => {
@@ -106,7 +106,6 @@ export function useBrowserActions({ tab, owned, shared, area, address, searchInp
     if (!element) return;
     page.current = {
       area: element, owned, shared, command, cursorPoint, click, escape,
-      input: () => tab.url === "about:blank" ? address.current?.focus() : void command("focus"),
       pick: () => setElement(!picking),
       find: forward => void (search ? command("find", search, forward) : command("stop-find")),
       close: () => void Emit.send("browser:tabs:close", tab.id),

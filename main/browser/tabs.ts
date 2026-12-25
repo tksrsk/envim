@@ -503,22 +503,23 @@ class BrowserTabs {
     return undefined;
   }
 
-  // Resolves whether the click landed on a field, which then keeps the keyboard.
+  // Resolves whether the page keeps the keyboard: with enter, or when the click landed on a field.
   private async click(tab: Tab, arg: unknown): Promise<boolean> {
     const page = tab.view.webContents;
     const usable = () => this.visible === tab && !tab.group.owner && !page.isDestroyed();
     const point = usable() && this.pagePoint(tab, arg);
     if (!point) return false;
-    await callPage(page, "armClick").catch(() => {});
+    const { enter } = arg as { enter?: boolean };
+    if (!enter) await callPage(page, "armClick").catch(() => {});
     if (!usable()) return false;
     page.sendInputEvent({ type: "mouseMove", ...point });
     page.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
     page.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
-    const editable = await callPage(page, "clickResult").catch(() => false) === true;
+    const keep = !!enter || await callPage(page, "clickResult").catch(() => false) === true;
     if (!usable()) return false;
-    if (editable) page.focus();
+    if (keep) page.focus();
     else Bootstrap.win?.webContents.focus();
-    return editable;
+    return keep;
   }
 
   private async cursorHints(tab: Tab, request: string | true | null) {
@@ -622,7 +623,6 @@ class BrowserTabs {
         if (at) void callPage(page, "scrollEdge", edge === "top" ? "top" : "bottom", at, page.getZoomFactor()).catch(() => {});
         break;
       }
-      case "focus": if (this.visible === tab) page.focus(); break;
       case "devtools": tab.page.openDevtools(); break;
     }
     return undefined;

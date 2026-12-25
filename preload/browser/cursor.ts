@@ -127,8 +127,7 @@ export function scrollSize(point: Point, direction: "u" | "d", zoom: number) {
 export function scrollEdge(edge: "top" | "bottom", point: Point, zoom: number) {
   const element = scrollTarget(point, zoom, edge === "top" ? -1 : 1);
   const top = edge === "top" ? 0 : (element ?? document.documentElement).scrollHeight;
-  if (element) element.scrollTo({ top });
-  else window.scrollTo(0, top);
+  (element ?? window).scrollTo({ top, behavior: "smooth" });
 }
 
 // Called before main sends the click, so that the mouseup cannot be missed.

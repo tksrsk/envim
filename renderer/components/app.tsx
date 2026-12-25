@@ -44,7 +44,6 @@ export function AppComponent() {
   React.useEffect(() => {
     const hints = installUiHints({
       enterNormal: () => normal.current?.focus(),
-      isNormal: () => document.activeElement === normal.current,
       click: point => appClick(point, layers),
     });
     return () => hints.dispose();

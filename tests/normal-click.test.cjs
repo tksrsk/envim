@@ -51,6 +51,30 @@ test('a page click reports whether it landed on a field, or that no mouseup came
   assert.equal(await clickResult(), false);
 });
 
+test('g / G scroll smoothly and keep the horizontal position', t => {
+  const { window } = new JSDOM('<div></div>');
+  const names = ['window', 'document'];
+  const previous = new Map(names.map(name => [name, global[name]]));
+  Object.assign(global, { window, document: window.document });
+  t.after(() => {
+    window.close();
+    for (const [name, value] of previous) global[name] = value;
+  });
+  let target = null;
+  const { scrollEdge } = load('preload/browser/cursor.ts', {
+    electron: { ipcRenderer: {} }, 'common/normalKeys': normalKeys, 'common/scroll': { findScrollable: () => target },
+  });
+  const scrolls = [];
+  document.elementFromPoint = () => null;
+  window.scrollTo = options => scrolls.push(options);
+  Object.defineProperty(document.documentElement, 'scrollHeight', { value: 900 });
+  scrollEdge('bottom', { x: 0, y: 0 }, 1);
+  target = document.body.firstChild;
+  target.scrollTo = options => scrolls.push(options);
+  scrollEdge('top', { x: 0, y: 0 }, 1);
+  assert.deepEqual(scrolls, [{ top: 900, behavior: 'smooth' }, { top: 0, behavior: 'smooth' }]);
+});
+
 test('page Escape returns to normal mode and the one typed in normal mode gets through', () => {
   const contents = Object.assign(new EventEmitter(), { id: 1, setWindowOpenHandler() {} });
   const prevented = [];

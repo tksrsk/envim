@@ -1,4 +1,4 @@
-import { isEditable, scrollDelta } from "common/normalKeys";
+import { scrollDelta } from "common/normalKeys";
 import { findScrollable } from "common/scroll";
 import type { PageActions } from "renderer/context/cursor";
 import type { FocusLayers } from "renderer/context/focus";
@@ -50,10 +50,6 @@ const common = {
     if (element) scrollBy(element, context.key);
   },
   edge: (context: Context) => scrollToEdge(scrollable(context, "y"), context.key),
-  input: ({ page, layers }: Context) => {
-    if (page && !page.owned) page.input();
-    else layers?.primary?.current?.focus({ preventScroll: true });
-  },
 };
 
 // Every pane states every action: its own handler, the common one, or nothing.
@@ -79,23 +75,19 @@ const editor = {
     const winid = windowOf(target);
     if (winid > 0) neovim(winid, key === "g" ? "normal! gg" : "normal! G");
   },
-  input: ({ layers }) => layers?.primary?.current?.focus({ preventScroll: true }),
-  escape: null, search: null, find: null, close: null, submit: null,
+  escape: null, search: null, find: null, close: null,
   address: null, zoom: null, history: null, reload: null, pick: null,
 } satisfies Pane;
 
-const click: Handler = context => void context.page!.click(context.page!.cursorPoint());
-
 const browser = {
-  move: "common", hints: "common", click,
+  move: "common", hints: "common",
+  click: ({ page }) => void page!.click(page!.cursorPoint(), true),
   scroll: ({ key, page }) => void page!.command("scroll", { direction: key as "h", point: page!.cursorPoint() }),
   edge: ({ key, page }) => void page!.command("scroll-edge", { edge: key === "g" ? "top" : "bottom", point: page!.cursorPoint() }),
-  input: ({ page }) => page!.input(),
   escape: ({ page }) => page!.escape(),
   search: ({ page }) => page!.search(),
   find: ({ key, page }) => page!.find(key === "n"),
   close: ({ page }) => page!.close(),
-  submit: null,
   address: ({ page }) => page!.address(),
   zoom: ({ key, page }) => void page!.command("zoom", key === "-" ? -0.1 : 0.1),
   history: ({ key, page }) => void page!.command(key === "o" ? "back" : "forward"),
@@ -107,10 +99,10 @@ const browser = {
 const agentTab = {
   move: "common", hints: "common",
   // Main only confirms a pick.
-  click,
-  scroll: null, edge: null, input: null,
+  click: ({ page }) => void page!.click(page!.cursorPoint()),
+  scroll: null, edge: null,
   escape: ({ page }) => page!.escape(),
-  search: null, find: null, close: null, submit: null, address: null, zoom: null, history: null, reload: null,
+  search: null, find: null, close: null, address: null, zoom: null, history: null, reload: null,
   pick: ({ page }) => { if (page!.shared) page!.pick(); },
 } satisfies Pane;
 
@@ -127,30 +119,23 @@ const acp = {
     if (element) scrollBy(element, context.key);
   },
   edge: context => scrollToEdge(acpScroller(context, "y"), context.key),
-  input: ({ layers }) => layers!.acp!.input.current?.focus(),
   escape: ({ layers }) => layers!.acp!.clearSearch(),
   search: ({ layers }) => layers!.acp!.search(),
   find: ({ key, layers }) => layers!.acp!.find(key === "n" ? 1 : -1),
   close: ({ layers }) => layers!.acp!.cancel(),
-  submit: ({ layers }) => layers!.acp!.submit(),
   address: null, zoom: null, history: null, reload: null, pick: null,
 } satisfies Pane;
 
 const dom = {
-  move: "common", hints: "common", click: "common", scroll: "common", edge: "common", input: "common",
-  escape: null, search: null, find: null, close: null, submit: null,
+  move: "common", hints: "common", click: "common", scroll: "common", edge: "common",
+  escape: null, search: null, find: null, close: null,
   address: null, zoom: null, history: null, reload: null, pick: null,
 } satisfies Pane;
 
 const dialog = {
   move: "common", hints: "common", click: "common", scroll: "common", edge: "common",
-  input: ({ target, dialog }) => {
-    const fields = [...dialog!.querySelectorAll<HTMLElement>("input, textarea, select, iframe, [contenteditable]")]
-      .filter(field => isEditable(field) && !field.matches(":disabled") && field.getClientRects().length);
-    (fields.find(field => field.contains(target)) ?? fields[0])?.focus();
-  },
   // Escape and Tab are left to the modal.
-  escape: null, search: null, find: null, close: null, submit: null,
+  escape: null, search: null, find: null, close: null,
   address: null, zoom: null, history: null, reload: null, pick: null,
 } satisfies Pane;
 

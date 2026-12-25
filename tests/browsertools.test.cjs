@@ -451,6 +451,15 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     assert.equal(await command(8, 'cursor-click', { x: 20, y: 10 }), false);
     assert.equal(sent.includes('focus'), false);
   }
+  // Enter leaves the keyboard in the page whatever it clicks, without asking the page.
+  sent.length = 0;
+  calls.length = 0;
+  assert.equal(await command(8, 'cursor-click', { x: 20, y: 10, enter: true }), true);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(sent.map(event => event.type ?? event), ['mouseMove', 'mouseDown', 'mouseUp', 'focus']);
+  sent.length = 0;
+  assert.equal(await command(8, 'cursor-click', { x: 900, y: 10, enter: true }), false);
+  assert.deepEqual(sent, []);
   sent.length = 0;
   await command(8, 'scroll', { direction: 'd', point });
   assert.deepEqual([sent[0].type, sent[0].deltaY], ['mouseWheel', -150]);

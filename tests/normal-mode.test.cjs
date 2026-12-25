@@ -16,8 +16,8 @@ test('keys map to actions; Cmd is Ctrl and held keys do not repeat clicks, hints
   const action = (key, options) => keymap.keyAction({ key, ...options });
   for (const modifier of ['ctrlKey', 'metaKey']) {
     assert.equal(action('j', { [modifier]: true }), 'scroll');
-    assert.equal(action('Enter', { [modifier]: true }), 'submit');
-    assert.equal(action(';', { [modifier]: true }), 'input');
+    assert.equal(action('Enter', { [modifier]: true }), undefined);
+    assert.equal(action(';', { [modifier]: true }), undefined);
     assert.equal(action('t', { [modifier]: true }), undefined);
   }
   for (const key of ['i', 'Tab', 'V', 'y', 'Y']) assert.equal(action(key), undefined);
@@ -29,19 +29,19 @@ test('each pane allows exactly its own actions', t => {
   const { panes } = harness(t);
   const allowed = name => Object.keys(panes.panes[name]).filter(action => panes.panes[name][action]).sort().join(' ');
   const expected = {
-    editor: 'move hints click scroll edge input',
-    browser: 'move hints click scroll edge input escape search find close address zoom history reload',
+    editor: 'move hints click scroll edge',
+    browser: 'move hints click scroll edge escape search find close address zoom history reload',
     agentTab: 'move hints click escape pick',
-    acp: 'move hints click scroll edge input escape search find close submit',
-    dom: 'move hints click scroll edge input',
-    dialog: 'move hints click scroll edge input',
+    acp: 'move hints click scroll edge escape search find close',
+    dom: 'move hints click scroll edge',
+    dialog: 'move hints click scroll edge',
   };
   for (const [name, actions] of Object.entries(expected)) assert.equal(allowed(name), actions.split(' ').sort().join(' '), name);
 });
 
 test('browser pane sends its commands; unmapped keys are swallowed unless modified', async t => {
   const ui = harness(t);
-  const { press, render, calls, editor, tab } = ui;
+  const { press, render, calls } = ui;
   render(false);
   press('l');
   assert.equal(calls.at(-1)[0], 'cursor');
@@ -61,7 +61,6 @@ test('browser pane sends its commands; unmapped keys are swallowed unless modifi
   expect('n', ['stop-find']);
   press('Escape');
   assert.deepEqual(calls.slice(-2), [['send-escape'], ['stop-find']]);
-  expect(';', ['focus'], { ctrlKey: true, code: 'Semicolon' });
 
   const count = calls.length;
   for (const key of ['i', 'Tab', 'v', 'y']) assert.ok(press(key).defaultPrevented);
@@ -71,16 +70,17 @@ test('browser pane sends its commands; unmapped keys are swallowed unless modifi
   press('j', { isComposing: true });
   assert.equal(calls.length, count);
 
-  expect('Enter', ['cursor-click', point]);
+  expect('Enter', ['cursor-click', { ...point, enter: true }]);
   await ui.settle();
-  tab.url = 'about:blank';
-  render(false);
-  press(';', { ctrlKey: true });
-  assert.ok(document.activeElement === editor);
+  // A hint click sends no enter, and returns to normal mode unless main kept the keyboard in the page.
+  ui.editor.focus();
+  await ui.mode.click(point);
+  assert.deepEqual(calls.findLast(([name]) => name === 'cursor-click'), ['cursor-click', point]);
+  assert.ok(document.activeElement === ui.input.current);
 });
 
-test('an agent tab takes no scroll, edge or input, and Enter only asks to confirm a pick', t => {
-  const { press, render, calls, sent, editor, input, mode } = harness(t);
+test('an agent tab takes no scroll or edge, and Enter only asks to confirm a pick', t => {
+  const { press, render, calls, sent } = harness(t);
   render(false, undefined, true);
   press('l');
   const count = calls.length;
@@ -88,11 +88,9 @@ test('an agent tab takes no scroll, edge or input, and Enter only asks to confir
   press('g');
   press('v');
   press('Escape');
-  press(';', { ctrlKey: true });
   assert.equal(calls.length, count);
-  assert.ok(document.activeElement === input.current && document.activeElement !== editor);
   press('Enter');
-  assert.equal(calls.at(-1)[0], 'cursor-click');
+  assert.deepEqual(calls.at(-1), ['cursor-click', { x: 12, y: 8 }]);
   assert.deepEqual(sent, []);
 });
 
@@ -120,9 +118,9 @@ test('v picks elements only on a tab shared with this session', t => {
   assert.ok(!ui.mode.picking);
 });
 
-test('ACP pane scrolls what is under the cursor or the conversation, and submits only with Ctrl+Enter', async t => {
+test('ACP pane scrolls what is under the cursor or the conversation, and takes no Ctrl+Enter', async t => {
   const ui = harness(t, 100);
-  const { render, press, layers, editor, input } = ui;
+  const { render, press, layers, input } = ui;
   const keys = [];
   const panel = document.body.appendChild(document.createElement('div'));
   document.elementFromPoint = () => panel;
@@ -131,9 +129,9 @@ test('ACP pane scrolls what is under the cursor or the conversation, and submits
   messages.scrollTo = ({ top }) => keys.push(`to ${top}`);
   Object.defineProperties(messages, { clientHeight: { value: 300 }, scrollHeight: { value: 900 } });
   layers.acp = {
-    panel, input: { current: editor }, messages: () => messages,
+    panel, messages: () => messages,
     search: () => keys.push('search'), find: step => keys.push(step), cancel: () => keys.push('cancel'),
-    submit: () => keys.push('submit'), clearSearch: () => keys.push('clear'),
+    clearSearch: () => keys.push('clear'),
   };
   render(false);
   press('j', { ctrlKey: true });
@@ -142,14 +140,12 @@ test('ACP pane scrolls what is under the cursor or the conversation, and submits
   press('g');
   press('G');
   for (const key of ['/', 'n', 'N', 'q', 'Escape']) press(key);
-  press('Enter', { metaKey: true });
-  assert.deepEqual(keys, [100, -150, 'to 0', 'to 900', 'search', 1, -1, 'cancel', 'clear', 'submit']);
+  assert.ok(!press('Enter', { metaKey: true }).defaultPrevented);
+  assert.deepEqual(keys, [100, -150, 'to 0', 'to 900', 'search', 1, -1, 'cancel', 'clear']);
   press('Enter');
   await ui.settle();
-  assert.equal(keys.length, 10);
+  assert.equal(keys.length, 9);
   assert.ok(document.activeElement === input.current);
-  press(';', { ctrlKey: true });
-  assert.ok(document.activeElement === editor);
 });
 
 test('after a click only fields, frames and the Neovim screen keep the keyboard', async t => {
