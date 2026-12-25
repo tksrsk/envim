@@ -130,7 +130,6 @@ export function scrollEdge(edge: "top" | "bottom", point: Point, zoom: number) {
   (element ?? window).scrollTo({ top, behavior: "smooth" });
 }
 
-// Called before main sends the click, so that the mouseup cannot be missed.
 export function armClick() {
   clicked = new Promise(resolve => {
     const done = () => {
@@ -143,7 +142,6 @@ export function armClick() {
       });
     };
     window.addEventListener("mouseup", done, true);
-    // A click inside an iframe sends no mouseup here.
     const timer = setTimeout(done, 300);
   });
 }

@@ -49,8 +49,6 @@ const styles: { [k: string]: React.CSSProperties } = {
   offscreen: { position: "fixed", top: 0, left: "-200vw" },
 };
 
-// Marks the editor frame (data-mode) while the normal mode cursor is on it.
-// A component of its own so that cursor moves do not re-render the editor.
 function EditorModeComponent({ frame, disabled }: { frame: React.RefObject<HTMLDivElement | null>; disabled: boolean }) {
   const mode = usePaneMode(frame, disabled);
 

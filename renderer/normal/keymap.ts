@@ -6,14 +6,12 @@ const plain: Record<string, Action> = {
   f: "hints", Enter: "click", g: "edge", G: "edge", Escape: "escape", "/": "search", n: "find", N: "find", q: "close",
   ":": "address", "-": "zoom", "+": "zoom", v: "pick",
 };
-// Ctrl and Cmd are the same.
 const modified: Record<string, Action> = {
   h: "scroll", j: "scroll", k: "scroll", l: "scroll", u: "scroll", d: "scroll",
   o: "history", i: "history", r: "reload",
 };
 const once: Action[] = ["click", "hints", "pick"];
 
-/** undefined: not mapped. null: mapped, but a held key does nothing. */
 export function keyAction({ key, ctrlKey, metaKey, repeat }: KeyboardEvent): Action | null | undefined {
   const map = ctrlKey || metaKey ? modified : plain;
   const action = Object.hasOwn(map, key) ? map[key] : undefined;

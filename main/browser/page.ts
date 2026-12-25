@@ -31,7 +31,6 @@ export class BrowserPage {
     Emit.on(`browser:form:cert:${this.id}`, this.onCertReply);
   }
 
-  // The Escape typed in normal mode has to get past onInput.
   sendEscape() {
     this.bypass = true;
     this.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });

@@ -24,7 +24,6 @@ export class Bootstrap {
     Emit.on("app:click", this.onAppClick);
   }
 
-  // x / y are window CSS px; sendInputEvent takes DIP.
   private onAppClick = (x: number, y: number, leave?: boolean) => {
     const page = Bootstrap.win?.webContents;
     if (!page || !Number.isFinite(x) || !Number.isFinite(y)) return;

@@ -50,7 +50,6 @@ export function NormalMode({ input, dialogSlot }: Props) {
       neovim: (winid, command) => void new WorkspaceEmit(workspaceId).send("neovim:function", "win_execute", [winid, command]),
     };
     const run = action && paneHandler(action, context);
-    // Unused Ctrl / Cmd shortcuts stay with the application.
     if (action !== null && !run && (event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
     event.stopPropagation();

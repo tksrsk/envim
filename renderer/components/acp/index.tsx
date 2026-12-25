@@ -898,8 +898,6 @@ export function AcpComponent() {
   );
 }
 
-// A component of its own so that cursor moves do not re-render the whole panel.
-// orange: typing a search, green: normal mode on the panel.
 function MessagesFrameComponent({ pane, disabled, search, children }: {
   pane: React.RefObject<HTMLDivElement | null>;
   disabled: boolean;

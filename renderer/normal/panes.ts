@@ -32,7 +32,6 @@ function scrollToEdge(element: Element | null | undefined, key: string) {
   element?.scrollTo({ top: key === "g" ? 0 : element.scrollHeight, behavior: "smooth" });
 }
 
-// The scrolled element never leaves the dialog.
 function scrollable({ key, target, dialog }: Context, direction = axis(key)) {
   const element = findScrollable(target, direction, sign(key));
   return dialog && !dialog.contains(element) ? null : element;
@@ -52,7 +51,6 @@ const common = {
   edge: (context: Context) => scrollToEdge(scrollable(context, "y"), context.key),
 };
 
-// Every pane states every action: its own handler, the common one, or nothing.
 type Pane = { [A in Action]: Handler | null | (A extends keyof typeof common ? "common" : never) };
 
 const windowOf = (target: Element | null) => Number(target?.closest<HTMLElement>(".envim-grid")?.dataset.winid);
@@ -66,7 +64,6 @@ const editor = {
       if (winid > 0) context.neovim(winid, key === "u" ? "normal! \x15" : "normal! \x04");
       return;
     }
-    // The grid turns a row / column of wheel delta into one 'mousescroll' step (3 lines, 6 columns).
     const { x, y } = scrollDelta(key, 0)!;
     const point = center(context);
     target?.dispatchEvent(new WheelEvent("wheel", { bubbles: true, clientX: point.x, clientY: point.y, deltaX: x / 6, deltaY: y / 3 }));
@@ -95,10 +92,8 @@ const browser = {
   pick: null,
 } satisfies Pane;
 
-// A tab shared with an agent, by this session or another: no input reaches it.
 const agentTab = {
   move: "common", hints: "common",
-  // Main only confirms a pick.
   click: ({ page }) => void page!.click(page!.cursorPoint()),
   scroll: null, edge: null,
   escape: ({ page }) => page!.escape(),
@@ -106,7 +101,6 @@ const agentTab = {
   pick: ({ page }) => { if (page!.shared) page!.pick(); },
 } satisfies Pane;
 
-// The scroller under the cursor, else the conversation.
 function acpScroller({ key, target, layers }: Context, direction: "x" | "y") {
   const element = findScrollable(target, direction, sign(key));
   return element && layers!.acp!.panel.contains(element) ? element : direction === "y" ? layers!.acp!.messages() : null;
@@ -134,7 +128,6 @@ const dom = {
 
 const dialog = {
   move: "common", hints: "common", click: "common", scroll: "common", edge: "common",
-  // Escape and Tab are left to the modal.
   escape: null, search: null, find: null, close: null,
   address: null, zoom: null, history: null, reload: null, pick: null,
 } satisfies Pane;

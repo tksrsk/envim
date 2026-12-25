@@ -62,7 +62,6 @@ export function useBrowserActions({ tab, owned, shared, area, address, searchInp
     focusNormal();
   }
 
-  // Centers the cursor cell on a point of the page area.
   function move(nextX: number, nextY: number) {
     const rect = area.current?.getBoundingClientRect();
     if (!rect) return;
@@ -72,7 +71,6 @@ export function useBrowserActions({ tab, owned, shared, area, address, searchInp
     });
   }
 
-  // Main moves the keyboard to the page when the click landed on a field, or always with enter.
   async function click(point: Point, enter?: boolean) {
     if (!await command<boolean>("cursor-click", enter ? { ...point, enter } : point)) layers?.normal.current?.focus();
   }

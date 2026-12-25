@@ -12,7 +12,6 @@ export interface OverlayState {
 }
 
 export const cursorStyle = {
-  // Mantine green 6, matching the frame of the pane under the cursor.
   background: "#40c05755",
   boxShadow: "0 0 2px 2px rgba(0, 0, 0, 0.2)",
   transition: "transform 100ms linear, width 100ms linear, height 100ms linear",

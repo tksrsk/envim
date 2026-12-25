@@ -212,7 +212,6 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
     refresh();
   }
 
-  // Clicks a control that shows more targets, then labels those.
   function follow(point: Point, previous?: HTMLElement, wait?: number) {
     stop();
     void click(point).then(() => {
@@ -237,7 +236,6 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
   function keydown(event: KeyboardEvent) {
     if (event.isComposing) return;
     if (normalShortcut(event)) {
-      // Neovim gets the key while its command line is open.
       if ((event.target as HTMLElement).dataset?.cmdline) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -279,7 +277,6 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
       }
       return;
     }
-    // A long menu only labels what is visible.
     if ((event.ctrlKey || event.metaKey) && scope.matches("[data-menu-dropdown]")) {
       const delta = scrollDelta(event.key, scope.clientHeight);
       if (delta?.y) scope.scrollBy({ top: delta.y });
@@ -314,7 +311,6 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
       selectWindow();
       return;
     }
-    // Scroll regions and message bodies are only moved to.
     if (element.closest(".acp-message") && !element.matches(selector)) {
       stop();
       enterNormal?.();

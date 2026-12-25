@@ -54,14 +54,12 @@ function hasContent(children: React.ReactNode): boolean {
   );
 }
 
-// Lets the keyboard close a menu that a click or the pointer opened.
 function useMenuHints(enabled: boolean, change: (opened: boolean) => void, openDelay: number, closeDelay: number, forceClose?: () => void) {
   const handler = React.useRef(change);
   React.useLayoutEffect(() => { handler.current = next => !next && forceClose ? forceClose() : change(next); }, [change, forceClose]);
 
   const pending = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => pending.current?.abort(), []);
-  // Ignores the pointer for one open delay, so that an already scheduled open cannot bring a closed menu back.
   const hold = React.useCallback(() => {
     pending.current?.abort();
     const controller = new AbortController();
@@ -119,7 +117,6 @@ export function MenuComponent({ label, color, active, children, opened: controll
 
   function onChange(next: boolean) {
     if (!next && !force.current && document.activeElement === search.current) return;
-    // A click inside closed it, with the pointer still over the menu.
     if (!next && force.current) hold();
     force.current = false;
     if (controlled === undefined) setOpened(next);

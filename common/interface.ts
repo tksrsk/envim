@@ -212,7 +212,6 @@ export interface IAppState {
   browser: IBrowserState;
 }
 
-// CSS px relative to the page area.
 type BrowserPoint = { x: number; y: number };
 
 export type BrowserTabCommand =

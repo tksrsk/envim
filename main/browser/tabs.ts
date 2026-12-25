@@ -490,7 +490,6 @@ class BrowserTabs {
       ? text : engine?.uri.replace("${query}", encodeURIComponent(text)) ?? "about:blank";
   }
 
-  // Area CSS px to view DIP.
   private pagePoint(tab: Tab, point: unknown): Electron.Point | undefined {
     if (!point || typeof point !== "object" || !Bootstrap.win) return;
     const { x, y } = point as Electron.Point;
@@ -503,7 +502,6 @@ class BrowserTabs {
     return undefined;
   }
 
-  // Resolves whether the page keeps the keyboard: with enter, or when the click landed on a field.
   private async click(tab: Tab, arg: unknown): Promise<boolean> {
     const page = tab.view.webContents;
     const usable = () => this.visible === tab && !tab.group.owner && !page.isDestroyed();
@@ -585,7 +583,6 @@ class BrowserTabs {
       }
       return;
     }
-    // Agent tabs take no input.
     if (tab.group.owner && action !== "cursor" && action !== "cursor-hints") return;
     const page = tab.view.webContents;
     switch (action) {

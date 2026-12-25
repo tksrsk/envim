@@ -1,4 +1,3 @@
-/** The nearest element that can still scroll along the axis in the direction of sign. */
 export function findScrollable(element: Element | null | undefined, axis: "x" | "y", sign: number) {
   for (let el = element; el; el = el.parentElement) {
     const [offset, size, client] = axis === "x" ? [el.scrollLeft, el.scrollWidth, el.clientWidth] : [el.scrollTop, el.scrollHeight, el.clientHeight];
