@@ -21,6 +21,12 @@ export function elementHints(request: string | true | null, zoom: number) {
   const maxY = Math.floor((window.visualViewport?.height ?? window.innerHeight) * scale);
   const elements = Array.from(document.querySelectorAll(selector));
 
+  function hitTarget(x: number, y: number) {
+    let hit = document.elementFromPoint(x, y)?.closest(selector);
+    while (hit && !hit.getClientRects().length) hit = hit.parentElement?.closest(selector);
+    return hit;
+  }
+
   function points(element: Element) {
     if (element.matches(":disabled") || element.closest('[inert], [aria-disabled="true"]')) return [];
     return Array.from(element.getClientRects()).flatMap(rect => {
@@ -31,7 +37,7 @@ export function elementHints(request: string | true | null, zoom: number) {
       if (left > right || top > bottom) return [];
       const x = Math.floor((left + right) / 2);
       const y = Math.floor((top + bottom) / 2);
-      return document.elementFromPoint(x / scale, y / scale)?.closest(selector) === element ? [{ x, y }] : [];
+      return hitTarget(x / scale, y / scale) === element ? [{ x, y }] : [];
     });
   }
 
