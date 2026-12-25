@@ -1,4 +1,4 @@
-import { normalShortcut } from "common/normalKeys";
+import { normalShortcut, scrollDelta } from "common/normalKeys";
 
 const alphabet = "asdfghjklqwertyuiopzxcvbnm";
 const selector = [
@@ -66,10 +66,12 @@ function dropdowns() {
   return [...document.querySelectorAll<HTMLElement>("[data-menu-dropdown]")].filter(el => el.getClientRects().length);
 }
 
+type Point = { x: number; y: number };
+
 export interface PageHints {
   open: () => Promise<string[] | null>;
-  input: (prefix: string | null) => Promise<{ x: number; y: number } | null>;
-  move: (x: number, y: number) => void;
+  input: (prefix: string | null) => Promise<Point | null>;
+  click: (point: Point) => void;
 }
 
 function targets(scope: HTMLElement, includePage: boolean) {
@@ -112,7 +114,13 @@ function targets(scope: HTMLElement, includePage: boolean) {
   return items;
 }
 
-export function installUiHints(enterNormal?: () => void) {
+interface Host {
+  enterNormal?: () => void;
+  isNormal?: () => boolean;
+  click?: (point: Point) => Promise<void>;
+}
+
+export function installUiHints({ enterNormal, isNormal, click = async () => {} }: Host = {}) {
   let active = false;
 
   let items: ReturnType<typeof targets> = [];
@@ -151,7 +159,7 @@ export function installUiHints(enterNormal?: () => void) {
       stop();
       if (point) {
         enterNormal?.();
-        current.move(point.x, point.y);
+        current.click(point);
       }
     }).catch(() => { if (revision === id) stop(); });
   }
@@ -170,14 +178,14 @@ export function installUiHints(enterNormal?: () => void) {
     prefix = "";
   }
 
-  function refresh(previous?: HTMLElement) {
+  function refresh(previous?: HTMLElement, wait = 250) {
     closePage();
     cancelAnimationFrame(frame);
     prefix = "";
     items = [];
     draw();
     let initialized = false;
-    const until = performance.now() + 250;
+    const until = performance.now() + wait;
     function update() {
       const dialog = activeDialog();
       const next = dropdowns().filter(menu => !dialog || dialog.contains(menu)).at(-1) ?? dialog ?? document.body;
@@ -205,6 +213,16 @@ export function installUiHints(enterNormal?: () => void) {
     refresh();
   }
 
+  // Clicks a control that shows more targets, then labels those.
+  function follow(point: Point, previous?: HTMLElement, wait?: number) {
+    stop();
+    void click(point).then(() => {
+      if (active) return;
+      active = true;
+      refresh(previous, wait);
+    });
+  }
+
   function closeMenu(menu: HTMLElement) {
     if (menu.hasAttribute("data-hint-dropdown")) menu.dispatchEvent(new CustomEvent("envim:hint-close"));
     else {
@@ -219,8 +237,11 @@ export function installUiHints(enterNormal?: () => void) {
 
   function keydown(event: KeyboardEvent) {
     if (event.isComposing) return;
-    const shortcut = normalShortcut(event);
-    if (shortcut === "normal") {
+    if (normalShortcut(event)) {
+      // Neovim gets the key while its command line is open.
+      if ((event.target as HTMLElement).dataset?.cmdline) return;
+      // With nothing to close, normal mode itself moves to the pane under the cursor.
+      if (!active && !dropdowns().length && isNormal?.()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) {
@@ -238,13 +259,11 @@ export function installUiHints(enterNormal?: () => void) {
       if (!event.repeat) start();
       return;
     }
-    const toggle = shortcut === "hints";
-    if (!toggle && !active) return;
+    if (!active) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.repeat) return;
-    if (toggle && !active) return start();
-    if (toggle || event.key === "Escape") {
+    if (event.key === "Escape") {
       stop();
       dropdowns().reverse().forEach(closeMenu);
       return;
@@ -261,6 +280,12 @@ export function installUiHints(enterNormal?: () => void) {
         closeMenu(scope);
         refresh(scope);
       }
+      return;
+    }
+    // A long menu only labels what is visible.
+    if ((event.ctrlKey || event.metaKey) && scope.matches("[data-menu-dropdown]")) {
+      const delta = scrollDelta(event.key, scope.clientHeight);
+      if (delta?.y) scope.scrollBy({ top: delta.y });
       return;
     }
     if (event.ctrlKey || event.altKey || event.metaKey || !/^[a-z]$/i.test(event.key)) return;
@@ -292,22 +317,25 @@ export function installUiHints(enterNormal?: () => void) {
       selectWindow();
       return;
     }
-    if (element.closest(".acp-message") && !element.matches("input,textarea,select")) {
+    // Scroll regions and message bodies are only moved to.
+    if (element.closest(".acp-message") && !element.matches(selector)) {
       stop();
       enterNormal?.();
       return;
     }
-    if (element.hasAttribute("data-hint-menu")) {
-      element.dispatchEvent(new CustomEvent("envim:hint-open"));
-      refresh(scope);
-    } else if (element.getAttribute("aria-haspopup") === "menu" || element.matches('[data-hint-key="a"],[data-hint-key="g"]')) {
-      element.click();
-      refresh(element.getAttribute("aria-haspopup") === "menu" ? scope : undefined);
+    if (element.hasAttribute("data-hint-menu") || element.getAttribute("aria-haspopup") === "menu") {
+      follow(current, scope, 500);
+    } else if (element.matches('[data-hint-key="a"],[data-hint-key="g"]')) {
+      follow(current);
     } else {
       stop();
-      if (element.matches("input,textarea,select")) element.focus();
-      element.click();
+      void click(current);
     }
+  }
+
+  function onScroll(event: Event) {
+    if (active && event.target === scope && scope.matches("[data-menu-dropdown]")) refresh();
+    else stop();
   }
 
   document.addEventListener("envim:dialog-change", stop);
@@ -316,7 +344,7 @@ export function installUiHints(enterNormal?: () => void) {
   window.addEventListener("pointerdown", stop, true);
   window.addEventListener("resize", stop);
   window.addEventListener("blur", stop);
-  document.addEventListener("scroll", stop, true);
+  document.addEventListener("scroll", onScroll, true);
   return {
     start,
     dispose() {
@@ -327,7 +355,7 @@ export function installUiHints(enterNormal?: () => void) {
       window.removeEventListener("pointerdown", stop, true);
       window.removeEventListener("resize", stop);
       window.removeEventListener("blur", stop);
-      document.removeEventListener("scroll", stop, true);
+      document.removeEventListener("scroll", onScroll, true);
     },
   };
 }

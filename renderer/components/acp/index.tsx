@@ -9,10 +9,11 @@ import { useWorkspace } from "renderer/context/workspace";
 import { useFocus, FocusProvider } from "renderer/context/focus";
 
 import { useApp } from "renderer/context/app";
+import { usePaneMode } from "renderer/context/paneMode";
 import { uiIcons } from "renderer/utils/icons";
 import { fuzzySearch } from "renderer/utils/fuzzy";
 
-import { MenuComponent, SubMenuComponent, MenuItemComponent, TreeMenuItems, trackMenu } from "renderer/components/menu";
+import { MenuComponent, SubMenuComponent, MenuItemComponent, TreeMenuItems } from "renderer/components/menu";
 import { AgentIcon, MessageComponent, SessionPlanEntries, planProgress } from "renderer/components/acp/message";
 import { McpAppsComponent, useMcpApps } from "renderer/components/acp/app";
 import { ElicitationComponent } from "renderer/components/acp/elicitation";
@@ -65,7 +66,6 @@ export function AcpComponent() {
   const searchInput = React.useRef<HTMLInputElement>(null);
   const { active, layers } = useFocus();
   const main = active === textarea.current ? "input" : active === searchInput.current ? "search" : "blur";
-  const color = main === "search" ? "orange" : "default";
 
   const [suggestion, setSuggestion] = React.useState(0);
   const [drawer, setDrawer] = React.useState<"background" | "plans" | "apps" | "usage">();
@@ -106,13 +106,13 @@ export function AcpComponent() {
   }, []);
 
   React.useEffect(() => {
-    state.messages.length && !state.scroll && scrollTo("bottom");
+    state.messages.length && !state.scroll && scrollToBottom();
   }, [state.messages]);
 
   React.useEffect(() => {
     if (!visible) return;
 
-    state.status.status !== "disconnected" && scrollTo("bottom");
+    state.status.status !== "disconnected" && scrollToBottom();
   }, [visible]);
 
   React.useEffect(() => {
@@ -288,16 +288,8 @@ export function AcpComponent() {
     return [...messages, curr];
   }
 
-  function scrollTo(direction: "top" | "bottom" | "up" | "down" | "pageup" | "pagedown") {
-    if (!scroll.current?.parentElement) return;
-    switch (direction) {
-      case "pagedown": return scroll.current.parentElement.scrollBy({ top: scroll.current.parentElement.clientHeight, behavior: "smooth" });
-      case "pageup": return scroll.current.parentElement.scrollBy({ top: -scroll.current.parentElement.clientHeight, behavior: "smooth" });
-      case "top": return scroll.current.parentElement.scrollTo({ top: 0, behavior: "smooth" });
-      case "bottom": return scroll.current.scrollIntoView({ behavior: "smooth" });
-      case "up": return scroll.current.parentElement.scrollBy({ top: -100, behavior: "smooth" });
-      case "down": return scroll.current.parentElement.scrollBy({ top: 100, behavior: "smooth" });
-    }
+  function scrollToBottom() {
+    scroll.current?.scrollIntoView({ behavior: "smooth" });
   }
 
   function onScrollContainer(e: React.UIEvent) {
@@ -476,7 +468,7 @@ export function AcpComponent() {
   React.useLayoutEffect(() => {
     if (!layers || !visible || !workspaceActive || !panel.current) return;
     const current = {
-      panel: panel.current, input: textarea, scroll: scrollTo,
+      panel: panel.current, input: textarea, messages: () => scroll.current?.parentElement,
       cancel: onAcpPromptCancel, submit: onConfirmInput, search: onSearchInput,
       find: (step: 1 | -1) => { if (state.search.query) onSearch(state.search.active + step); },
       clearSearch: () => { if (state.search.highlight) clearSearch(); },
@@ -680,25 +672,22 @@ export function AcpComponent() {
                 </MenuComponent>
               )}
           {connected ? (
-            <Menu trigger="click-hover" openDelay={150} closeDelay={250} position="bottom-start" shadow="md" trapFocus={false}>
-              <Menu.Target>
-                <Button variant="subtle" color="gray" size="compact-xs" fw={500} data-hint-key="j" title={state.session?.name || "Select session"}
-                  rightSection={<span aria-hidden="true">▾</span>} style={{ flex: "1 1 0", minWidth: 0 }}
-                  styles={{ inner: { minWidth: 0 }, label: { minWidth: 0 } }}
-                >
-                  <Text component="span" inherit truncate>{state.session?.name || "No active session"}</Text>
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown ref={trackMenu} style={{ maxHeight: "50vh", maxWidth: "50vw", overflowY: "auto" }}>
-                {state.sessions.filter(session => !session.subagent && !session.archived).map(renderSessionItem)}
-                {sessionCapabilities?.archive && (
-                  <SubMenuComponent label="Archived" leftSection={<i>󰀼</i>}>
-                    {state.sessions.filter(session => !session.subagent && session.archived).map(renderSessionItem)}
-                  </SubMenuComponent>
-                )}
-                <MenuItemComponent leftSection={<i>{uiIcons.add}</i>} title="New session" onClick={onAcpSessionCreate}>Add</MenuItemComponent>
-              </Menu.Dropdown>
-            </Menu>
+            <MenuComponent trigger="click-hover" targetStyle={{ flex: "1 1 0", minWidth: 0 }} label={() => (
+              <Button variant="subtle" color="gray" size="compact-xs" fw={500} data-hint-key="j" title={state.session?.name || "Select session"}
+                rightSection={<span aria-hidden="true">▾</span>} style={{ flex: "1 1 0", minWidth: 0 }}
+                styles={{ inner: { minWidth: 0 }, label: { minWidth: 0 } }}
+              >
+                <Text component="span" inherit truncate>{state.session?.name || "No active session"}</Text>
+              </Button>
+            )}>
+              {state.sessions.filter(session => !session.subagent && !session.archived).map(renderSessionItem)}
+              {sessionCapabilities?.archive && (
+                <SubMenuComponent label="Archived" leftSection={<i>󰀼</i>}>
+                  {state.sessions.filter(session => !session.subagent && session.archived).map(renderSessionItem)}
+                </SubMenuComponent>
+              )}
+              <MenuItemComponent leftSection={<i>{uiIcons.add}</i>} title="New session" onClick={onAcpSessionCreate}>Add</MenuItemComponent>
+            </MenuComponent>
           ) : <div className="space" />}
           {connected && <ActionIcon color={state.status.follow !== undefined ? "yellow" : "gray"} title="Follow" onClick={onAcpFollowToggle}><i>{state.status.follow !== undefined ? "󰈈" : "󰈉"}</i></ActionIcon>}
           <MenuComponent label={() => <ActionIcon data-hint-key="l" title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
@@ -739,7 +728,7 @@ export function AcpComponent() {
           </MenuComponent>
         </Group>
 
-        <Paper withBorder radius="md" className="acp-messages" data-mode={color} style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
+        <MessagesFrameComponent pane={panel} disabled={!visible || !workspaceActive} search={main === "search"}>
           {state.status.status === "authenticating" ? (
             <Stack align="center" justify="center" gap={4} p="md" style={{ flex: 1 }}>
               <Text size="xs">Authentication in progress</Text>
@@ -779,7 +768,7 @@ export function AcpComponent() {
           ) : (
             <Text size="xs" c="dimmed" m="auto">No active session</Text>
           )}
-        </Paper>
+        </MessagesFrameComponent>
 
         {state.status.elicitation && (
           <ElicitationComponent key={state.status.elicitation.requestId} request={state.status.elicitation} />
@@ -906,5 +895,22 @@ export function AcpComponent() {
 
       </Stack>
     </FocusProvider>
+  );
+}
+
+// A component of its own so that cursor moves do not re-render the whole panel.
+// orange: typing a search, green: normal mode on the panel.
+function MessagesFrameComponent({ pane, disabled, search, children }: {
+  pane: React.RefObject<HTMLDivElement | null>;
+  disabled: boolean;
+  search: boolean;
+  children: React.ReactNode;
+}) {
+  const mode = usePaneMode(pane, disabled);
+
+  return (
+    <Paper withBorder radius="md" className="acp-messages" data-mode={search ? "orange" : mode ?? "default"} style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
+      {children}
+    </Paper>
   );
 }

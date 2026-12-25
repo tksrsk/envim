@@ -5,7 +5,7 @@ const ts = require('typescript');
 const fs = require('node:fs');
 const Module = require('node:module');
 
-test('normal mode resumes visible layers and receives focus after blur', async t => {
+test('normal mode tracks the primary layer and receives focus after blur or unmount', async t => {
   const { window } = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
   for (const key of ['window', 'document', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLButtonElement', 'getComputedStyle']) global[key] = window[key];
   window.HTMLElement.prototype.getClientRects = function () { return this.hidden ? [] : [new window.DOMRect()]; };
@@ -16,7 +16,7 @@ test('normal mode resumes visible layers and receives focus after blur', async t
     fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
       jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText, file);
-  const { FocusProvider, resumeLayer } = mod.exports;
+  const { FocusProvider } = mod.exports;
   const { createElement: h, createRef } = require('react');
   const { createRoot } = require('react-dom/client');
   const { flushSync } = require('react-dom');
@@ -34,18 +34,9 @@ test('normal mode resumes visible layers and receives focus after blur', async t
   const focused = ref => assert.equal(document.activeElement === ref.current, true);
   await render(true, true);
   focused(normal);
-  resumeLayer(layers);
-  focused(editor);
-  acp.current.focus();
-  normal.current.focus();
-  resumeLayer(layers);
-  focused(acp);
-  await render(true, false);
-  focused(normal);
-  resumeLayer(layers);
-  focused(editor);
+  assert.equal(layers.primary, editor);
   await render(false, false);
-  resumeLayer(layers);
+  assert.equal(layers.primary, undefined);
   focused(normal);
   await render(true, true);
   editor.current.focus();
@@ -53,12 +44,6 @@ test('normal mode resumes visible layers and receives focus after blur', async t
   await Promise.resolve();
   focused(normal);
   acp.current.focus();
-  acp.current.blur();
-  await Promise.resolve();
+  await render(true, false);
   focused(normal);
-  acp.current.focus();
-  normal.current.focus();
-  acp.current.hidden = true;
-  resumeLayer(layers);
-  focused(editor);
 });

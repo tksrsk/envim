@@ -40,7 +40,17 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
   let clicks = 0;
   let labels = [];
   win.envimIPC = { overlay: patch => { labels = patch.hints; } };
-  const hints = load('renderer/components/uiHints.ts').installUiHints();
+  // The pointer events an app:click produces.
+  let over;
+  const click = async ({ x, y }) => {
+    const el = document.elementFromPoint(x, y);
+    over?.dispatchEvent(new win.MouseEvent('mouseout', { bubbles: true, relatedTarget: el }));
+    over = el;
+    for (const type of ['pointerover', 'mouseover', 'pointerenter', 'mouseenter', 'mousemove', 'pointerdown', 'mousedown', 'mouseup', 'click']) {
+      el.dispatchEvent(new win.MouseEvent(type, { bubbles: !type.endsWith('enter') }));
+    }
+  };
+  const hints = load('renderer/components/uiHints.ts').installUiHints({ click });
   t.after(() => { hints.dispose(); root.unmount(); win.close(); });
   root.render(h(MantineProvider, { env: 'test' },
     h('button', { 'data-hint-key': 'g', onClick: () => clicks++ }, 'Agent'),
@@ -51,10 +61,13 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const keys = () => labels.map(item => item.label);
   async function press(key) {
-    const event = new KeyboardEvent('keydown', { key, code: key === ' ' ? 'Space' : '', ctrlKey: key === ' ', bubbles: true, cancelable: true });
-    document.body.dispatchEvent(event);
-    assert.ok(event.defaultPrevented);
-    await delay(300);
+    if (key === ' ') document.dispatchEvent(new CustomEvent('envim:show-hints'));
+    else {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      assert.ok(event.defaultPrevented);
+    }
+    await delay(700);
   }
   await delay(100);
   await press(' ');
@@ -95,15 +108,18 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
   assert.equal(clicks, 3);
 });
 
-test('Ctrl+; resumes normal and f selects UI or browser hints from one session', async t => {
+test('Ctrl+; returns to normal and f selects UI or browser hints from one session', async t => {
   let hints;
   t.after(() => hints?.dispose());
   const { harness } = require('./fixtures/normal-harness.cjs');
-  const { render, editor, press, input, calls } = harness(t);
+  const { render, editor, press, input, calls, sent } = harness(t);
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = load('renderer/components/uiHints.ts').installUiHints(() => input.current.focus());
+  hints = load('renderer/components/uiHints.ts').installUiHints({
+    enterNormal: () => input.current.focus(), isNormal: () => document.activeElement === input.current,
+    click: async point => { sent.push(['app:click', point.x, point.y]); },
+  });
   const button = document.body.appendChild(document.createElement('button'));
   button.setAttribute('role', 'tab');
   button.dataset.hintKey = 'g';
@@ -120,7 +136,7 @@ test('Ctrl+; resumes normal and f selects UI or browser hints from one session',
   frame();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(window.overlayState.hints[0].label, 'g');
-  assert.ok(calls.some(([action, arg]) => action === 'cursor-hints' && arg?.width === 8));
+  assert.ok(calls.some(([action, arg]) => action === 'cursor-hints' && arg === true));
   press('s');
   assert.equal(window.overlayState.hints.length, 0);
   press('Backspace');
@@ -129,24 +145,27 @@ test('Ctrl+; resumes normal and f selects UI or browser hints from one session',
   press('s');
   press('a');
   await new Promise(resolve => setTimeout(resolve, 60));
-  assert.equal(calls.filter(([name]) => name === 'cursor').at(-1)[1].point.x, 32);
-  assert.ok(!calls.some(([name]) => name === 'cursor-click'));
+  assert.deepEqual(calls.filter(([name]) => name === 'cursor').at(-1)[1], { x: 32, y: 16 });
+  assert.deepEqual(calls.find(([name]) => name === 'cursor-click'), ['cursor-click', { x: 32, y: 16 }]);
   press('f');
   frame();
   press('g');
-  assert.deepEqual(window.overlayState.cursor, { x: 106, y: 16, width: 8, height: 16 });
+  assert.deepEqual(window.overlayState.cursor, { x: 102, y: 8, width: 8, height: 16 });
+  assert.deepEqual(sent, [['app:click', 106, 16]]);
   assert.ok(calls.some(([name, arg]) => name === 'cursor-hints' && arg === null));
 });
 
-test('dialog receives Normal, scopes hints and restores keyboard control on close', t => {
+test('dialog receives Normal, scopes hints, stays inside and restores keyboard control on close', t => {
   let hints;
   t.after(() => hints?.dispose());
   const { harness } = require('./fixtures/normal-harness.cjs');
-  const { render, press, input, calls } = harness(t);
+  const { render, press, input, calls, sent } = harness(t);
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = load('renderer/components/uiHints.ts').installUiHints(() => input.current.focus());
+  hints = load('renderer/components/uiHints.ts').installUiHints({
+    enterNormal: () => input.current.focus(), isNormal: () => document.activeElement === input.current,
+  });
   render(false);
   const dialog = document.body.appendChild(document.createElement('div'));
   dialog.setAttribute('role', 'dialog');
@@ -163,7 +182,17 @@ test('dialog receives Normal, scopes hints and restores keyboard control on clos
   assert.equal(window.overlayState.hints.length, 1);
   assert.ok(!calls.some(([name]) => name === 'cursor-hints'));
   press('Escape');
-  press('i');
+  const scrolls = [];
+  dialog.style.overflowX = 'auto';
+  dialog.scrollBy = ({ left, top }) => scrolls.push([left, top]);
+  Object.defineProperties(dialog, { clientWidth: { value: 100 }, scrollWidth: { value: 500 } });
+  press('l', { ctrlKey: true });
+  assert.deepEqual(scrolls, [[100, 0]]);
+  document.elementFromPoint = () => document.body;
+  press('Enter');
+  press('l', { ctrlKey: true });
+  assert.deepEqual([sent, scrolls.length], [[], 1]);
+  press(';', { ctrlKey: true, code: 'Semicolon' });
   assert.ok(document.activeElement === field);
   press(';', { ctrlKey: true, code: 'Semicolon' });
   assert.ok(document.activeElement === input.current);
@@ -172,15 +201,18 @@ test('dialog receives Normal, scopes hints and restores keyboard control on clos
   assert.ok(document.activeElement === input.current);
 });
 
-test('ACP hints move without clicking, then Normal scrolls the nested output before the conversation', t => {
+test('ACP hints click message buttons, only move to scroll regions, and Normal scrolls the nested output first', t => {
   let hints;
   t.after(() => hints?.dispose());
   const { harness } = require('./fixtures/normal-harness.cjs');
   const { render, press, input, layers } = harness(t);
+  const clicked = [];
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = load('renderer/components/uiHints.ts').installUiHints(() => input.current.focus());
+  hints = load('renderer/components/uiHints.ts').installUiHints({
+    enterNormal: () => input.current.focus(), click: async point => { clicked.push(point); },
+  });
   const panel = document.body.appendChild(document.createElement('div'));
   panel.className = 'acp-messages';
   panel.innerHTML = '<div class="acp-message"><div class="mantine-Accordion-content" data-hint-key="g"><button data-hint-key="r">Run</button></div></div>';
@@ -207,14 +239,13 @@ test('ACP hints move without clicking, then Normal scrolls the nested output bef
   press('f');
   frame();
   press('r');
-  assert.equal(clicks, 0);
+  assert.deepEqual(clicked, [{ x: 150, y: 40 }]);
   assert.ok(document.activeElement === input.current);
-  press('Enter');
-  assert.equal(clicks, 1);
   press('f');
   frame();
   press('g');
-  assert.deepEqual(window.overlayState.cursor, { x: 150, y: 80, width: 8, height: 16 });
+  assert.equal(clicked.length, 1);
+  assert.deepEqual(window.overlayState.cursor, { x: 146, y: 72, width: 8, height: 16 });
   const ctrl = { ctrlKey: true };
   press('j', ctrl);
   assert.equal(output.scrollTop, 100);
@@ -222,7 +253,7 @@ test('ACP hints move without clicking, then Normal scrolls the nested output bef
   press('k', ctrl);
   assert.equal(output.scrollTop, 0);
   press('d', ctrl);
-  assert.equal(output.scrollTop, 120);
+  assert.equal(output.scrollTop, 60);
   output.scrollTop = 480;
   press('j', ctrl);
   assert.equal(panel.scrollTop, 100);
@@ -237,7 +268,7 @@ test('f selects a visible Neovim split and hands off input without clicking the 
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = installUiHints(() => input.current.focus());
+  hints = installUiHints({ enterNormal: () => input.current.focus() });
   render(false);
   const selected = [];
   let clicks = 0;
@@ -268,4 +299,68 @@ test('f selects a visible Neovim split and hands off input without clicking the 
   assert.equal(clicks, 0);
   assert.ok(document.activeElement === editor);
   assert.equal(window.overlayState.hints.length, 0);
+});
+
+test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with a Neovim command line', t => {
+  let hints;
+  t.after(() => hints?.dispose());
+  const { harness } = require('./fixtures/normal-harness.cjs');
+  const { render, press, input, editor } = harness(t);
+  let entered = 0;
+  hints = load('renderer/components/uiHints.ts').installUiHints({
+    enterNormal: () => { entered++; input.current.focus(); }, isNormal: () => document.activeElement === input.current,
+  });
+  render(false);
+  let stopped = 0;
+  const count = () => stopped++;
+  window.envimIPC.overlay = count;
+  const semicolon = () => press(';', { ctrlKey: true, code: 'Semicolon' });
+
+  // Nothing to close in normal mode: the key is left to the keymap, which moves to the pane under the cursor.
+  let reached = 0;
+  input.current.addEventListener('keydown', event => { reached++; assert.ok(!event.defaultPrevented); });
+  semicolon();
+  assert.deepEqual([reached, entered, stopped], [1, 0, 0]);
+
+  editor.focus();
+  editor.dataset.cmdline = 'true';
+  assert.ok(!semicolon().defaultPrevented);
+  assert.ok(document.activeElement === editor);
+  delete editor.dataset.cmdline;
+  assert.ok(semicolon().defaultPrevented);
+  assert.ok(document.activeElement === input.current);
+
+  const menu = document.body.appendChild(document.createElement('div'));
+  menu.setAttribute('data-menu-dropdown', '');
+  menu.setAttribute('data-hint-dropdown', '');
+  menu.getClientRects = () => [{}];
+  let closed = 0;
+  menu.addEventListener('envim:hint-close', () => closed++);
+  assert.ok(semicolon().defaultPrevented);
+  assert.equal(closed, 1);
+});
+
+test('a hint at the window edge is clicked at its own point although the cursor cell is clamped', async t => {
+  let hints;
+  t.after(() => hints?.dispose());
+  const { harness } = require('./fixtures/normal-harness.cjs');
+  const { render, press, input, layers, click, sent } = harness(t);
+  let frame;
+  global.requestAnimationFrame = callback => { frame = callback; return 1; };
+  global.cancelAnimationFrame = () => { frame = undefined; };
+  hints = load('renderer/components/uiHints.ts').installUiHints({ click: point => click.appClick(point, layers) });
+  render(false);
+  const button = document.body.appendChild(document.createElement('button'));
+  button.dataset.hintKey = 'g';
+  button.getBoundingClientRect = () => new window.DOMRect(window.innerWidth - 4, 0, 4, 4);
+  document.elementFromPoint = () => button;
+  press('f');
+  frame();
+  press('g');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  frame();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(sent, [['app:click', window.innerWidth - 2, 2, true]]);
+  assert.equal(window.overlayState.cursor.x, window.innerWidth - 8);
+  assert.ok(document.activeElement === input.current);
 });

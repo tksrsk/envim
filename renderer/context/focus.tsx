@@ -5,28 +5,17 @@ type FocusTarget = React.RefObject<HTMLElement | null>;
 export interface FocusLayers {
   normal: FocusTarget;
   setDialogs?: React.Dispatch<React.SetStateAction<HTMLElement[]>>;
-  last?: FocusTarget;
   primary?: FocusTarget;
   acp?: {
     panel: HTMLElement;
     input: FocusTarget;
-    scroll: (direction: "up" | "down" | "pageup" | "pagedown" | "top" | "bottom") => void;
+    messages: () => HTMLElement | null | undefined;
     cancel: () => void;
     submit: () => void;
     search: () => void;
     find: (step: 1 | -1) => void;
     clearSearch: () => void;
   };
-}
-
-export function resumeLayer(layers: FocusLayers) {
-  for (const target of [layers.last, layers.primary]) {
-    const element = target?.current;
-    if (!element?.isConnected || element.closest("[inert], [hidden]") || !element.getClientRects().length ||
-        getComputedStyle(element).visibility !== "visible") continue;
-    element.focus();
-    if (document.activeElement === element) return;
-  }
 }
 
 interface FocusContextType {
@@ -63,7 +52,6 @@ export function FocusProvider({ targets = [], layers, layer, children }: FocusPr
         });
       }
       if (registry.primary === command) registry.primary = undefined;
-      if (registry.last === command) registry.last = undefined;
     };
   }, [registry, layer, command]);
 
@@ -100,10 +88,5 @@ export function FocusProvider({ targets = [], layers, layer, children }: FocusPr
     };
   }, [layers]);
 
-  if (layers) return <FocusContext.Provider value={{ layers, active }}>{children}</FocusContext.Provider>;
-
-  function rememberLayer(event: React.FocusEvent) {
-    if (registry && layer && targets.some(target => target.current === event.target)) registry.last = command;
-  }
-  return <div style={{ display: "contents" }} onFocusCapture={rememberLayer}>{children}</div>;
+  return layers ? <FocusContext.Provider value={{ layers, active }}>{children}</FocusContext.Provider> : <>{children}</>;
 }

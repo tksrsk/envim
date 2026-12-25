@@ -2,7 +2,7 @@ import React from "react";
 import { MantineProvider } from "@mantine/core";
 
 import { WorkspaceProvider } from "renderer/context/workspace";
-import { FocusProvider, resumeLayer, type FocusLayers } from "renderer/context/focus";
+import { FocusProvider, type FocusLayers } from "renderer/context/focus";
 import { useApp } from "renderer/context/app";
 
 import { Emit } from "renderer/utils/emit";
@@ -10,6 +10,7 @@ import { theme } from "renderer/utils/theme";
 
 import { CursorProvider } from "renderer/context/cursor";
 import { NormalMode } from "renderer/components/normalMode";
+import { appClick } from "renderer/normal/click";
 import { installUiHints } from "renderer/components/uiHints";
 import { SettingComponent } from "renderer/components/setting";
 import { EnvimComponent } from "renderer/components/envim";
@@ -41,12 +42,12 @@ export function AppComponent() {
   const selection = selectedTab(browser);
 
   React.useEffect(() => {
-    const hints = installUiHints(() => normal.current?.focus());
-    Emit.on("app:ui-hints", hints.start);
-    return () => {
-      Emit.off("app:ui-hints", hints.start);
-      hints.dispose();
-    };
+    const hints = installUiHints({
+      enterNormal: () => normal.current?.focus(),
+      isNormal: () => document.activeElement === normal.current,
+      click: point => appClick(point, layers),
+    });
+    return () => hints.dispose();
   }, []);
 
   React.useEffect(() => {
@@ -88,7 +89,7 @@ export function AppComponent() {
       <div id="theme" className={`theme-${state.theme}`}>
         <CursorProvider>
           <FocusProvider layers={layers}>
-            <NormalMode input={normal} dialogSlot={dialogs.at(-1)} resume={() => resumeLayer(layers)} />
+            <NormalMode input={normal} dialogSlot={dialogs.at(-1)} />
             <TablineComponent {...header} theme={state.theme} />
             {workspaceId
               ? workspaces.map(({ id }) => id).sort().map(id => (

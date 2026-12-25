@@ -5,6 +5,7 @@ import { IWindow, IHighlight } from "common/interface";
 import { EditorProvider } from "renderer/context/editor";
 import { useWorkspace } from "renderer/context/workspace";
 import { FocusProvider } from "renderer/context/focus";
+import { usePaneMode } from "renderer/context/paneMode";
 
 import { useApp } from "renderer/context/app";
 
@@ -48,6 +49,21 @@ const styles: { [k: string]: React.CSSProperties } = {
   offscreen: { position: "fixed", top: 0, left: "-200vw" },
 };
 
+// Marks the editor frame (data-mode) while the normal mode cursor is on it.
+// A component of its own so that cursor moves do not re-render the editor.
+function EditorModeComponent({ frame, disabled }: { frame: React.RefObject<HTMLDivElement | null>; disabled: boolean }) {
+  const mode = usePaneMode(frame, disabled);
+
+  React.useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element || !mode) return;
+    element.setAttribute("data-mode", mode);
+    return () => element.removeAttribute("data-mode");
+  }, [frame, mode]);
+
+  return null;
+}
+
 export function EnvimComponent(props: Props) {
   const [state, setState] = React.useState<States>({ grids: {} });
   const { active, emit, highlights } = useWorkspace();
@@ -57,6 +73,7 @@ export function EnvimComponent(props: Props) {
   const editor = { width: col2X(x2Col(props.main.width - acp.width - 8)), height: row2Y(y2Row(props.main.height - 8)) };
   const timer: React.RefObject<number> = React.useRef<number>(0);
   const editorInput = React.useRef<HTMLInputElement>(null);
+  const frame = React.useRef<HTMLDivElement>(null);
   const browser = mode === "browser";
 
   React.useEffect(() => {
@@ -131,12 +148,13 @@ export function EnvimComponent(props: Props) {
                 "--envim-editor-font-size": `${font.size}px`,
                 "--envim-editor-line-height": `${font.height}px`,
               } as React.CSSProperties}>
-                <div className="envim-row envim-frame" style={{ ...editor, zIndex: 0, ...(browser ? styles.backstage : {}) }}>
+                <div ref={frame} className="envim-row envim-frame" style={{ ...editor, zIndex: 0, ...(browser ? styles.backstage : {}) }}>
                   { Object.values(state.grids).sort((a, b) => a.order - b.order).map(grid => (
                     <EditorComponent key={grid.gid} {...grid} font={font} editorInput={browser ? undefined : editorInput} />
                   )) }
                   <PopupmenuComponent />
                   <InputComponent input={editorInput} />
+                  <EditorModeComponent frame={frame} disabled={browser || !active} />
                 </div>
                 <CmdlineComponent />
                 <MessagesComponent />

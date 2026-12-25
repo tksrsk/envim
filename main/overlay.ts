@@ -5,7 +5,7 @@ import type { OverlayHint, OverlayRect, OverlayState, PickRects } from "common/o
 export class CursorOverlay {
   private readonly window: BaseWindow;
   private readonly view: WebContentsView;
-  private readonly state: OverlayState = { pick: null, cursor: null, selection: null, hints: [], zoom: 1 };
+  private readonly state: OverlayState = { pick: null, cursor: null, hints: [], zoom: 1 };
   private ready = false;
   private pageHints: OverlayHint[] = [];
 
@@ -43,7 +43,7 @@ export class CursorOverlay {
     host.on("hide", this.hide);
     host.on("minimize", this.hide);
     host.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument) this.update({ pick: null, cursor: null, selection: null, hints: [] });
+      if (isMainFrame && !isSameDocument) this.update({ pick: null, cursor: null, hints: [] });
     });
     host.webContents.ipc.on("envim:overlay", (event, patch: Pick<OverlayState, "cursor"> | Pick<OverlayState, "hints">) => {
       if (event.senderFrame === host.webContents.mainFrame) this.update(patch);
@@ -63,10 +63,6 @@ export class CursorOverlay {
     this.update({});
   };
 
-  selection(area: OverlayRect, rect?: OverlayRect) {
-    this.update({ selection: rect ? { ...rect, x: area.x + rect.x, y: area.y + rect.y } : null });
-  }
-
   pick(area?: OverlayRect, rects?: PickRects, zoom = 1) {
     this.update({ pick: area && rects && (rects.hover || rects.selected) ? { ...rects, area, zoom } : null });
   }
@@ -80,7 +76,6 @@ export class CursorOverlay {
   private update(patch: Partial<OverlayState>) {
     if (this.host.isDestroyed() || this.window.isDestroyed()) return;
     Object.assign(this.state, patch);
-    if (patch.cursor === null) this.state.selection = null;
     if (!this.ready || this.view.webContents.isDestroyed()) return;
     if (!this.host.isFocused() || !this.host.isVisible() || this.host.isMinimized() ||
       (!this.state.cursor && !this.state.pick && !this.state.hints.length && !this.pageHints.length)) return this.hide();

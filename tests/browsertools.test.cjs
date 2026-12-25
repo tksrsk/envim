@@ -222,41 +222,6 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
   assert.equal((await next.call('browser_tabs', { action: 'list' })).isError, true);
 });
 
-test('visual mode picks elements only while shared and captures ranges otherwise', t => {
-  const ui = require('./fixtures/normal-harness.cjs').harness(t);
-  const { calls, render, press, flushSync } = ui;
-  render(true);
-  press('i');
-  assert.ok(ui.mode.overPage && !ui.mode.visual);
-  assert.equal(calls.some(([action]) => action === 'focus'), false);
-  for (const exit of [() => ui.mode.focusNormal(), () => press('Escape'), () => press('v'), () => press('V'), () => window.dispatchEvent(new window.Event('blur'))]) {
-    press('v');
-    assert.ok(ui.mode.visual);
-    assert.deepEqual(calls.at(-1), ['picking', true]);
-    flushSync(exit);
-    assert.ok(ui.mode.overPage && !ui.mode.visual);
-    assert.deepEqual(calls.at(-1), ['picking', false]);
-  }
-  press('V');
-  press('Y');
-  assert.deepEqual(calls.at(-1), ['capture']);
-  for (const [key, x, y] of [['l', 8, 0], ['j', 8, 16], ['h', 0, 16], ['k', 0, 0]]) {
-    press(key);
-    const [action, { point }] = calls.at(-1);
-    assert.equal(action, 'cursor');
-    assert.deepEqual([point.x, point.y], [x, y]);
-    assert.ok(ui.mode.visual);
-  }
-  render(false);
-  assert.deepEqual(calls.at(-1), ['picking', false]);
-  press('v');
-  assert.equal(calls.at(-1)[0], 'selection');
-  press('y');
-  assert.equal(calls.at(-2)[0], 'capture');
-  press('i');
-  assert.deepEqual(calls.at(-1), ['focus']);
-});
-
 test('shared picking resolves and marks the element at the current pointer position', () => {
   const { JSDOM } = require('jsdom');
   const { window } = new JSDOM('<button id="first"><svg><path></path></svg></button><button id="second"></button><svg id="standalone"><path></path></svg>', { runScripts: 'outside-only' });
@@ -309,6 +274,8 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   const handlers = new Map();
   let state = { workspaceId: 'workspace', workspaces: [], browser: { groups: [] } };
   const picks = [];
+  const calls = [];
+  let result = true;
   const events = [];
   const guests = [];
   const views = [];
@@ -344,7 +311,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
       setVisible() {}
       setBackgroundColor() {}
     } },
-    'main/bootstrap': { Bootstrap: { overlay: { pick() {}, hints() {}, selection() {} }, win: {
+    'main/bootstrap': { Bootstrap: { overlay: { pick() {}, hints() {} }, win: {
       isDestroyed: () => false,
       contentView: { children: [], addChildView() {}, removeChildView() {} },
       webContents: { getZoomFactor: () => 1, focus() {} },
@@ -353,6 +320,12 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     'main/browser/page': { BrowserPage: class {} },
     'main/browser/passwords': { watchPasswords() {} },
     'main/browser/preload': { callPage: async (_, method, point, token) => {
+      calls.push(method);
+      if (method === 'clickResult') {
+        if (result instanceof Error) throw result;
+        return result;
+      }
+      if (method === 'scrollSize') return 300;
       if (method === 'pick') picks.push({ point, token });
       return !!token;
     } },
@@ -405,7 +378,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   select('tab', 8);
   updateBounds(bounds, 8);
 
-  // The shield always intercepts clicks, but picking requires shared visual mode.
+  // The shield always intercepts clicks, but picking requires picking to be on.
   const mouse = type => guests[2].emit('before-mouse-event', { preventDefault() {} }, { type, button: 'left', x: 23, y: 10 });
   const picking = enabled => handlers.get('browser:tab:command')(8, 'picking', enabled);
   mouse('mouseMove');
@@ -440,13 +413,13 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   const point = { x: 48, y: 32, width: 8, height: 16 };
   const before = picks.length;
   guests[1].getZoomFactor = () => 2;
-  command(8, 'cursor', { point });
+  command(8, 'cursor', point);
   command(8, 'cursor-click', point);
   assert.equal(picks.length, before);
   picking(true);
   assert.deepEqual(picks.at(-1).point, { x: 24, y: 16 });
   point.x += 8;
-  command(8, 'cursor', { point });
+  command(8, 'cursor', point);
   assert.deepEqual(picks.at(-1).point, { x: 28, y: 16 });
   command(8, 'cursor-click', point);
   assert.ok(picks.at(-1).token);
@@ -456,6 +429,32 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   assert.equal(picks.length, before + 3);
   assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 2);
   guests[1].getZoomFactor = () => 1;
+
+  // Agent tabs get no input from the keyboard; an unshared tab does.
+  select('tab', 8);
+  const sent = [];
+  guests[1].sendInputEvent = event => sent.push(event);
+  guests[1].focus = () => sent.push('focus');
+  picking(false);
+  for (const args of [['cursor', point], ['cursor-click', point], ['scroll', { direction: 'j', point }],
+    ['scroll-edge', { edge: 'top', point }], ['send-escape']]) await command(8, ...args);
+  assert.deepEqual(sent, []);
+  group.owner = undefined;
+  calls.length = 0;
+  assert.equal(await command(8, 'cursor-click', { x: 20, y: 10 }), true);
+  assert.deepEqual(calls, ['armClick', 'clickResult']);
+  assert.deepEqual(sent.map(event => event.type ?? event), ['mouseMove', 'mouseDown', 'mouseUp', 'focus']);
+  assert.ok(sent.slice(0, 3).every(event => event.x === 20 && event.y === 10));
+  for (const failure of [false, new Error('The page did not respond.')]) {
+    result = failure;
+    sent.length = 0;
+    assert.equal(await command(8, 'cursor-click', { x: 20, y: 10 }), false);
+    assert.equal(sent.includes('focus'), false);
+  }
+  sent.length = 0;
+  await command(8, 'scroll', { direction: 'd', point });
+  assert.deepEqual([sent[0].type, sent[0].deltaY], ['mouseWheel', -150]);
+  group.owner = owner;
 
   assert.equal(guests[1].subscribed, true);
   assert.equal(await snapshot(8, bounds), fallback);

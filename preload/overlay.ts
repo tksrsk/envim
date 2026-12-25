@@ -2,10 +2,8 @@ import { ipcRenderer } from "electron";
 import { cursorStyle, type OverlayRect, type OverlayState } from "common/overlay";
 
 window.addEventListener("DOMContentLoaded", () => {
-  const selection = document.createElement("div");
   const cursor = document.createElement("div");
   const hints = document.createElement("div");
-  Object.assign(selection.style, cursorStyle, { position: "absolute", background: "#65d9ca36" });
   Object.assign(cursor.style, cursorStyle, { position: "absolute" });
   const pick = document.createElement("div");
   const hover = document.createElement("div");
@@ -14,7 +12,7 @@ window.addEventListener("DOMContentLoaded", () => {
   hover.style.cssText = "position:absolute;outline:2px dotted #9968cc;outline-offset:-2px";
   selected.style.cssText = "position:absolute;outline:2px solid #9968cc;outline-offset:-2px";
   pick.append(hover, selected);
-  document.body.append(selection, pick, cursor, hints);
+  document.body.append(pick, cursor, hints);
 
   function place(element: HTMLElement, rect: OverlayRect | null, scale: number) {
     element.hidden = !rect;
@@ -31,7 +29,6 @@ window.addEventListener("DOMContentLoaded", () => {
       place(selected, state.pick.selected, state.pick.zoom);
     }
     place(cursor, state.cursor, state.zoom);
-    place(selection, state.selection, 1);
     hints.replaceChildren(...state.hints.map(({ label, x, y }) => {
       const marker = document.createElement("span");
       marker.textContent = label;

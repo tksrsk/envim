@@ -21,6 +21,19 @@ export class Bootstrap {
     Electron.app.on("ready", this.onReady);
     Electron.app.on("activate", this.onActivate);
     Electron.app.on("window-all-closed", this.onQuit);
+    Emit.on("app:click", this.onAppClick);
+  }
+
+  // x / y are window CSS px; sendInputEvent takes DIP.
+  private onAppClick = (x: number, y: number, leave?: boolean) => {
+    const page = Bootstrap.win?.webContents;
+    if (!page || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const zoom = page.getZoomFactor();
+    const point = { x: Math.round(x * zoom), y: Math.round(y * zoom) };
+    if (leave) page.sendInputEvent({ type: "mouseLeave", ...point });
+    page.sendInputEvent({ type: "mouseMove", ...point });
+    page.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
+    page.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
   }
 
   private onReady = () => {

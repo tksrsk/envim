@@ -266,7 +266,7 @@ export function EditorComponent(props: Props) {
   }
 
   return (
-    <div ref={windowHint} className="animate fade-in envim-grid" data-nomouse={state.nomouse || undefined} data-shadow={(props.shadow && !state.hidden) || undefined}
+    <div ref={windowHint} className="animate fade-in envim-grid" data-winid={props.gid !== 1 && winid > 0 ? winid : undefined} data-nomouse={state.nomouse || undefined} data-shadow={(props.shadow && !state.hidden) || undefined}
       style={{ ...props.style, ...(state.hidden ? { height: 0 } : {}) }} draggable={state.dragging}
       onMouseDown={state.dragging ? undefined : onMouseDown}
       onMouseMove={state.dragging ? undefined : onMouseMove}

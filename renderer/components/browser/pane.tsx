@@ -5,6 +5,7 @@ import type { BrowserTabCommand, IBrowserGroup, IBrowserTab } from "common/inter
 import { useApp } from "renderer/context/app";
 import { Emit, WorkspaceEmit } from "renderer/utils/emit";
 import { FocusProvider } from "renderer/context/focus";
+import { usePaneMode } from "renderer/context/paneMode";
 import { uiIcons } from "renderer/utils/icons";
 import { MenuComponent, MenuItemComponent } from "renderer/components/menu";
 import { useBrowserBounds } from "renderer/components/browser/bounds";
@@ -31,14 +32,11 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
   }, [tab.id]);
 
   const actions = useBrowserActions({
-    tab, shared, area, address, searchInput, search, command,
+    tab, owned: !!group.sessionId, shared, area, address, searchInput, search, command,
   });
 
   const onFocusNormal = React.useEffectEvent(() => actions.focusNormal());
   const onFound = React.useEffectEvent(({ x, y }: { x: number; y: number }) => actions.move(x, y));
-  const onReveal = React.useEffectEvent(() => {
-    if (actions.overPage) void command("selection", actions.selectionRect());
-  });
 
   React.useEffect(() => {
     const onPicked = (selected: string) => {
@@ -57,7 +55,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
     };
   }, [tab.id, workspaceId, shared, tab.url]);
 
-  const snapshot = useBrowserBounds(area, tab.id, viewport, tab.zoom, onReveal);
+  const snapshot = useBrowserBounds(area, tab.id, viewport, tab.zoom);
 
   function selectAll(event: React.FocusEvent<HTMLInputElement>) {
     event.currentTarget.select();
@@ -68,8 +66,8 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
   }
 
   const zoom = Math.round(tab.zoom * 100);
-  const frameColor = actions.visual ? "violet"
-    : !group.sessionId && tab.focused ? "blue" : undefined;
+  const mode = usePaneMode(area);
+  const frameColor = actions.picking ? "violet" : mode;
   return (
     <FocusProvider targets={[address, searchInput]} layer="primary">
       <Stack gap={0} pos="absolute" inset={0} bg="var(--mantine-color-body)">
@@ -87,7 +85,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
             <PasswordMenuComponent {...passwords} />
             <i style={{ paddingInline: 4 }}>{uiIcons.search}</i>
             <Box style={{ flex: "0 3 13em", minWidth: "5em" }}>
-              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); void command("find", searchInput.current?.value ?? "", true, actions.cursorRect()); actions.focusNormal(); }}>
+              <form style={{ width: "100%" }} onSubmit={event => { event.preventDefault(); void command("find", searchInput.current?.value ?? "", true, actions.cursorPoint()); actions.focusNormal(); }}>
                 <TextInput key={search} size="xs" ref={searchInput} onFocus={selectAll} onKeyDown={actions.onTextKey} defaultValue={search} />
               </form>
             </Box>

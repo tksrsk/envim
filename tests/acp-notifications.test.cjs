@@ -44,6 +44,7 @@ async function setup(t) {
   function load(name) {
     if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit, active: true }) };
     if (name === 'renderer/context/app') return { useApp: () => app };
+    if (name === 'renderer/context/paneMode') return { usePaneMode: () => undefined };
     if (name === 'renderer/utils/emit') return {
       Emit: { on: (event, handler) => globalHandlers.set(event, handler), off: event => globalHandlers.delete(event), share() {}, send() {} },
       WorkspaceEmit: class { constructor(workspaceId) { this.workspaceId = workspaceId; } send(...args) { sent.push([this.workspaceId, ...args]); } },

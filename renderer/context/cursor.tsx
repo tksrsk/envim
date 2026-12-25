@@ -3,21 +3,20 @@ import React from "react";
 import { useApp } from "renderer/context/app";
 
 type Point = { x: number; y: number };
-interface PageActions {
+export interface PageActions {
   area: HTMLElement;
+  owned: boolean;
+  shared: boolean;
   command: (...args: BrowserTabCommand) => Promise<unknown>;
-  cursorRect: () => Point & { width: number; height: number };
-  toggleSelection: (line: boolean, repeat: boolean) => void;
-  capture: (full: boolean) => void;
+  cursorPoint: () => Point;
+  click: (point: Point) => Promise<void>;
+  input: () => void;
   escape: () => void;
+  pick: () => void;
   find: (forward: boolean) => void;
-  edge: (top: boolean) => void;
-  open: () => void;
-  cycle: (offset: -1 | 1) => void;
   close: () => void;
   address: () => void;
   search: () => void;
-  focus: () => void;
 }
 
 function useCursorState() {
@@ -37,7 +36,7 @@ function useCursorState() {
 
   const cell = React.useMemo(() => ({ x, y, width, height }), [x, y, width, height]);
   function hit() {
-    const target = document.elementFromPoint(x, y);
+    const target = document.elementFromPoint(x + width / 2, y + height / 2);
     const browser = page.current;
     return { target, browser: browser?.area.contains(target) ? browser : undefined };
   }

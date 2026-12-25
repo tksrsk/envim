@@ -109,6 +109,7 @@ export function InputComponent({ input }: { input: React.RefObject<HTMLInputElem
   return (
     <div className="animate fade-in envim-input" data-shadow={(!state.busy && focused && state.cursor.shape === "block") || undefined} style={makeStyle()}>
       <input type="text" style={styles.input} ref={input} tabIndex={-1}
+        data-cmdline={mode?.short_name === "c" || undefined}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
       />

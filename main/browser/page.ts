@@ -13,9 +13,10 @@ export class BrowserPage {
   private devtoolWindow?: Electron.BrowserWindow;
   private login?: Function;
   private readonly id: number;
+  private bypass = false;
 
   constructor(private webContents: Electron.WebContents, private readonly openTab: (url: string) => void,
-    openPopup: (details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse, private readonly onFocusNormal: () => void) {
+    openPopup: (details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse, private readonly onFocusNormal: () => void, private readonly owned: () => boolean) {
     this.id = webContents.id;
     Dialogs.track(webContents);
     webContents.setWindowOpenHandler(openPopup);
@@ -28,6 +29,13 @@ export class BrowserPage {
     webContents.once("destroyed", this.onDestroyed);
     Emit.on(`browser:form:login:${this.id}`, this.onLoginReply);
     Emit.on(`browser:form:cert:${this.id}`, this.onCertReply);
+  }
+
+  // The Escape typed in normal mode has to get past onInput.
+  sendEscape() {
+    this.bypass = true;
+    this.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    this.bypass = false;
   }
 
   openDevtools() {
@@ -113,14 +121,14 @@ export class BrowserPage {
 
   private onInput = (e: Electron.Event, input: Electron.Input) => {
     if (input.isComposing) return;
-    const shortcut = normalShortcut({
+    const escape = !input.shift && !input.alt && !input.meta &&
+      (input.control ? input.code === "BracketLeft" : input.key === "Escape");
+    if (escape ? this.bypass || this.owned() : !normalShortcut({
       key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, metaKey: input.meta,
-    });
-    if (!shortcut) return;
+    })) return;
     e.preventDefault();
     if (input.type !== "keyDown" || input.isAutoRepeat) return;
     Bootstrap.win?.webContents.focus();
     this.onFocusNormal();
-    if (shortcut === "hints") Emit.send("app:ui-hints");
   }
 }

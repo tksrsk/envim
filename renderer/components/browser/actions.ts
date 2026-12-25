@@ -7,10 +7,11 @@ import { Emit } from "renderer/utils/emit";
 import { useFocus } from "renderer/context/focus";
 
 type InputRef = React.RefObject<HTMLInputElement | null>;
-type Anchor = { x: number; y: number; line: boolean };
+type Point = { x: number; y: number };
 
 interface Options {
   tab: IBrowserTab;
+  owned: boolean;
   shared: boolean;
   area: React.RefObject<HTMLDivElement | null>;
   address: InputRef;
@@ -19,19 +20,17 @@ interface Options {
   command: <T = unknown>(...command: BrowserTabCommand) => Promise<T>;
 }
 
-export function useBrowserActions({ tab, shared, area, address, searchInput, search, command }: Options) {
+export function useBrowserActions({ tab, owned, shared, area, address, searchInput, search, command }: Options) {
   const { cell, move: moveCursor, page, hit } = useCursor();
-  const [visual, setVisual] = React.useState<Anchor | "element">();
-  const anchor = shared || visual === "element" ? undefined : visual;
+  const [element, setElement] = React.useState(false);
   const { active, layers } = useFocus();
   const focused = !tab.focused && !!active && active === layers?.normal.current;
-  const [inside, setInside] = React.useState(false);
-  const picking = shared && visual === "element" && focused;
-  const overPage = focused && inside;
+  const inside = React.useRef(false);
+  const picking = shared && element && focused;
 
   React.useLayoutEffect(() => {
     if (!picking) return;
-    const stop = () => setVisual(undefined);
+    const stop = () => setElement(false);
     window.addEventListener("blur", stop);
     void command("picking", true);
     return () => {
@@ -41,36 +40,17 @@ export function useBrowserActions({ tab, shared, area, address, searchInput, sea
     };
   }, [picking, command]);
 
-  function cursorRect() {
-    const { width, height } = cell;
+  function cursorPoint() {
     const rect = area.current!.getBoundingClientRect();
-    const x = Math.max(0, Math.min(cell.x - rect.left, rect.width - width));
-    const y = Math.max(0, Math.min(cell.y - rect.top, rect.height - height));
-    return { x, y, width, height };
-  }
-
-  function selectionRect(start = anchor) {
-    const point = cursorRect();
-    if (!start) return point;
     return {
-      x: start.line ? 0 : Math.min(start.x, point.x),
-      y: Math.min(start.y, point.y),
-      width: start.line ? area.current?.clientWidth ?? 0 : Math.abs(point.x - start.x) + point.width,
-      height: Math.abs(point.y - start.y) + point.height,
+      x: Math.max(0, Math.min(cell.x + cell.width / 2 - rect.left, rect.width - 1)),
+      y: Math.max(0, Math.min(cell.y + cell.height / 2 - rect.top, rect.height - 1)),
     };
   }
 
-  function focusPage() {
-    if (shared) return;
-    if (layers) layers.last = address;
-    if (tab.url === "about:blank") address.current?.focus();
-    else void command("focus");
-  }
-
   function focusNormal() {
-    setVisual(undefined);
+    setElement(false);
     if (!layers || !area.current) return;
-    layers.last = address;
     layers.normal.current?.focus();
     if (!hit().browser) move(0, 0);
   }
@@ -82,13 +62,19 @@ export function useBrowserActions({ tab, shared, area, address, searchInput, sea
     focusNormal();
   }
 
+  // Centers the cursor cell on a point of the page area.
   function move(nextX: number, nextY: number) {
     const rect = area.current?.getBoundingClientRect();
     if (!rect) return;
     moveCursor({
-      x: Math.ceil(rect.left) + Math.max(0, Math.min(nextX, rect.width - cell.width)),
-      y: Math.ceil(rect.top) + Math.max(0, Math.min(nextY, rect.height - cell.height)),
+      x: Math.ceil(rect.left) + Math.max(0, Math.min(nextX - cell.width / 2, rect.width - cell.width)),
+      y: Math.ceil(rect.top) + Math.max(0, Math.min(nextY - cell.height / 2, rect.height - cell.height)),
     });
+  }
+
+  // Main moves the keyboard to the page when the click landed on a field.
+  async function click(point: Point) {
+    if (!await command<boolean>("cursor-click", point)) layers?.normal.current?.focus();
   }
 
   React.useLayoutEffect(() => {
@@ -96,41 +82,22 @@ export function useBrowserActions({ tab, shared, area, address, searchInput, sea
       if (!area.current) return;
       const detail = (event as CustomEvent<{ page?: PageHints }>).detail;
       detail.page = {
-        open: () => command<string[] | null>("cursor-hints", cursorRect()),
+        open: () => command<string[] | null>("cursor-hints", true),
         input: prefix => command("cursor-hints", prefix),
-        move,
+        click: point => {
+          move(point.x, point.y);
+          void click(point);
+        },
       };
     }
     document.addEventListener("envim:ui-hints", register);
     return () => document.removeEventListener("envim:ui-hints", register);
   }, [command, cell.width, cell.height]);
 
-  function toggleSelection(line: boolean, repeat: boolean) {
-    if (shared) {
-      if (!repeat) setVisual(picking ? undefined : "element");
-      return;
-    }
-    const { x, y } = cursorRect();
-    const next = anchor?.line === line ? undefined : { x, y, line };
-    setVisual(next);
-    void command("selection", next ? selectionRect(next) : cursorRect());
-  }
-
-  function capture(full: boolean) {
-    if (full) {
-      if (!anchor) void command("capture");
-    } else if (anchor) {
-      void command("capture", selectionRect());
-      setVisual(undefined);
-      void command("selection", cursorRect());
-    }
-  }
-
   function escape() {
-    if (picking) return setVisual(undefined);
-    if (!anchor) void command("send-escape");
-    setVisual(undefined);
-    void command("selection", cursorRect());
+    if (picking) return setElement(false);
+    if (owned) return;
+    void command("send-escape");
     void command(tab.loading ? "stop" : "stop-find");
   }
 
@@ -138,14 +105,10 @@ export function useBrowserActions({ tab, shared, area, address, searchInput, sea
     const element = area.current;
     if (!element) return;
     page.current = {
-      area: element, focus: focusPage, command, cursorRect, toggleSelection, capture, escape,
+      area: element, owned, shared, command, cursorPoint, click, escape,
+      input: () => tab.url === "about:blank" ? address.current?.focus() : void command("focus"),
+      pick: () => setElement(!picking),
       find: forward => void (search ? command("find", search, forward) : command("stop-find")),
-      edge: top => {
-        void command("scroll-edge", top ? "top" : "bottom");
-        move(cursorRect().x, top ? 0 : element.clientHeight);
-      },
-      open: () => void Emit.send("browser:open", ""),
-      cycle: offset => void Emit.send("browser:tabs:select", "tab", tab.id, offset),
       close: () => void Emit.send("browser:tabs:close", tab.id),
       address: () => address.current?.focus(),
       search: () => searchInput.current?.focus(),
@@ -155,13 +118,10 @@ export function useBrowserActions({ tab, shared, area, address, searchInput, sea
 
   React.useLayoutEffect(() => {
     const visible = focused && !!hit().browser;
-    setInside(visible);
-    if (visible) void command("cursor", { point: cursorRect(), selection: selectionRect() });
-    else if (inside) {
-      setVisual(undefined);
-      void command("selection", null);
-    }
+    if (visible) void command("cursor", cursorPoint());
+    else if (inside.current) setElement(false);
+    inside.current = visible;
   }, [focused, cell, command]);
 
-  return { overPage, visual: overPage && !!(picking || anchor), move, cursorRect, selectionRect, focusNormal, onTextKey };
+  return { picking, move, click, cursorPoint, focusNormal, onTextKey };
 }

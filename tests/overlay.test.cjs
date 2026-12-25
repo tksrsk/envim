@@ -8,14 +8,14 @@ const Module = require('node:module');
 function preload(file, ipcRenderer) {
   const mod = new Module(file, module);
   mod.require = name => name === 'electron' ? { ipcRenderer }
-    : name === 'common/overlay' ? preload('common/overlay.ts', ipcRenderer) : require(name);
+    : name.startsWith('common/') ? preload(`${name}.ts`, ipcRenderer) : require(name);
   mod._compile(ts.transpileModule(readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, file);
   return mod.exports;
 }
 
-test('native overlay scales host cells and labels, keeping guest selection in DIP', t => {
+test('native overlay scales host cells and labels, keeping guest picks in DIP', t => {
   const { window } = new JSDOM('<body></body>');
   global.window = window;
   global.document = window.document;
@@ -26,28 +26,25 @@ test('native overlay scales host cells and labels, keeping guest selection in DI
   preload('preload/overlay.ts', { on(name, fn) { assert.equal(name, 'envim:draw'); draw = fn; } });
   window.dispatchEvent(new window.Event('DOMContentLoaded'));
   const rect = { x: 24, y: 32, width: 8, height: 16 };
-  draw(null, { cursor: rect, selection: rect, hints: [{ label: 'a', x: 100, y: 200 }], zoom: 1.5 });
-  const [selection, pick, cursor, hints] = document.body.children;
+  draw(null, { cursor: rect, hints: [{ label: 'a', x: 100, y: 200 }], zoom: 1.5 });
+  const [pick, cursor, hints] = document.body.children;
   assert.ok(pick.hidden);
-  draw(null, { cursor: rect, selection: rect, pick: { area: rect, hover: rect, selected: rect, zoom: 2 },
+  draw(null, { cursor: rect, pick: { area: rect, hover: rect, selected: rect, zoom: 2 },
     hints: [{ label: 'a', x: 100, y: 200 }], zoom: 1.5 });
   assert.equal(pick.style.transform, 'translate(24px, 32px)');
   assert.equal(pick.firstChild.style.transform, 'translate(48px, 64px)');
   assert.match(pick.firstChild.style.outline, /dotted/);
   assert.match(pick.lastChild.style.outline, /solid/);
   assert.equal(cursor.style.transform, 'translate(36px, 48px)');
-  assert.equal(selection.style.transform, 'translate(24px, 32px)');
   assert.equal(cursor.style.width, '12px');
   assert.equal(cursor.style.height, '24px');
   assert.equal(cursor.style.outline, '');
-  for (const element of [cursor, selection]) {
-    assert.equal(element.style.transition, 'transform 100ms linear, width 100ms linear, height 100ms linear');
-    assert.equal(element.style.boxShadow, 'rgba(0, 0, 0, 0.2) 0px 0px 2px 2px');
-  }
+  assert.equal(cursor.style.transition, 'transform 100ms linear, width 100ms linear, height 100ms linear');
+  assert.equal(cursor.style.boxShadow, 'rgba(0, 0, 0, 0.2) 0px 0px 2px 2px');
   assert.equal(hints.textContent, 'a');
   assert.match(hints.firstChild.style.transform, /150px, 300px/);
-  draw(null, { cursor: null, selection: null, hints: [], zoom: 1 });
-  assert.ok(cursor.hidden && selection.hidden && !hints.children.length);
+  draw(null, { cursor: null, hints: [], zoom: 1 });
+  assert.ok(cursor.hidden && !hints.children.length);
 });
 
 test('browser hint coordinates go to the overlay and are cleared on scroll', t => {
@@ -59,7 +56,7 @@ test('browser hint coordinates go to the overlay and are cleared on scroll', t =
   document.elementFromPoint = () => button;
   const calls = [];
   const { elementHints } = preload('preload/browser/cursor.ts', { send: (...args) => calls.push(args) });
-  const start = () => elementHints({ width: 8, height: 16 }, 2);
+  const start = () => elementHints(true, 2);
   assert.deepEqual(start(), ['sa']);
   assert.deepEqual(calls.at(-1), ['envim:page-hints', [{ label: 'sa', x: 119, y: 79 }]]);
   assert.equal(document.querySelectorAll('[aria-hidden]').length, 0);
