@@ -66,7 +66,8 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
       onDragEnd={() => { draggingTab.current = undefined; }}
       style={{ flexShrink: 0, cursor: "pointer", overflow: "hidden", borderRadius: 6,
         border: `1px solid ${highlight ?? "var(--mantine-color-default-border)"}`,
-        background: selected ? "var(--mantine-primary-color-light)" : undefined,
+        backgroundColor: "var(--mantine-color-body)",
+        backgroundImage: selected ? "linear-gradient(var(--mantine-primary-color-light), var(--mantine-primary-color-light))" : undefined,
         boxShadow: highlight ? `0 0 0 1px ${highlight}` : undefined }}>
       {selected
         ? <Center h="100%" fz={24} c="var(--mantine-primary-color-light-color)" role="img" aria-label="Viewing"><i aria-hidden="true">󰈈</i></Center>
@@ -80,11 +81,12 @@ function ThumbnailComponent({ group, tab, selected, area }: { group: IBrowserGro
 }
 
 export function GroupTabsComponent({ group, tab }: { group: IBrowserGroup; tab: IBrowserTab }) {
+  const { sessionId } = useApp();
   const area = React.useRef<HTMLDivElement>(null);
 
   return (
     <Group gap={0} wrap="nowrap" pos="absolute" inset={0} align="stretch">
-      <Stack role="tablist" aria-label="Group tabs" aria-orientation="vertical"
+      <Stack className="browser-background" data-shared={group.sessionId ? group.sessionId === sessionId ? "current" : "other" : undefined} role="tablist" aria-label="Group tabs" aria-orientation="vertical"
         onKeyDown={event => {
           if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
           const tabs = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];

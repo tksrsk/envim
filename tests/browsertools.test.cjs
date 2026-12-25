@@ -378,6 +378,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   select('tab', 8);
   updateBounds(bounds, 8);
 
+  // macOS can keep reporting a shared page as focused, which must not block normal mode.
   const reported = id => state.browser.groups.flatMap(group => group.tabs).find(tab => tab.id === id).focused;
   guests[1].isFocused = () => true;
   tabs.publish();

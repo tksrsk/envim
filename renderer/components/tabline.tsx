@@ -21,6 +21,7 @@ interface TabItem {
   color?: string;
   font: string;
   glyph?: React.ReactNode;
+  shared?: "current" | "other";
   text: string;
   title?: string;
   onClick: React.MouseEventHandler;
@@ -81,8 +82,8 @@ export function TabsComponent({ items, onMove, onAdd, drop }: { items: TabItem[]
   return (
     <>
       <div style={{ display: "flex", minWidth: 0, overflowX: "auto", overflowY: "hidden" }}>
-        {items.map(({ key, active, badge, color, font, glyph, text, title, onClick, onClose }, i) => (
-          <div key={key} title={title} onClick={onClick} className="animate fade-in hover workspace-tab" data-active={active || undefined} draggable
+        {items.map(({ key, active, badge, color, font, glyph, shared, text, title, onClick, onClose }, i) => (
+          <div key={key} title={title} onClick={onClick} className="animate fade-in hover workspace-tab" data-active={active || undefined} data-shared={shared} draggable
             data-drop={target?.index === i ? target.side : undefined}
             onDragStart={() => { dragging.current = i; }}
             onDragOver={event => onDragOver(event, i)}
@@ -196,7 +197,9 @@ export function TablineComponent({ theme, ...props }: Props) {
     const single = group.tabs.length === 1;
     const text = (single ? first.title : group.name ?? (group.sessionId && sessionName(group.sessionId)) ?? first.title) || "New tab";
     return {
-      key: group.id, groupId: group.id, active: current?.id === group.id, text, title: text,
+      key: group.id, groupId: group.id, active: current?.id === group.id, text,
+      title: group.sessionId ? `${text} (shared with ${group.sessionId === sessionId ? "the agent" : "another agent session"})` : text,
+      shared: group.sessionId ? group.sessionId === sessionId ? "current" : "other" : undefined,
       font: group.sessionId ? uiIcons.agent : single ? "󰖟" : "󰓩",
       color: group.sessionId ? group.sessionId === sessionId ? "violet" : "dimmed" : undefined,
       glyph: single && !group.sessionId ? first.loading ? <Loader size="1em" /> : <TabFavicon key={first.favicon} src={first.favicon} /> : undefined,
