@@ -5,7 +5,7 @@ import { Emit } from "renderer/utils/emit";
 import { menuLayoutEvent, menuOverlaps } from "renderer/components/menu";
 
 export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, tabId: number,
-  viewport: IBrowserViewport | undefined, zoom: number, onReveal: () => void) {
+  viewport: IBrowserViewport | undefined, zoom: number) {
   const [snapshot, setSnapshot] = React.useState<{ tabId: number; image: string }>();
   const recapture = React.useRef<() => void>(undefined);
 
@@ -18,10 +18,8 @@ export function useBrowserBounds(slot: React.RefObject<HTMLDivElement | null>, t
     function send(rect: { x: number; y: number; width: number; height: number } | null) {
       const key = JSON.stringify(rect);
       if (last === key) return;
-      const reveal = last === "null" && rect;
       last = key;
       void Emit.send("browser:bounds:update", rect, tabId).then(() => rect && setSnapshot(undefined));
-      if (reveal) onReveal();
     }
     function capture(): Promise<void> {
       const { x, y, width, height } = element!.getBoundingClientRect();

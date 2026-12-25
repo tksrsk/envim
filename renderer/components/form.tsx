@@ -1,11 +1,10 @@
 import React from "react";
-import { Button, Checkbox, CloseButton, Group, Modal, NumberInput, PasswordInput, Radio, Stack, Text, TextInput } from "@mantine/core";
+import { Dialog } from "renderer/components/dialog";
+import { Button, Checkbox, CloseButton, Group, NumberInput, PasswordInput, Radio, Stack, Text, TextInput } from "@mantine/core";
 
-import { FocusProvider } from "renderer/context/focus";
 import { Emit, WorkspaceEmit } from "renderer/utils/emit";
 import { uiIcons } from "renderer/utils/icons";
 
-import { trackMenu } from "renderer/components/menu";
 
 import { IFormRequest, IFormValues, ISchema } from "common/schema";
 
@@ -197,26 +196,24 @@ function FormModalComponent({ opened, title, message, url, schema, values, actio
   }
 
   return (
-    <FocusProvider>
-      <Modal opened={opened} onClose={() => onReply()} title={title} centered>
-        <Stack ref={trackMenu} gap={8}>
-          {message && <Text size="xs" style={{ whiteSpace: "pre-wrap" }}>{message}</Text>}
-          {url && <Text size="xs" c="orange" title={url}>{URL.parse(url)?.host || url}</Text>}
-          <form onSubmit={onSubmit}>
-            <Stack gap={8}>
-              {schema && renderField(schema, data, setData, [])}
-              <Group grow gap={4}>
-                {actions.map(action => (
-                  <Button key={action.name} type={action.submit ? "submit" : "button"} value={action.action} variant="light" color={action.color} size="xs" title={action.name}
-                    leftSection={<i>{action.font}</i>} onClick={action.submit ? undefined : () => onReply(action.action)}>
-                    {action.name}
-                  </Button>
-                ))}
-              </Group>
-            </Stack>
-          </form>
-        </Stack>
-      </Modal>
-    </FocusProvider>
+    <Dialog opened={opened} onClose={() => onReply()} title={title} centered>
+      <Stack gap={8}>
+        {message && <Text size="xs" style={{ whiteSpace: "pre-wrap" }}>{message}</Text>}
+        {url && <Text size="xs" c="orange" title={url}>{URL.parse(url)?.host || url}</Text>}
+        <form onSubmit={onSubmit}>
+          <Stack gap={8}>
+            {schema && renderField(schema, data, setData, [])}
+            <Group grow gap={4}>
+              {actions.map(action => (
+                <Button key={action.name} type={action.submit ? "submit" : "button"} value={action.action} variant="light" color={action.color} size="xs" title={action.name}
+                  leftSection={<i>{action.font}</i>} onClick={action.submit ? undefined : () => onReply(action.action)}>
+                  {action.name}
+                </Button>
+              ))}
+            </Group>
+          </Stack>
+        </form>
+      </Stack>
+    </Dialog>
   );
 }

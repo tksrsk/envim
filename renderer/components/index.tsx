@@ -9,6 +9,7 @@ import { AppComponent } from "renderer/components/app";
 declare global {
   interface Window {
     envimIPC: {
+      overlay: (patch: Partial<import("common/overlay").OverlayState>) => void,
       on: (event: string, callback: (...args: any[]) => void) => void,
       send: <T>(event: string, ...args: any[]) => Promise<T>,
     };

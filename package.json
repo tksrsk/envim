@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "lint": "eslint .",
-    "build": "tsc && electron-vite build",
+    "build": "tsc -p tsconfig.node.json --noEmit --composite false && tsc -p tsconfig.web.json --noEmit --composite false && electron-vite build",
     "release": "electron-builder",
     "start": "electron-vite dev"
   },

@@ -222,82 +222,15 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
   assert.equal((await next.call('browser_tabs', { action: 'list' })).isError, true);
 });
 
-test('visual mode picks elements only while shared and captures ranges otherwise', async () => {
-  const { JSDOM } = require('jsdom');
-  const dom = new JSDOM('<div></div>');
-  const previous = global.window;
-  const previousDocument = global.document;
-  global.window = dom.window;
-  global.document = dom.window.document;
-  const React = require('react');
-  const { createRoot } = require('react-dom/client');
-  const { flushSync } = require('react-dom');
-  const root = createRoot(window.document.querySelector('div'));
-  const active = { focus() {} };
-  const { useCommandMode } = loadModule('renderer/components/browser/commandmode.ts', {
-    'renderer/context/app': { useApp: () => ({ grid: { col2X: () => 8, row2Y: () => 16 } }) },
-    'renderer/context/focus': { useFocus: () => ({ active }) },
-    'renderer/utils/emit': {},
-  });
-  const calls = [];
-  const command = async (...args) => { calls.push(args); };
-  let mode;
-  function Pane({ shared }) {
-    mode = useCommandMode({ shared, command, tab: {}, commandInput: { current: active }, area: { current: { clientWidth: 800, clientHeight: 600 } } });
-    return null;
-  }
-  const render = shared => flushSync(() => root.render(React.createElement(Pane, { shared })));
-  const press = key => flushSync(() => mode.onKeyDown({ key, nativeEvent: {}, preventDefault() {}, stopPropagation() {} }));
-  try {
-    render(true);
-    press('i');
-    assert.equal(mode.mode, 'command');
-    assert.deepEqual(calls, []);
-    for (const exit of [() => mode.focusCommand(), () => press('Escape'), () => press('v'), () => press('V'), () => window.dispatchEvent(new window.Event('blur'))]) {
-      press('v');
-      assert.equal(mode.mode, 'visual');
-      assert.deepEqual(calls.at(-1), ['picking', true]);
-      flushSync(exit);
-      assert.equal(mode.mode, 'command');
-      assert.deepEqual(calls.at(-1), ['picking', false]);
-    }
-    press('V');
-    press('Y');
-    assert.deepEqual(calls.at(-1), ['capture']);
-    for (const [key, x, y] of [['l', 8, 0], ['j', 8, 16], ['h', 0, 16], ['k', 0, 0]]) {
-      press(key);
-      const [action, { point }] = calls.at(-1);
-      assert.equal(action, 'cursor');
-      assert.deepEqual([point.x, point.y], [x, y]);
-      assert.equal(mode.mode, 'visual');
-    }
-    render(false);
-    assert.deepEqual(calls.at(-1), ['picking', false]);
-    press('v');
-    assert.equal(calls.at(-1)[0], 'selection');
-    press('y');
-    assert.equal(calls.at(-2)[0], 'capture');
-    press('i');
-    assert.deepEqual(calls.at(-1), ['focus']);
-  } finally {
-    root.unmount();
-    await new Promise(resolve => setImmediate(resolve));
-    dom.window.close();
-    if (previous === undefined) delete global.window;
-    else global.window = previous;
-  if (previousDocument === undefined) delete global.document;
-    else global.document = previousDocument;
-  }
-});
-
-test('shared picking highlights and marks the element at the current pointer position', () => {
+test('shared picking resolves and marks the element at the current pointer position', () => {
   const { JSDOM } = require('jsdom');
   const { window } = new JSDOM('<button id="first"><svg><path></path></svg></button><button id="second"></button><svg id="standalone"><path></path></svg>', { runScripts: 'outside-only' });
   const { outputText } = ts.transpileModule(readFileSync(path.resolve(__dirname, '../preload/browser/pick.ts'), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
-  new Function('exports', 'document', 'Element', 'HTMLElement', outputText)(exports, window.document, window.Element, window.HTMLElement);
+  new Function('exports', 'document', 'Element', 'HTMLElement', 'require', 'requestAnimationFrame', outputText)(
+    exports, window.document, window.Element, window.HTMLElement, () => ({ ipcRenderer: { send() {} } }), () => 0);
 
   try {
     const first = window.document.querySelector('#first');
@@ -309,7 +242,7 @@ test('shared picking highlights and marks the element at the current pointer pos
     const pick = (point, token) => exports.pick(point, token);
 
     assert.equal(pick(point), false);
-    assert.equal(first.hasAttribute('data-envim-picking'), true);
+    assert.equal(first.hasAttribute('data-envim-picking'), false);
 
     hit = second;
     assert.equal(pick(point, 'first-pick'), true);
@@ -326,9 +259,9 @@ test('shared picking highlights and marks the element at the current pointer pos
     pick(null);
     assert.equal(window.document.querySelectorAll('[data-envim-picking]').length, 0);
     assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
-    assert.match(window.getComputedStyle(standalone).outline, /\bsolid\b/);
+    assert.doesNotMatch(window.getComputedStyle(standalone).outline, /\bsolid\b/);
     assert.doesNotMatch(window.getComputedStyle(second).outline, /\bsolid\b/);
-    exports.pick(null, undefined, true);
+    exports.pick(null, undefined, 'clear');
     assert.equal(window.document.querySelector('style'), null);
     assert.equal(standalone.hasAttribute('data-envim-pick-current'), false);
     assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
@@ -341,6 +274,8 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   const handlers = new Map();
   let state = { workspaceId: 'workspace', workspaces: [], browser: { groups: [] } };
   const picks = [];
+  const calls = [];
+  let result = true;
   const events = [];
   const guests = [];
   const views = [];
@@ -356,6 +291,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
       constructor() {
         this.webContents = Object.assign(createTab('about:blank'), {
           id: guests.length + 7,
+          ipc: new (require("node:events").EventEmitter)(),
           isFocused: () => false,
           getZoomLevel: () => 0,
           getZoomFactor: () => 1,
@@ -375,7 +311,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
       setVisible() {}
       setBackgroundColor() {}
     } },
-    'main/bootstrap': { Bootstrap: { win: {
+    'main/bootstrap': { Bootstrap: { overlay: { pick() {}, hints() {} }, win: {
       isDestroyed: () => false,
       contentView: { children: [], addChildView() {}, removeChildView() {} },
       webContents: { getZoomFactor: () => 1, focus() {} },
@@ -384,6 +320,12 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     'main/browser/page': { BrowserPage: class {} },
     'main/browser/passwords': { watchPasswords() {} },
     'main/browser/preload': { callPage: async (_, method, point, token) => {
+      calls.push(method);
+      if (method === 'clickResult') {
+        if (result instanceof Error) throw result;
+        return result;
+      }
+      if (method === 'scrollSize') return 300;
       if (method === 'pick') picks.push({ point, token });
       return !!token;
     } },
@@ -436,12 +378,19 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   select('tab', 8);
   updateBounds(bounds, 8);
 
-  // The shield always intercepts clicks, but picking requires shared visual mode.
+  const reported = id => state.browser.groups.flatMap(group => group.tabs).find(tab => tab.id === id).focused;
+  guests[1].isFocused = () => true;
+  tabs.publish();
+  assert.equal(reported(8), false);
+  guests[1].isFocused = () => false;
+  tabs.publish();
+
+  // The shield always intercepts clicks, but picking requires picking to be on.
   const mouse = type => guests[2].emit('before-mouse-event', { preventDefault() {} }, { type, button: 'left', x: 23, y: 10 });
   const picking = enabled => handlers.get('browser:tab:command')(8, 'picking', enabled);
   mouse('mouseMove');
   mouse('mouseDown');
-  assert.equal(events.at(-1), 'browser:mode:command:8');
+  assert.equal(events.at(-1), 'browser:focus-normal:8');
   assert.equal(picks.length, 0);
   picking(true);
   mouse('mouseMove');
@@ -465,6 +414,62 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   mouse('mouseDown');
   assert.equal(picks.filter(pick => pick.token).length, 2);
   assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 1);
+  group.owner = owner;
+
+  const command = handlers.get('browser:tab:command');
+  const point = { x: 48, y: 32, width: 8, height: 16 };
+  const before = picks.length;
+  guests[1].getZoomFactor = () => 2;
+  command(8, 'cursor', point);
+  command(8, 'cursor-click', point);
+  assert.equal(picks.length, before);
+  picking(true);
+  assert.deepEqual(picks.at(-1).point, { x: 24, y: 16 });
+  point.x += 8;
+  command(8, 'cursor', point);
+  assert.deepEqual(picks.at(-1).point, { x: 28, y: 16 });
+  command(8, 'cursor-click', point);
+  assert.ok(picks.at(-1).token);
+  assert.deepEqual(picks.at(-1).point, { x: 28, y: 16 });
+  command(8, 'cursor-click', point);
+  await Promise.resolve();
+  assert.equal(picks.length, before + 3);
+  assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 2);
+  guests[1].getZoomFactor = () => 1;
+
+  // Agent tabs get no input from the keyboard; an unshared tab does.
+  select('tab', 8);
+  const sent = [];
+  guests[1].sendInputEvent = event => sent.push(event);
+  guests[1].focus = () => sent.push('focus');
+  picking(false);
+  for (const args of [['cursor', point], ['cursor-click', point], ['scroll', { direction: 'j', point }],
+    ['scroll-edge', { edge: 'top', point }], ['send-escape']]) await command(8, ...args);
+  assert.deepEqual(sent, []);
+  group.owner = undefined;
+  calls.length = 0;
+  assert.equal(await command(8, 'cursor-click', { x: 20, y: 10 }), true);
+  assert.deepEqual(calls, ['armClick', 'clickResult']);
+  assert.deepEqual(sent.map(event => event.type ?? event), ['mouseMove', 'mouseDown', 'mouseUp', 'focus']);
+  assert.ok(sent.slice(0, 3).every(event => event.x === 20 && event.y === 10));
+  for (const failure of [false, new Error('The page did not respond.')]) {
+    result = failure;
+    sent.length = 0;
+    assert.equal(await command(8, 'cursor-click', { x: 20, y: 10 }), false);
+    assert.equal(sent.includes('focus'), false);
+  }
+  // Enter leaves the keyboard in the page whatever it clicks, without asking the page.
+  sent.length = 0;
+  calls.length = 0;
+  assert.equal(await command(8, 'cursor-click', { x: 20, y: 10, enter: true }), true);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(sent.map(event => event.type ?? event), ['mouseMove', 'mouseDown', 'mouseUp', 'focus']);
+  sent.length = 0;
+  assert.equal(await command(8, 'cursor-click', { x: 900, y: 10, enter: true }), false);
+  assert.deepEqual(sent, []);
+  sent.length = 0;
+  await command(8, 'scroll', { direction: 'd', point });
+  assert.deepEqual([sent[0].type, sent[0].deltaY], ['mouseWheel', -150]);
   group.owner = owner;
 
   assert.equal(guests[1].subscribed, true);

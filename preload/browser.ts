@@ -1,11 +1,10 @@
 import { ipcRenderer } from "electron";
 
-import { elementHints, placeCaret, scrollDelta, scrollEdge, snapshotScroll } from "./browser/cursor";
+import { armClick, clickResult, elementHints, placeCaret, scrollDelta, scrollEdge, scrollSize, snapshotScroll } from "./browser/cursor";
 import { fillPassword, setPasswordCount, watchPasswordFields } from "./browser/passwords";
 import { pick } from "./browser/pick";
-import { paintSelection } from "./browser/selection";
 
-const api = { elementHints, placeCaret, snapshotScroll, scrollDelta, scrollEdge, pick, paintSelection, fillPassword, setPasswordCount, watchPasswordFields };
+const api = { elementHints, placeCaret, snapshotScroll, scrollDelta, scrollEdge, scrollSize, armClick, clickResult, pick, fillPassword, setPasswordCount, watchPasswordFields };
 
 export type PageApi = typeof api;
 

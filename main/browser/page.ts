@@ -1,3 +1,4 @@
+import { normalShortcut } from "common/normalKeys";
 import * as Electron from "electron";
 import { lookup } from "dns";
 
@@ -10,12 +11,12 @@ import { Dialogs } from "main/browser/mcp/dialogs";
 export class BrowserPage {
   private ignoreCertErrorHost: string[] = [];
   private devtoolWindow?: Electron.BrowserWindow;
-  private focused = false;
   private login?: Function;
   private readonly id: number;
+  private bypass = false;
 
   constructor(private webContents: Electron.WebContents, private readonly openTab: (url: string) => void,
-    openPopup: (details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse, private readonly onCommandMode: () => void) {
+    openPopup: (details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse, private readonly onFocusNormal: () => void, private readonly owned: () => boolean) {
     this.id = webContents.id;
     Dialogs.track(webContents);
     webContents.setWindowOpenHandler(openPopup);
@@ -25,11 +26,15 @@ export class BrowserPage {
     webContents.on("will-prevent-unload", this.onUnload);
     webContents.on("context-menu", this.onContextMenu);
     webContents.on("before-input-event", this.onInput);
-    webContents.on("focus", () => { this.focused = true; });
-    webContents.on("blur", () => { this.focused = false; });
     webContents.once("destroyed", this.onDestroyed);
     Emit.on(`browser:form:login:${this.id}`, this.onLoginReply);
     Emit.on(`browser:form:cert:${this.id}`, this.onCertReply);
+  }
+
+  sendEscape() {
+    this.bypass = true;
+    this.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    this.bypass = false;
   }
 
   openDevtools() {
@@ -114,14 +119,15 @@ export class BrowserPage {
   }
 
   private onInput = (e: Electron.Event, input: Electron.Input) => {
-    switch (input.key) {
-      case "Escape":
-        if (this.focused) {
-          e.preventDefault();
-          Bootstrap.win?.webContents.focus();
-          this.onCommandMode();
-        }
-        break;
-    }
+    if (input.isComposing) return;
+    const escape = !input.shift && !input.alt && !input.meta &&
+      (input.control ? input.code === "BracketLeft" : input.key === "Escape");
+    if (escape ? this.bypass || this.owned() : !normalShortcut({
+      key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, metaKey: input.meta,
+    })) return;
+    e.preventDefault();
+    if (input.type !== "keyDown" || input.isAutoRepeat) return;
+    Bootstrap.win?.webContents.focus();
+    this.onFocusNormal();
   }
 }

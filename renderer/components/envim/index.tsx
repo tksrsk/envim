@@ -5,6 +5,7 @@ import { IWindow, IHighlight } from "common/interface";
 import { EditorProvider } from "renderer/context/editor";
 import { useWorkspace } from "renderer/context/workspace";
 import { FocusProvider } from "renderer/context/focus";
+import { usePaneMode } from "renderer/context/paneMode";
 
 import { useApp } from "renderer/context/app";
 
@@ -48,6 +49,19 @@ const styles: { [k: string]: React.CSSProperties } = {
   offscreen: { position: "fixed", top: 0, left: "-200vw" },
 };
 
+function EditorModeComponent({ frame, disabled }: { frame: React.RefObject<HTMLDivElement | null>; disabled: boolean }) {
+  const mode = usePaneMode(frame, disabled);
+
+  React.useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element || !mode) return;
+    element.setAttribute("data-mode", mode);
+    return () => element.removeAttribute("data-mode");
+  }, [frame, mode]);
+
+  return null;
+}
+
 export function EnvimComponent(props: Props) {
   const [state, setState] = React.useState<States>({ grids: {} });
   const { active, emit, highlights } = useWorkspace();
@@ -57,6 +71,7 @@ export function EnvimComponent(props: Props) {
   const editor = { width: col2X(x2Col(props.main.width - acp.width - 8)), height: row2Y(y2Row(props.main.height - 8)) };
   const timer: React.RefObject<number> = React.useRef<number>(0);
   const editorInput = React.useRef<HTMLInputElement>(null);
+  const frame = React.useRef<HTMLDivElement>(null);
   const browser = mode === "browser";
 
   React.useEffect(() => {
@@ -70,10 +85,6 @@ export function EnvimComponent(props: Props) {
       emit.off("neovim:ui:window:position", onNeovimUiWindowPosition);
     };
   }, []);
-
-  React.useEffect(() => {
-    active && !browser && editorInput.current?.focus();
-  }, [browser]);
 
   React.useEffect(() => {
     emit.send("neovim:ui:resize", 0, x2Col(editor.width), y2Row(editor.height));
@@ -106,7 +117,7 @@ export function EnvimComponent(props: Props) {
 
         if (status === "delete") {
           delete(grids[gid]);
-        } else if (grids[gid]?.revision !== revision || JSON.stringify(curr) !== JSON.stringify(next)) {
+        } else if (grids[gid]?.revision !== revision || grids[gid]?.winid !== winid || grids[gid]?.focusable !== focusable || JSON.stringify(curr) !== JSON.stringify(next)) {
           grids[gid] = { gid, revision, winid, order, focusable, focus, shadow, type, style: next };
         }
 
@@ -125,7 +136,7 @@ export function EnvimComponent(props: Props) {
   }
 
   return (
-    <FocusProvider delegate={active && !browser}>
+    <FocusProvider targets={[editorInput]} layer={active && !browser ? "primary" : undefined}>
       <EditorProvider>
         <div style={active ? undefined : styles.offscreen} inert={!active} onMouseUp={onMouseUp}>
           <NeovimTablineComponent onFocusEditor={focusEditor} />
@@ -135,12 +146,13 @@ export function EnvimComponent(props: Props) {
                 "--envim-editor-font-size": `${font.size}px`,
                 "--envim-editor-line-height": `${font.height}px`,
               } as React.CSSProperties}>
-                <div className="envim-row envim-frame" style={{ ...editor, zIndex: 0, ...(browser ? styles.backstage : {}) }}>
+                <div ref={frame} className="envim-row envim-frame" style={{ ...editor, zIndex: 0, ...(browser ? styles.backstage : {}) }}>
                   { Object.values(state.grids).sort((a, b) => a.order - b.order).map(grid => (
-                    <EditorComponent key={grid.gid} {...grid} font={font} />
+                    <EditorComponent key={grid.gid} {...grid} font={font} editorInput={browser ? undefined : editorInput} />
                   )) }
                   <PopupmenuComponent />
                   <InputComponent input={editorInput} />
+                  <EditorModeComponent frame={frame} disabled={browser || !active} />
                 </div>
                 <CmdlineComponent />
                 <MessagesComponent />

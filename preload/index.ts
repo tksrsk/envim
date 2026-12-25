@@ -30,4 +30,7 @@ const send = async (event: string, ...args: any[]) => {
   }
 };
 
-Electron.contextBridge.exposeInMainWorld("envimIPC", { on, send });
+Electron.contextBridge.exposeInMainWorld("envimIPC", {
+  on, send,
+  overlay: (patch: unknown) => Electron.ipcRenderer.send("envim:overlay", patch),
+});

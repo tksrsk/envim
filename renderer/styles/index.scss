@@ -306,6 +306,10 @@ $envim-shadow: rgba(0, 0, 0, 0.2) 0 0 2px 2px;
 
 .envim-frame {
   box-shadow: 0 0 0 1px var(--mantine-color-default-border), 0 0 0 100vmax var(--mantine-color-body);
+
+  &[data-mode="green"] {
+    box-shadow: 0 0 0 1px var(--mantine-color-green-filled), 0 0 0 100vmax var(--mantine-color-body);
+  }
 }
 
 .envim-cmdline, .envim-input, .envim-pum {

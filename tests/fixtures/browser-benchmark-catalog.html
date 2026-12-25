@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Envim: Outdoor Catalog Benchmark</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px system-ui, sans-serif; color: #172b25; background: #f1f5f3; }
+  header, footer { padding: 20px 5vw; background: #18392d; color: white; }
+  header a, footer a { color: inherit; margin-right: 16px; }
+  main { margin: 32px auto; width: 90%; max-width: 1280px; }
+  form { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin-bottom: 20px; }
+  label { display: grid; gap: 6px; }
+  input, select, button { font: inherit; padding: 7px 10px; }
+  button { cursor: pointer; }
+  ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 16px; padding: 0; }
+  li { list-style: none; }
+  article { height: 100%; padding: 14px; border-radius: 10px; background: white; }
+  article img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  article h2 { margin: 10px 0; font-size: 1.1rem; }
+  article p { margin: 8px 0; }
+  dialog { width: min(440px, 90%); padding: 24px; border: 1px solid #18392d; }
+  dialog img { width: 100%; height: auto; }
+</style>
+<body>
+<header>
+  <nav aria-label="Primary">
+    <a href="#catalog">Catalog</a>
+    <a href="#filters">Filters</a>
+    <a href="#help">Help</a>
+  </nav>
+</header>
+<main id="catalog">
+  <h1>Outdoor equipment catalog</h1>
+  <form id="filters">
+    <label>Search products <input name="query" type="search"></label>
+    <label>Category <select name="category"><option value="">All categories</option></select></label>
+    <button type="submit">Apply filters</button>
+  </form>
+  <p id="summary" role="status"></p>
+  <ul id="products" aria-label="Products"></ul>
+  <p role="status">Items in cart: <output id="cart-count">0</output></p>
+</main>
+<footer id="help"><a href="#catalog">Back to catalog</a></footer>
+<dialog aria-labelledby="detail-title">
+  <h2 id="detail-title"></h2>
+  <img id="detail-image" width="320" height="180">
+  <p id="detail-description"></p>
+  <form method="dialog">
+    <button value="add">Add to cart</button>
+    <button value="close">Close</button>
+  </form>
+</dialog>
+<script>
+  const categories = [
+    ["Backpacks", "Trail Backpack", "#285c48", "M124 61h72v76h-72z"],
+    ["Tents", "Summit Tent", "#815233", "M97 137l63-82 63 82z"],
+    ["Lighting", "Camp Lantern", "#405884", "M135 59h50v80h-50z"],
+    ["Cookware", "Field Cookset", "#7b4450", "M110 86h100v49H110z"],
+    ["Footwear", "Ridge Boots", "#505b39", "M108 67h57v32h44v39H108z"],
+    ["Bottles", "River Bottle", "#346270", "M142 52h36v17h11v69h-58V69h11z"],
+  ];
+  const products = Array.from({ length: 240 }, (_, index) => {
+    const [category, label, color, silhouette] = categories[index % categories.length];
+    return {
+      category, name: `${label} ${String(index + 1).padStart(3, "0")}`,
+      description: `Weather-ready ${label.toLowerCase()} for day trips and overnight routes.`,
+      price: `$${(24 + index * 1.25).toFixed(2)}`,
+      stock: index % 7 === 6 ? "Low stock" : "In stock",
+      color, silhouette, index,
+    };
+  });
+
+  function thumbnail({ color, silhouette, index }) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext("2d");
+    context.fillStyle = color;
+    context.fillRect(0, 0, 320, 180);
+    context.fillStyle = "rgba(255,255,255,.18)";
+    context.beginPath();
+    context.arc(70 + index % 80, 58, 44, 0, 2 * Math.PI);
+    context.fill();
+    context.fillStyle = "#f3ebd7";
+    context.fill(new Path2D(silhouette));
+    return canvas.toDataURL("image/png");
+  }
+
+  const form = document.getElementById("filters");
+  const list = document.getElementById("products");
+  const summary = document.getElementById("summary");
+  const dialog = document.querySelector("dialog");
+  const detailImage = document.getElementById("detail-image");
+  const cart = document.getElementById("cart-count");
+  let cartCount = 0;
+  for (const [category] of categories) form.elements.category.add(new Option(category, category));
+
+  const cards = products.map(product => {
+    const item = document.createElement("li");
+    item.innerHTML = `<article><img width="320" height="180" alt="${product.name} product image"><h2>${product.name}</h2><p>${product.category}</p><p>${product.description}</p><p>${product.price} · ${product.stock}</p><button type="button" aria-label="View details for ${product.name}">View details</button></article>`;
+    const image = item.querySelector("img");
+    image.src = thumbnail(product);
+    item.querySelector("button").addEventListener("click", () => {
+      document.getElementById("detail-title").textContent = product.name;
+      document.getElementById("detail-description").textContent = product.description;
+      detailImage.src = image.src;
+      detailImage.alt = image.alt;
+      dialog.returnValue = "";
+      dialog.showModal();
+    });
+    return item;
+  });
+
+  function render() {
+    const query = form.elements.query.value.trim().toLowerCase();
+    const category = form.elements.category.value;
+    const matches = cards.filter((_, index) => {
+      const product = products[index];
+      return (!category || product.category === category) && product.name.toLowerCase().includes(query);
+    });
+    list.replaceChildren(...matches);
+    summary.textContent = matches.length === 1 ? "1 product found" : `${matches.length} products found`;
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    render();
+  });
+  dialog.querySelector("form").addEventListener("submit", event => {
+    if (event.submitter?.value === "add") cart.value = String(++cartCount);
+  });
+  render();
+</script>
+</body>
+</html>

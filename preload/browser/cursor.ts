@@ -1,12 +1,15 @@
+import { ipcRenderer } from "electron";
+import { isEditable } from "common/normalKeys";
+import { findScrollable } from "common/scroll";
+
 type Point = { x: number; y: number };
 
 let hintInput: ((prefix: string | null) => Point | null) | undefined;
 let findScroll: Map<Element, [number, number]> | undefined;
+let clicked: Promise<boolean> | undefined;
 
-export function elementHints(cursor: Point & { width: number; height: number } | string | null, zoom: number) {
-  if (typeof cursor === "string" || cursor === null) {
-    return hintInput?.(cursor) ?? null;
-  }
+export function elementHints(request: string | true | null, zoom: number) {
+  if (request !== true) return hintInput?.(request) ?? null;
   hintInput?.(null);
   const selector = [
     "a[href]", "button", "input:not([type=hidden])", "select", "textarea", "summary",
@@ -14,8 +17,8 @@ export function elementHints(cursor: Point & { width: number; height: number } |
     '[role="button"]', '[role="link"]', '[role="checkbox"]', '[role="radio"]', '[role="switch"]',
   ].join(",");
   const scale = zoom * (window.visualViewport?.scale || 1);
-  const maxX = Math.floor((window.visualViewport?.width ?? window.innerWidth) * scale) - cursor.width;
-  const maxY = Math.floor((window.visualViewport?.height ?? window.innerHeight) * scale) - cursor.height;
+  const maxX = Math.floor((window.visualViewport?.width ?? window.innerWidth) * scale);
+  const maxY = Math.floor((window.visualViewport?.height ?? window.innerHeight) * scale);
   const elements = Array.from(document.querySelectorAll(selector));
 
   function points(element: Element) {
@@ -23,8 +26,8 @@ export function elementHints(cursor: Point & { width: number; height: number } |
     return Array.from(element.getClientRects()).flatMap(rect => {
       const left = Math.max(0, Math.ceil(rect.left * scale));
       const top = Math.max(0, Math.ceil(rect.top * scale));
-      const right = Math.min(maxX, Math.ceil(rect.right * scale) - 1);
-      const bottom = Math.min(maxY, Math.ceil(rect.bottom * scale) - 1);
+      const right = Math.min(maxX, Math.ceil(rect.right * scale)) - 1;
+      const bottom = Math.min(maxY, Math.ceil(rect.bottom * scale)) - 1;
       if (left > right || top > bottom) return [];
       const x = Math.floor((left + right) / 2);
       const y = Math.floor((top + bottom) / 2);
@@ -46,27 +49,20 @@ export function elementHints(cursor: Point & { width: number; height: number } |
   }).slice(0, alphabet.length ** 2);
   if (!targets.length) return [];
 
-  const host = document.createElement("div");
-  host.setAttribute("aria-hidden", "true");
-  host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none";
-  const root = host.attachShadow({ mode: "closed" });
   const hints = targets.map((point, index) => {
-    const label = targets.length <= alphabet.length ? alphabet[index]
-      : alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length];
-    const marker = document.createElement("span");
-    marker.textContent = label;
-    marker.style.cssText = "position:absolute;font:bold 12px/16px monospace;color:#211900;" +
-      "background:#ffdf60;border:1px solid #704d00;border-radius:3px;padding:0 3px;white-space:nowrap";
-    marker.style.left = "clamp(0px, " + point.x / scale + "px, calc(100% - 24px))";
-    marker.style.top = "clamp(0px, " + point.y / scale + "px, calc(100% - 18px))";
-    root.append(marker);
-    return { ...point, label, marker };
+    const label = "s" + (targets.length <= alphabet.length ? alphabet[index]
+      : alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length]);
+    return { ...point, label };
   });
+  function draw(prefix: string) {
+    ipcRenderer.send("envim:page-hints", hints.filter(hint => hint.label.startsWith(prefix))
+      .map(({ label, x, y }) => ({ label: label.slice(prefix.length), x, y })));
+  }
   const controller = new AbortController();
   const options = { capture: true, signal: controller.signal };
   function close() {
     controller.abort();
-    host.remove();
+    ipcRenderer.send("envim:page-hints", []);
     hintInput = undefined;
   }
   window.addEventListener("scroll", close, options);
@@ -75,18 +71,17 @@ export function elementHints(cursor: Point & { width: number; height: number } |
   window.visualViewport?.addEventListener("resize", close, options);
   hintInput = prefix => {
     const target = hints.find(hint => hint.label === prefix);
-    if (prefix && !target && host.isConnected && hints.some(hint => hint.label.startsWith(prefix))) {
-      for (const hint of hints) hint.marker.hidden = !hint.label.startsWith(prefix);
+    if (prefix && !target && hints.some(hint => hint.label.startsWith(prefix))) {
+      draw(prefix);
       return null;
     }
-    const connected = host.isConnected;
     close();
-    if (target && connected && points(target.element).some(point => point.x === target.x && point.y === target.y)) {
+    if (target && points(target.element).some(point => point.x === target.x && point.y === target.y)) {
       return { x: target.x, y: target.y };
     }
     return null;
   };
-  document.documentElement.append(host);
+  draw("");
   return hints.map(hint => hint.label);
 }
 
@@ -119,6 +114,38 @@ export async function scrollDelta(zoom: number) {
   return { x: delta.x * scale, y: delta.y * scale };
 }
 
-export function scrollEdge(edge: "top" | "bottom") {
-  window.scrollTo(0, edge === "top" ? 0 : document.documentElement.scrollHeight);
+function scrollTarget(point: Point, zoom: number, sign: number) {
+  const scale = zoom * (window.visualViewport?.scale || 1);
+  return findScrollable(document.elementFromPoint(point.x / scale, point.y / scale), "y", sign);
+}
+
+export function scrollSize(point: Point, direction: "u" | "d", zoom: number) {
+  const element = scrollTarget(point, zoom, direction === "u" ? -1 : 1);
+  return (element?.clientHeight || window.innerHeight) * zoom * (window.visualViewport?.scale || 1);
+}
+
+export function scrollEdge(edge: "top" | "bottom", point: Point, zoom: number) {
+  const element = scrollTarget(point, zoom, edge === "top" ? -1 : 1);
+  const top = edge === "top" ? 0 : (element ?? document.documentElement).scrollHeight;
+  (element ?? window).scrollTo({ top, behavior: "smooth" });
+}
+
+export function armClick() {
+  clicked = new Promise(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener("mouseup", done, true);
+      requestAnimationFrame(() => {
+        let active = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        resolve(isEditable(active));
+      });
+    };
+    window.addEventListener("mouseup", done, true);
+    const timer = setTimeout(done, 300);
+  });
+}
+
+export function clickResult() {
+  return clicked ?? false;
 }

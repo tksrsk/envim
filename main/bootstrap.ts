@@ -3,12 +3,15 @@ import { join } from "path";
 import { existsSync } from "fs";
 import { lookup } from "mime-types";
 
+import { CursorOverlay } from "main/overlay";
 import { Emit } from "main/emit";
 
 export class Bootstrap {
+  static overlay: CursorOverlay;
   static win?: Electron.BrowserWindow;
 
   constructor() {
+    if (process.platform === "linux") Electron.app.commandLine.appendSwitch("ozone-platform", "x11");
     Electron.Menu.setApplicationMenu(
       Electron.Menu.buildFromTemplate([
         { role: "editMenu", visible: true }
@@ -18,6 +21,18 @@ export class Bootstrap {
     Electron.app.on("ready", this.onReady);
     Electron.app.on("activate", this.onActivate);
     Electron.app.on("window-all-closed", this.onQuit);
+    Emit.on("app:click", this.onAppClick);
+  }
+
+  private onAppClick = (x: number, y: number, leave?: boolean) => {
+    const page = Bootstrap.win?.webContents;
+    if (!page || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const zoom = page.getZoomFactor();
+    const point = { x: Math.round(x * zoom), y: Math.round(y * zoom) };
+    if (leave) page.sendInputEvent({ type: "mouseLeave", ...point });
+    page.sendInputEvent({ type: "mouseMove", ...point });
+    page.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
+    page.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
   }
 
   private onReady = () => {
@@ -49,6 +64,7 @@ export class Bootstrap {
       },
     });
 
+    Bootstrap.overlay = new CursorOverlay(Bootstrap.win);
     Bootstrap.win.maximize();
     Bootstrap.win.loadFile(join(__dirname, "../renderer/index.html"));
     Bootstrap.win.on("closed", this.onQuit);

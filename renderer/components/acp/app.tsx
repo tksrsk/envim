@@ -1,6 +1,7 @@
 import * as McpAppBridge from "@modelcontextprotocol/ext-apps/app-bridge";
 import React from "react";
-import { Anchor, Modal } from "@mantine/core";
+import { Dialog } from "renderer/components/dialog";
+import { Anchor } from "@mantine/core";
 
 import { IMcpApp, INotification } from "common/interface";
 
@@ -187,9 +188,9 @@ export function McpAppsComponent({ sessionId, apps, activeId, setActiveId }: Ret
   return apps.map(app => (
     <React.Fragment key={app.id}>
       <Anchor component="button" c="violet" fz="inherit" ta="left" truncate onClick={() => setActiveId(app.id)}>{`${app.server} / ${app.tool}`}</Anchor>
-      <Modal opened={activeId === app.id} onClose={onClose} size="90vw" title={`${app.server} / ${app.tool}`} centered keepMounted styles={modalStyles}>
+      <Dialog opened={activeId === app.id} onClose={onClose} size="90vw" title={`${app.server} / ${app.tool}`} centered keepMounted styles={modalStyles}>
         <McpAppFrame app={app} sessionId={sessionId} onClose={onClose} />
-      </Modal>
+      </Dialog>
     </React.Fragment>
   ));
 }

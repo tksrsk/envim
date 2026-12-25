@@ -12,7 +12,7 @@ export default defineConfig({
   preload: {
     build: {
       lib: {
-        entry: { index: "preload/index.ts", browser: "preload/browser.ts" },
+        entry: { index: "preload/index.ts", browser: "preload/browser.ts", overlay: "preload/overlay.ts" },
       }
     }
   },

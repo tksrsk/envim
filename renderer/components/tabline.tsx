@@ -221,7 +221,7 @@ export function TablineComponent({ theme, ...props }: Props) {
 
   return (
     <div className="envim-tabline" style={props}>
-      <ActionIcon onClick={toggleSurface}><img src={envimIconUrl} alt="" style={{ width: "1.45em", height: "1.45em" }} /></ActionIcon>
+      <ActionIcon data-hint-key="a" aria-label={mode === "editor" ? "Browser" : "Neovim"} onClick={toggleSurface}><img src={envimIconUrl} alt="" style={{ width: "1.45em", height: "1.45em" }} /></ActionIcon>
       {mode === "browser"
         ? <TabsComponent items={browserTabs} onAdd={() => void Emit.send("browser:open", "")}
             onMove={(from, to) => void Emit.send("browser:groups:move", browserTabs[from].groupId, browserTabs[to].groupId)} drop={browserDrop} />
@@ -236,8 +236,8 @@ export function TablineComponent({ theme, ...props }: Props) {
       <div ref={setMenuSlot} style={{ display: "contents" }} />
       <Divider orientation="vertical" mx={6} my={8} />
       <NotificationComponent />
-      <ActionIcon color="violet" title="Agent" aria-label="Agent" disabled={!emit} onClick={() => updateApp(app => ({ ...app, acp: { ...app.acp, visible: !app.acp.visible } }))}><i>{uiIcons.agent}</i></ActionIcon>
-      <MenuComponent label={() => <ActionIcon title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
+      <ActionIcon color="violet" data-hint-key="g" title="Agent" aria-label="Agent" disabled={!emit} onClick={() => updateApp(app => ({ ...app, acp: { ...app.acp, visible: !app.acp.visible } }))}><i>{uiIcons.agent}</i></ActionIcon>
+      <MenuComponent label={() => <ActionIcon data-hint-key="k" title="Settings" aria-label="Settings"><i>{uiIcons.settings}</i></ActionIcon>}>
         <Menu.CheckboxItem checked={history} onChange={checked => updateApp(app => ({ ...app, history: checked }))}>Message history</Menu.CheckboxItem>
         <Menu.Divider />
         { (emit ? ["ext_tabline", "ext_cmdline", "ext_messages", "ext_popupmenu", "ext_termcolors"] : Object.keys(options)).map(ext => (

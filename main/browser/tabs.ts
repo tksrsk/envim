@@ -1,7 +1,9 @@
+import { scrollDelta } from "common/normalKeys";
 import * as Electron from "electron";
 import { randomUUID } from "node:crypto";
 import { join } from "path";
 
+import type { OverlayHint, PickRects } from "common/overlay";
 import type { BrowserDropSide, BrowserTabCommand, IBrowserGroup, IBrowserTab, IBrowserState } from "common/interface";
 import { Bootstrap } from "main/bootstrap";
 import { Setting } from "main/setting";
@@ -35,10 +37,9 @@ interface Tab {
   group: Group;
   favicon?: string;
   search?: string;
-  selection?: Electron.Rectangle;
-  selectionQueue?: Promise<void>;
-  selectionPaintPending?: boolean;
   picking?: boolean;
+  cursor?: Electron.Point;
+  pickRects?: PickRects;
 }
 
 const thumbnailMaxSize = 320;
@@ -66,12 +67,12 @@ class BrowserTabs {
   }
 
   private state(): IBrowserState {
-    const tabState = ({ id, view, favicon, search }: Tab): IBrowserTab[] => {
+    const tabState = ({ id, view, favicon, search, group }: Tab): IBrowserTab[] => {
       const page = view.webContents as Electron.WebContents | undefined;
       if (!page || page.isDestroyed()) return [];
       return [{
         id, url: page.getURL(), title: page.getTitle(), favicon, search,
-        focused: page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomFactor(), viewport: emulatedViewport(page) ?? undefined,
+        focused: !group.owner && page.isFocused(), loading: page.isLoadingMainFrame(), zoom: page.getZoomFactor(), viewport: emulatedViewport(page) ?? undefined,
       }];
     };
     return {
@@ -99,7 +100,10 @@ class BrowserTabs {
     this.place(tab, owner && this.groups.find(group => group.owner === owner));
     tab.group.owner = owner;
     tab.picking = false;
-    if (owned) this.pickAt(tab, undefined, true);
+    if (owned) {
+      this.clearPick(tab);
+      this.pickAt(tab, undefined, "clear");
+    }
     if (this.visible === tab) {
       if (owner && tab.view.webContents.isFocused()) Bootstrap.win?.webContents.focus();
       this.updateVisibility();
@@ -161,14 +165,12 @@ class BrowserTabs {
     appState.update(state => ({ ...state, browser }));
   }
 
-  private onBrowserTabsSelect = (kind: "group" | "tab", id: string | number, offset?: -1 | 1, reveal = false): void => {
-    const tabs = this.groups.flatMap(group => group.tabs);
+  private onBrowserTabsSelect = (kind: "group" | "tab", id: string | number, reveal = false): void => {
     const group = kind === "group" ? this.groups.find(group => group.id === id) : undefined;
     const tabId = kind === "tab" ? id : group?.focus ?? group?.tabs[0]?.id;
-    const index = tabs.findIndex(tab => tab.id === tabId);
-    if (index < 0 || (offset && tabs.length < 2)) return;
+    const targetTab = this.groups.flatMap(group => group.tabs).find(tab => tab.id === tabId);
+    if (!targetTab) return;
 
-    const targetTab = tabs[(index + (offset ?? 0) + tabs.length) % tabs.length];
     this.selected = targetTab.id;
     targetTab.group.focus = targetTab.id;
     this.updateVisibility();
@@ -284,19 +286,27 @@ class BrowserTabs {
     if (tab && tab.group !== this.tabs.get(this.boundsTabId!)?.group) return;
     if (this.inputShield && !tab?.group.owner) this.inputShield.setVisible(false);
     if (this.visible && this.visible !== tab) {
+      Bootstrap.overlay.hints(this.visible.view.getBounds(), []);
       void this.cursorHints(this.visible, null);
-      if (this.visible.selection) void this.showSelection(this.visible, null).catch(() => {});
       this.visible.picking = false;
-      if (this.visible.group.owner) this.pickAt(this.visible);
+      if (this.visible.group.owner) {
+        Bootstrap.overlay.pick();
+        this.pickAt(this.visible, undefined, "hide");
+      }
       if (this.visible.view.webContents.isFocused()) window?.webContents.focus();
       this.visible.view.setVisible(false);
     }
+    const changed = this.visible !== tab;
     this.visible = tab;
     if (!tab || !window || !this.bounds) return;
 
     tab.view.setBounds(this.scaled(this.bounds));
     tab.view.setVisible(true);
     if (tab.group.owner) {
+      if (tab.pickRects && this.controls(tab.group.owner)) {
+        if (changed) this.pickAt(tab);
+        else Bootstrap.overlay.pick(tab.view.getBounds(), tab.pickRects, tab.view.webContents.getZoomFactor());
+      }
       if (!this.inputShield) {
         this.inputShield = new Electron.WebContentsView();
         this.inputShield.setBackgroundColor("#00000000");
@@ -307,18 +317,14 @@ class BrowserTabs {
           if (!tab || !owner) return;
           const picking = tab.picking && this.controls(owner);
           if (input.type === "mouseMove" || input.type === "mouseLeave") {
-            if (picking) this.pickAt(tab, input);
+            if (picking) this.pickAt(tab, input.type === "mouseLeave" ? undefined : input);
             return;
           }
           if (input.type !== "mouseDown" || input.button !== "left") return;
           event.preventDefault();
-          if (picking) {
-            tab.picking = false;
-            this.pickAt(tab, input);
-            this.pickAt(tab);
-          }
+          if (picking) this.confirmPick(tab, input);
           window.webContents.focus();
-          Emit.send(`browser:mode:command:${tab.view.webContents.id}`);
+          Emit.send(`browser:focus-normal:${tab.view.webContents.id}`);
         });
         void this.inputShield.webContents.loadURL("about:blank").catch(() => {});
       }
@@ -329,14 +335,24 @@ class BrowserTabs {
     }
   }
 
-  private pickAt(tab: Tab, input?: Electron.MouseInputEvent, clearStyle = false): void {
+  private clearPick(tab: Tab) {
+    tab.pickRects = undefined;
+    if (this.visible === tab) Bootstrap.overlay.pick();
+  }
+
+  private confirmPick(tab: Tab, point: Electron.Point) {
+    tab.picking = false;
+    this.pickAt(tab, point, "confirm");
+  }
+
+  private pickAt(tab: Tab, input?: Electron.Point, action: "preview" | "confirm" | "hide" | "clear" = "preview"): void {
     const page = tab.view.webContents;
     if (page.isDestroyed()) return;
     const zoom = page.getZoomFactor();
-    const point = input && input.type !== "mouseLeave" ? { x: input.x / zoom, y: input.y / zoom } : null;
+    const point = input ? { x: input.x / zoom, y: input.y / zoom } : null;
     const owner = tab.group.owner;
-    const token = input?.type === "mouseDown" ? randomUUID() : undefined;
-    void callPage(page, "pick", point, token, clearStyle).then(picked => {
+    const token = action === "confirm" ? randomUUID() : undefined;
+    void callPage(page, "pick", point, token, action).then(picked => {
       if (token && picked && owner && this.visible === tab && tab.group.owner === owner && this.controls(owner)) {
         Emit.send(`browser:element-picked:${page.id}`, token);
       }
@@ -348,6 +364,7 @@ class BrowserTabs {
     if (!window || window.isDestroyed()) throw new Error("The browser window is unavailable.");
     const view = new Electron.WebContentsView({ ...options, webPreferences: {
       ...options?.webPreferences, preload: join(__dirname, "../preload/browser.js"), webviewTag: false, nodeIntegration: false, contextIsolation: true, sandbox: true,
+      focusOnNavigation: false,
     } });
     view.setBounds({ x: 0, y: 0, width: 1024, height: 768 });
     view.setVisible(false);
@@ -363,6 +380,14 @@ class BrowserTabs {
     this.place(tab);
     page.on("before-input-event", event => {
       if (tab.group.owner) event.preventDefault();
+    });
+    page.ipc.on("envim:page-hints", (event, hints: OverlayHint[]) => {
+      if (this.visible === tab && event.senderFrame === page.mainFrame) Bootstrap.overlay.hints(view.getBounds(), hints);
+    });
+    page.ipc.on("envim:page-pick", (event, rects: PickRects) => {
+      if (event.senderFrame !== page.mainFrame || this.visible !== tab || !tab.group.owner || !this.controls(tab.group.owner)) return;
+      tab.pickRects = rects.selected || rects.hover ? rects : undefined;
+      Bootstrap.overlay.pick(view.getBounds(), rects, page.getZoomFactor());
     });
     watchPasswords(page, () => !!tab.group.owner);
     tab.page = new BrowserPage(page, url => void this.open(url).catch(() => {}), details => {
@@ -380,20 +405,20 @@ class BrowserTabs {
               return;
             }
             this.place(this.tabs.get(child.id)!, tab.group);
-            if (details.disposition !== "background-tab" && this.visible === tab) this.onBrowserTabsSelect("tab", child.id, undefined, true);
+            if (details.disposition !== "background-tab" && this.visible === tab) this.onBrowserTabsSelect("tab", child.id, true);
             else this.publish();
           });
           return child;
         },
       };
-    }, () => Emit.send(`browser:mode:command:${id}`));
+    }, () => Emit.send(`browser:focus-normal:${id}`), () => !!tab.group.owner);
     const publish = () => this.publish();
     page.on("did-start-loading", publish);
     page.on("did-stop-loading", () => {
       publish();
       if (tab.group.owner || this.visible !== tab || !page.isFocused() || window.isDestroyed()) return;
       window.webContents.focus();
-      Emit.send(`browser:mode:command:${id}`);
+      Emit.send(`browser:focus-normal:${id}`);
     });
     page.on("did-navigate-in-page", publish);
     page.on("page-title-updated", publish);
@@ -418,11 +443,17 @@ class BrowserTabs {
       void callPage(page, "scrollDelta", page.getZoomFactor()).catch(() => ({ x: 0, y: 0 })).then(({ x, y }) => {
         if (!Bootstrap.win) return;
         const zoom = Bootstrap.win.webContents.getZoomFactor();
-        Emit.send(`browser:found:${id}`, { x: (selectionArea.x - x) / zoom, y: (selectionArea.y - y) / zoom });
+        const center = { x: selectionArea.x + selectionArea.width / 2, y: selectionArea.y + selectionArea.height / 2 };
+        Emit.send(`browser:found:${id}`, { x: (center.x - x) / zoom, y: (center.y - y) / zoom });
       });
     });
-    page.on("did-navigate", publish);
+    page.on("did-navigate", () => {
+      this.clearPick(tab);
+      if (this.visible === tab && tab.picking && tab.group.owner && this.controls(tab.group.owner)) this.pickAt(tab, tab.cursor);
+      publish();
+    });
     page.once("destroyed", () => {
+      this.clearPick(tab);
       if (!window.isDestroyed()) {
         window.contentView.removeChildView(view);
       }
@@ -441,7 +472,7 @@ class BrowserTabs {
 
   async open(url = "", reveal = true): Promise<Electron.WebContents> {
     const page = this.create().view.webContents;
-    if (reveal || this.selected === undefined) this.onBrowserTabsSelect("tab", page.id, undefined, reveal);
+    if (reveal || this.selected === undefined) this.onBrowserTabsSelect("tab", page.id, reveal);
     else this.publish();
     try {
       await page.loadURL(this.destination(url));
@@ -460,74 +491,53 @@ class BrowserTabs {
       ? text : engine?.uri.replace("${query}", encodeURIComponent(text)) ?? "about:blank";
   }
 
-  private pageRect(tab: Tab, rect: unknown): Electron.Rectangle | undefined {
-    if (!rect || typeof rect !== "object" || !Bootstrap.win) return;
-    const { x, y, width, height } = rect as Electron.Rectangle;
-    if (![x, y, width, height].every(Number.isFinite)) return;
+  private pagePoint(tab: Tab, point: unknown): Electron.Point | undefined {
+    if (!point || typeof point !== "object" || !Bootstrap.win) return;
+    const { x, y } = point as Electron.Point;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const zoom = Bootstrap.win.webContents.getZoomFactor();
     const bounds = tab.view.getBounds();
-    const left = Math.max(0, Math.round(x * zoom));
-    const top = Math.max(0, Math.round(y * zoom));
-    const right = Math.min(bounds.width, Math.round((x + width) * zoom));
-    const bottom = Math.min(bounds.height, Math.round((y + height) * zoom));
-    if (left < right && top < bottom) return { x: left, y: top, width: right - left, height: bottom - top };
+    const left = Math.round(x * zoom);
+    const top = Math.round(y * zoom);
+    if (left >= 0 && top >= 0 && left < bounds.width && top < bounds.height) return { x: left, y: top };
     return undefined;
   }
 
-  private queueSelection(tab: Tab, action: () => Promise<void>): Promise<void> {
-    const operation = (tab.selectionQueue ?? Promise.resolve()).catch(() => {}).then(action);
-    tab.selectionQueue = operation;
-    return operation;
+  private async capture(tab: Tab, rect: unknown) {
+    if (this.visible !== tab) return;
+    const bounds = rect == null ? undefined : this.scaled(rect as Electron.Rectangle);
+    if (bounds && ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return;
+    const image = await tab.view.webContents.capturePage(bounds);
+    if (image.isEmpty()) return;
+    const png = new Blob([new Uint8Array(image.toPNG())], { type: "image/png" });
+    await Electron.clipboard.write([new Electron.ClipboardItem({ "image/png": png })]);
   }
 
-  private async paintSelection(tab: Tab, bounds?: Electron.Rectangle, waitForPaint = false): Promise<void> {
+  private async click(tab: Tab, arg: unknown): Promise<boolean> {
     const page = tab.view.webContents;
-    if (page.isDestroyed()) return;
-    await callPage(page, "paintSelection", bounds ?? null, page.getZoomFactor(), waitForPaint).catch(() => {});
+    const usable = () => this.visible === tab && !tab.group.owner && !page.isDestroyed();
+    const point = usable() && this.pagePoint(tab, arg);
+    if (!point) return false;
+    const { enter } = arg as { enter?: boolean };
+    if (!enter) await callPage(page, "armClick").catch(() => {});
+    if (!usable()) return false;
+    page.sendInputEvent({ type: "mouseMove", ...point });
+    page.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
+    page.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
+    const keep = !!enter || await callPage(page, "clickResult").catch(() => false) === true;
+    if (!usable()) return false;
+    if (keep) page.focus();
+    else Bootstrap.win?.webContents.focus();
+    return keep;
   }
 
-  private showSelection(tab: Tab, rect: unknown): Promise<void> {
-    tab.selection = this.visible === tab ? this.pageRect(tab, rect) : undefined;
-    if (tab.selectionPaintPending) return tab.selectionQueue!;
-    tab.selectionPaintPending = true;
-    return this.queueSelection(tab, () => {
-      tab.selectionPaintPending = false;
-      return this.paintSelection(tab, tab.selection);
-    });
-  }
-
-  private capture(tab: Tab, rect: unknown): Promise<void> {
-    return this.queueSelection(tab, async () => {
-      if (this.visible !== tab) return;
-      const bounds = this.pageRect(tab, rect);
-      if (rect != null && !bounds) return;
-      await this.paintSelection(tab, undefined, true);
-      try {
-        if (this.visible !== tab || tab.view.webContents.isDestroyed()) return;
-        const image = await tab.view.webContents.capturePage(bounds);
-        if (image.isEmpty()) return;
-        const png = new Blob([new Uint8Array(image.toPNG())], { type: "image/png" });
-        await Electron.clipboard.write([new Electron.ClipboardItem({ "image/png": png })]);
-      } finally {
-        if (this.visible === tab && tab.selection) await this.paintSelection(tab, tab.selection);
-      }
-    });
-  }
-
-  private async cursorHints(tab: Tab, request: Electron.Rectangle | string | null) {
+  private async cursorHints(tab: Tab, request: string | true | null) {
     if (this.visible !== tab && request !== null) return null;
     const page = tab.view.webContents;
     const window = Bootstrap.win;
     if (!window || window.isDestroyed() || page.isDestroyed()) return null;
     const zoom = window.webContents.getZoomFactor();
-    let input: Electron.Rectangle | string | null;
-    if (request === null || typeof request === "string") input = request;
-    else {
-      const point = this.pageRect(tab, request);
-      if (!point) return null;
-      input = point;
-    }
-    const result = await callPage(page, "elementHints", input, page.getZoomFactor()).catch(() => null);
+    const result = await callPage(page, "elementHints", request, page.getZoomFactor()).catch(() => null);
     if (!result || this.visible !== tab) return null;
     return Array.isArray(result) ? result : { x: result.x / zoom, y: result.y / zoom };
   }
@@ -539,12 +549,25 @@ class BrowserTabs {
       this.publish();
     }
     if (!text) return page.stopFindInPage("clearSelection");
-    const point = this.visible === tab ? this.pageRect(tab, origin) : undefined;
+    const point = this.visible === tab ? this.pagePoint(tab, origin) : undefined;
     if (point) {
       await callPage(page, "placeCaret", point, page.getZoomFactor()).catch(() => {});
     }
     await callPage(page, "snapshotScroll").catch(() => {});
     if (!page.isDestroyed()) page.findInPage(text, { forward, findNext: !!point });
+  }
+
+  private async scroll(tab: Tab, arg: object) {
+    const page = tab.view.webContents;
+    const { direction, point } = arg as { direction?: unknown; point?: unknown };
+    const at = this.pagePoint(tab, point);
+    if (!at) return;
+    const size = direction === "u" || direction === "d"
+      ? await callPage(page, "scrollSize", at, direction, page.getZoomFactor()).catch(() => tab.view.getBounds().height) : 0;
+    const delta = scrollDelta(String(direction), size);
+    if (delta && this.visible === tab && !tab.group.owner) {
+      page.sendInputEvent({ type: "mouseWheel", ...at, deltaX: -delta.x || 0, deltaY: -delta.y || 0 });
+    }
   }
 
   private onBrowserTabCommand = (id: number, ...[action, arg, forward = true, origin]: BrowserTabCommand) => {
@@ -554,14 +577,24 @@ class BrowserTabs {
       if (arg) {
         const owner = tab.group.owner;
         tab.picking = this.visible === tab && !!owner && this.controls(owner);
+        if (tab.picking && tab.cursor) this.pickAt(tab, tab.cursor);
       } else if (tab.picking) {
         tab.picking = false;
         this.pickAt(tab);
       }
       return;
     }
-    if (tab.group.owner && action !== "selection" && action !== "capture" && action !== "cursor" &&
-      action !== "cursor-hints") return;
+    if (tab.group.owner && action === "cursor-click") {
+      if (tab.picking && this.visible === tab && this.controls(tab.group.owner)) {
+        const point = this.pagePoint(tab, arg);
+        if (point) {
+          this.confirmPick(tab, point);
+          Emit.send(`browser:focus-normal:${id}`);
+        }
+      }
+      return;
+    }
+    if (tab.group.owner && action !== "cursor" && action !== "cursor-hints" && action !== "capture") return;
     const page = tab.view.webContents;
     switch (action) {
       case "navigate": if (typeof arg === "string") { void page.loadURL(this.destination(arg)).catch(() => {}); } break;
@@ -572,47 +605,33 @@ class BrowserTabs {
       case "find": if (typeof arg === "string") return this.find(tab, arg, !!forward, origin); break;
       case "stop-find": page.stopFindInPage("clearSelection"); break;
       case "send-escape":
-        if (this.visible === tab) page.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+        if (this.visible === tab) tab.page.sendEscape();
         break;
       case "zoom": if (typeof arg === "number" && Number.isFinite(arg)) { page.setZoomFactor(Math.min(3, Math.max(0.3, Math.round((page.getZoomFactor() + arg) * 10) / 10))); this.publish(); } break;
       case "viewport": if (typeof arg === "string" || arg === null) void emulateDevice(page, arg).catch(() => {}); break;
-      case "selection": return this.showSelection(tab, arg);
-      case "capture": return this.capture(tab, arg);
       case "cursor": {
-        if (this.visible !== tab || !arg || typeof arg !== "object") break;
-        const { point, selection } = arg as { point?: unknown; selection?: unknown };
-        const bounds = tab.group.owner ? undefined : this.pageRect(tab, point);
-        if (bounds) page.sendInputEvent({ type: "mouseMove", x: bounds.x, y: bounds.y });
-        return this.showSelection(tab, selection);
+        if (this.visible !== tab) break;
+        const point = this.pagePoint(tab, arg);
+        tab.cursor = point;
+        if (tab.group.owner) {
+          if (tab.picking && this.controls(tab.group.owner)) this.pickAt(tab, point);
+        } else if (point) page.sendInputEvent({ type: "mouseMove", ...point });
+        break;
       }
       case "cursor-hints": return this.cursorHints(tab, arg);
-      case "cursor-click": {
-        if (this.visible !== tab) break;
-        const point = this.pageRect(tab, arg);
-        if (!point) break;
-        const { x, y } = point;
-        page.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
-        page.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
-        break;
-      }
+      case "capture": return this.capture(tab, arg);
+      case "cursor-click": return this.click(tab, arg);
       case "scroll": {
         if (this.visible !== tab || !arg || typeof arg !== "object") break;
-        const { direction, point } = arg as { direction?: unknown; point?: unknown };
-        const bounds = this.pageRect(tab, point);
-        const height = tab.view.getBounds().height;
-        const delta = new Map([
-          ["h", [100, 0]], ["j", [0, -100]], ["k", [0, 100]], ["l", [-100, 0]],
-          ["u", [0, height]], ["d", [0, -height]],
-        ]).get(String(direction));
-        if (bounds && delta) page.sendInputEvent({ type: "mouseWheel", x: bounds.x, y: bounds.y, deltaX: delta[0], deltaY: delta[1] });
+        return this.scroll(tab, arg);
+      }
+      case "scroll-edge": {
+        if (this.visible !== tab || !arg || typeof arg !== "object") break;
+        const { edge, point } = arg as { edge?: unknown; point?: unknown };
+        const at = this.pagePoint(tab, point);
+        if (at) void callPage(page, "scrollEdge", edge === "top" ? "top" : "bottom", at, page.getZoomFactor()).catch(() => {});
         break;
       }
-      case "scroll-edge":
-        if (this.visible === tab) {
-          void callPage(page, "scrollEdge", arg === "top" ? "top" : "bottom").catch(() => {});
-        }
-        break;
-      case "focus": if (this.visible === tab) page.focus(); break;
       case "devtools": tab.page.openDevtools(); break;
     }
     return undefined;

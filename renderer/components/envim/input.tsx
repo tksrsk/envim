@@ -35,16 +35,14 @@ export function InputComponent({ input }: { input: React.RefObject<HTMLInputElem
   const { col2X, row2Y } = grid;
   const { emit } = useWorkspace();
   const [state, setState] = React.useState<States>({ cursor: { x: 0, y: 0, width: 0, zIndex: 0, shape: "block" }, value: "", busy });
-  const { active, targets } = useFocus();
+  const { active } = useFocus();
   const focused = active === input.current;
   const restore = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
-    targets.push(input);
     emit.on("neovim:ui:grid:cursor", onNeovimUiGridCursor);
 
     return () => {
-      targets.splice(targets.indexOf(input), 1);
       emit.off("neovim:ui:grid:cursor", onNeovimUiGridCursor);
     };
   }, []);
@@ -110,7 +108,8 @@ export function InputComponent({ input }: { input: React.RefObject<HTMLInputElem
 
   return (
     <div className="animate fade-in envim-input" data-shadow={(!state.busy && focused && state.cursor.shape === "block") || undefined} style={makeStyle()}>
-      <input type="text" style={styles.input} ref={input} tabIndex={-1} autoFocus
+      <input type="text" style={styles.input} ref={input} tabIndex={-1}
+        data-cmdline={mode?.short_name === "c" || undefined}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
       />
