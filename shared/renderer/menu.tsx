@@ -76,14 +76,18 @@ function useMenuHints(enabled: boolean, change: (opened: boolean) => void, openD
     hold();
     handler.current(false);
   }, [hold]);
+  const dropdown = React.useRef<HTMLDivElement | null>(null);
   const onChange = (next: boolean) => {
+    if (!next && dropdown.current?.hasAttribute("data-hint-pinned")) return;
     if (!pending.current || pending.current.signal.aborted) change(next);
   };
 
   const track = React.useCallback((element: HTMLDivElement) => {
+    dropdown.current = element;
     const release = onDomEvent(element, navigationEvents.dom.hintDismissed, hintClose);
     const untrack = trackMenu(element);
     return () => {
+      dropdown.current = null;
       release();
       untrack?.();
     };

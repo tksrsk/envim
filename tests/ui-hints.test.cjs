@@ -76,8 +76,16 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
   await press('g');
   assert.equal(clicks, 1);
   await press('k');
+  const leaveTarget = async () => {
+    over.dispatchEvent(new win.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+    over = undefined;
+    await delay(350);
+  };
+  await leaveTarget();
+  assert.equal(document.querySelectorAll('[data-menu-dropdown]').length, 1);
   assert.deepEqual(keys(), ['a']);
   await press('a');
+  await leaveTarget();
   assert.equal(document.querySelectorAll('[data-menu-dropdown]').length, 2);
   await press('Backspace');
   assert.equal(document.querySelectorAll('[data-menu-dropdown]').length, 1);
@@ -90,6 +98,14 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
   await press('Escape');
   assert.equal(document.querySelectorAll('[data-menu-dropdown]').length, 0);
   assert.deepEqual(keys(), []);
+
+  const target = document.querySelector('[data-hint-menu]');
+  target.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true }));
+  await delay(300);
+  assert.equal(document.querySelectorAll('[data-menu-dropdown]').length, 1);
+  over = target;
+  await leaveTarget();
+  assert.equal(document.querySelectorAll('[data-menu-dropdown]').length, 0);
 
   const controls = Array.from({ length: 30 }, () => document.body.appendChild(document.createElement('button')));
   controls[0].onclick = () => clicks++;

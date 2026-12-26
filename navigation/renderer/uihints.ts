@@ -122,6 +122,7 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
   let prefix = "";
   let frame = 0;
   let scope: HTMLElement = document.body;
+  const pinnedMenus = new Set<HTMLElement>();
 
   let page: IPageHints | undefined;
   let labels: string[] = [];
@@ -165,6 +166,8 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
   }
 
   function stop() {
+    for (const menu of pinnedMenus) menu.removeAttribute("data-hint-pinned");
+    pinnedMenus.clear();
     closePage();
     cancelAnimationFrame(frame);
     if (active) window.envimIPC.overlay({ hints: [] });
@@ -183,10 +186,18 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
     const until = performance.now() + wait;
     function update() {
       const dialog = activeDialog();
-      const next = dropdowns().filter(menu => !dialog || dialog.contains(menu)).at(-1) ?? dialog ?? document.body;
+      const menus = dropdowns().filter(menu => !dialog || dialog.contains(menu));
+      const next = menus.at(-1) ?? dialog ?? document.body;
       if (next !== previous) {
         scope = next;
         if (!initialized) {
+          // Keep parent menus open too when a hint enters a submenu.
+          if (previous) {
+            for (const menu of menus) {
+              pinnedMenus.add(menu);
+              menu.setAttribute("data-hint-pinned", "");
+            }
+          }
           if (scope === document.body) openPage();
           initialized = true;
         }
