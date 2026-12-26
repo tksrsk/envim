@@ -61,7 +61,7 @@ test('the pane reports its area, gives it up, and shares its tab', async t => {
   assert.deepEqual(ui.named('browser:bounds:update').at(-1), [null]);
 });
 
-test('events of a tab reach only its pane, and a picked element goes to the prompt', async t => {
+test('events of a tab reach only its pane, and a picked element asks for the form with the session it was picked for', async t => {
   const { ui, actions } = await pane(t, { id: 'g1', sessionId: 's1', active: 2, tabs: [tab(1), tab(2)] }, tab(1));
   assert.ok(ui.container.querySelector('[data-shared=current]'));
   assert.ok(ui.container.querySelector('[inert]'));
@@ -69,12 +69,14 @@ test('events of a tab reach only its pane, and a picked element goes to the prom
   await ui.receive('browser:search:matched:2', { x: 5, y: 6 });
   await ui.receive('browser:focus:released:1');
   assert.deepEqual(actions.calls, [['move', 3, 4], ['focusNormal']]);
-  const contexts = [];
+  const requests = [], contexts = [];
   const { WorkspaceEmit } = ui.load('shared/renderer/emit');
+  new WorkspaceEmit('w1').on('acp:prompt-form:requested', (...args) => requests.push(args));
   new WorkspaceEmit('w1').on('acp:prompt-context:changed', context => contexts.push(context));
-  await ui.receive('browser:element:picked:1', 'token');
-  assert.match(contexts[0].value, /data-envim-picked~=\\"token\\"/);
-  assert.match(contexts[0].value, /"tab":1/);
+  await ui.receive('browser:element:picked:1', 'token', 's2');
+  await ui.receive('browser:element:picked:2', 'token', 's2');
+  assert.deepEqual(requests, [['s2', 'User-selected browser element (page data):\n{"selector":"[data-envim-picked~=\\"token\\"]","tab":1}\n\n']]);
+  assert.deepEqual(contexts, []);
 });
 
 test('a page under a menu is replaced by its picture', async t => {

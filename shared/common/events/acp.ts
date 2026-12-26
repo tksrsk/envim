@@ -19,7 +19,8 @@ export const acpEvents = {
     permissionReply: workspaceRequest<[requestId: string, optionId: string]>("acp:permission:reply"),
     followToggle: workspaceRequest("acp:follow:toggle"),
     backgroundCancel: workspaceRequest<[sessionId: string, type: "tool_call" | "terminal", id: string]>("acp:background:cancel"),
-    promptSend: workspaceRequest<[sessionId: string, text: string, files?: string[], attachments?: AcpSDK.ContentBlock[], skill?: string]>("acp:prompt:send"),
+    // Answers whether the agent got the message.
+    promptSend: workspaceRequest<[sessionId: string, text: string, files?: string[], attachments?: AcpSDK.ContentBlock[], skill?: string], boolean>("acp:prompt:send"),
     promptCancel: workspaceRequest<[sessionId: string]>("acp:prompt:cancel"),
     quotaRefresh: workspaceRequest("acp:quota:refresh"),
     registryList: workspaceRequest<[], IAcpRegistryAgent[]>("acp:registry:list"),
@@ -43,7 +44,9 @@ export const acpEvents = {
     fileAdded: workspaceNotice<[file: string]>("acp:file:added"),
   },
   local: {
-    promptContextChanged: workspaceLocal<[context?: { label: string; value: string; skill?: string }]>("acp:prompt-context:changed"),
+    // The element is the text that describes a picked element of a page to the agent.
+    promptFormRequested: workspaceLocal<[sessionId: string, element: string]>("acp:prompt-form:requested"),
+    promptFormReply: workspaceLocal<[sessionId: string, element: string, action?: string, values?: { message: string }]>("acp:prompt-form:reply"),
     settingReply: workspaceLocal<[key: SettingKey, index: number | undefined, action?: string, item?: ISetting["acp"][SettingKey][number]]>("acp:setting:reply"),
   },
 };

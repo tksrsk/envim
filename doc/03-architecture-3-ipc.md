@@ -104,7 +104,7 @@ The arguments and answers are in the definitions.
 | request | workspace | `acp:agent:start`, `acp:agent:stop`, `acp:auth:authenticate`, `acp:auth:logout`, `acp:elicitation:reply`, `acp:permission:reply`, `acp:follow:toggle`, `acp:background:cancel`, `acp:prompt:send`, `acp:prompt:cancel`, `acp:quota:refresh`, `acp:registry:list`, `acp:session:create`, `acp:session:switch`, `acp:session:reply`, `acp:config:set` |
 | internal | workspace | `acp:stdout:received`, `acp:agent:exited`, `acp:terminal:received`, `acp:terminal:exited` |
 | notice | workspace | `acp:status:changed`, `acp:session:updated`, `acp:message:added`, `acp:message:replaced`, `acp:message:cleared`, `acp:file:added` |
-| local | workspace | `acp:prompt-context:changed`, `acp:setting:reply` |
+| local | workspace | `acp:prompt-form:requested`, `acp:prompt-form:reply`, `acp:setting:reply` |
 
 ### mcp
 
@@ -251,7 +251,7 @@ The names before the code was divided by feature, and the ones that replaced the
 | `neovim:ui:messages:ruler` | `neovim:message-ruler:changed` |
 | `ui:drag` | `neovim:drag:changed` |
 | `form:open` | `app:workspace-form:requested` |
-| `acp:prompt:context` | `acp:prompt-context:changed` |
+| `acp:prompt:context` | `acp:prompt-form:requested` |
 | `acp:setting:save` | `acp:setting:reply` |
 | `debug:filter` | `app:debug-filter:reply` |
 | `app:form:bookmark:save` | `app:bookmark:reply` |

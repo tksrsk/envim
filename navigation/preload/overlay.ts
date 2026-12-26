@@ -8,11 +8,9 @@ window.addEventListener("DOMContentLoaded", () => {
   Object.assign(cursor.style, cursorStyle, { position: "absolute" });
   const pick = document.createElement("div");
   const hover = document.createElement("div");
-  const selected = document.createElement("div");
   pick.style.cssText = "position:absolute;overflow:hidden;pointer-events:none";
   hover.style.cssText = "position:absolute;outline:2px dotted #9968cc;outline-offset:-2px";
-  selected.style.cssText = "position:absolute;outline:2px solid #9968cc;outline-offset:-2px";
-  pick.append(hover, selected);
+  pick.append(hover);
   const selection = document.createElement("div");
   selection.style.cssText = "position:absolute;background:#9968cc55;outline:1px solid #9968cc";
   selection.hidden = true;
@@ -28,10 +26,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
   onPageMessage(ipcRenderer, navigationEvents.page.overlayChanged, (_, state) => {
     place(pick, state.pick?.area ?? null, 1);
-    if (state.pick) {
-      place(hover, state.pick.hover, state.pick.zoom);
-      place(selected, state.pick.selected, state.pick.zoom);
-    }
+    if (state.pick) place(hover, state.pick.hover, state.pick.zoom);
     place(cursor, state.cursor, state.zoom);
     place(selection, state.selection ?? null, state.zoom);
     hints.replaceChildren(...state.hints.map(({ label, x, y }) => {

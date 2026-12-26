@@ -87,8 +87,9 @@ test('hints of the page join those of the application, in the coordinates of the
   assert.deepEqual(drawn.at(-1)[1].hints, [{ label: 'a', x: 1, y: 1 }, { x: 60, y: 40, label: 'sa' }]);
   assert.equal(drawn.at(-1)[1].zoom, 2);
 
-  overlay.pick(cursor, { hover: null, selected: cursor }, 3);
-  assert.deepEqual(drawn.at(-1)[1].pick, { hover: null, selected: cursor, area: cursor, zoom: 3 });
-  overlay.pick(cursor, { hover: null, selected: null });
+  overlay.pick(cursor, { hover: cursor }, 3);
+  assert.deepEqual(drawn.at(-1)[1].pick, { hover: cursor, area: cursor, zoom: 3 });
+  // Only an element under the cursor is outlined.
+  overlay.pick(cursor, { hover: null, selected: cursor });
   assert.equal(drawn.at(-1)[1].pick, null);
 });

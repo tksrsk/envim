@@ -172,6 +172,130 @@ test('v2: a session is selected with the status of its activity', async () => {
   assert.deepEqual(await h.run('acp:session:switch', 'saved'), ['connected saved']);
 });
 
+// What the user is told, and the texts the agent got.
+function setupPrompt(version, options) {
+  const prompts = [];
+  const h = setup(version, options);
+  h.replies[h.m.session.prompt] = async ({ sessionId, prompt }) => {
+    prompts.push([sessionId, prompt.map(({ text }) => text).join('')]);
+    return version === 1 ? { stopReason: 'end_turn' } : {};
+  };
+  const refusal = reason => ['app:notification:added', 'workspace', { source: 'agent', sessionId: undefined, name: 'fixture', kind: 'error', detail: `Message was not sent: ${reason}` }];
+  return { ...h, prompts, refusal };
+}
+
+for (const version of [1, 2]) {
+  test(`v${version}: a prompt without a running agent is announced`, async () => {
+    const h = setupPrompt(version);
+    const [event, workspace, notification] = h.refusal('the agent is not running');
+    const expected = [event, workspace, { ...notification, name: 'Agent' }];
+    assert.deepEqual(await h.run('acp:prompt:send', 'new', 'hello'), []);
+    assert.deepEqual(load.notified, [expected]);
+    await h.run('acp:prompt:send', undefined, 'hello');
+    assert.deepEqual(load.notified, [expected, expected]);
+    assert.deepEqual(h.prompts, []);
+  });
+
+  test(`v${version}: a prompt to a session that is gone is announced`, async () => {
+    const h = setupPrompt(version, { capabilities: { delete: {} } });
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:session:create');
+    await h.run('acp:session:reply', 'new', 'delete');
+    assert.deepEqual(await h.run('acp:prompt:send', 'new', 'hello'), []);
+    assert.deepEqual(load.notified, [h.refusal('the session is no longer available')]);
+    assert.deepEqual(h.prompts, []);
+  });
+
+  test(`v${version}: a prompt to the session of a subagent is announced`, async () => {
+    const h = setupPrompt(version);
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:session:create');
+    h.acp.sessions.child = { id: 'child', name: 'Child', plan: [], subagent: { sessionId: 'child', parentId: 'new' } };
+    await h.run('acp:prompt:send', 'child', 'hello');
+    assert.deepEqual(load.notified, [h.refusal('the session is no longer available')]);
+    assert.deepEqual(h.prompts, []);
+  });
+
+  test(`v${version}: a prompt while the agent connects or signs in is announced`, async () => {
+    const h = setupPrompt(version, { auth: login });
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:session:create');
+    await h.run('acp:auth:logout');
+    await h.run('acp:prompt:send', 'new', 'hello');
+    assert.deepEqual(load.notified, [h.refusal('the agent is busy')]);
+
+    await h.run('acp:agent:stop');
+    load.notified.length = 0;
+    h.setLua(name => name === 'envim_acp_start' ? new Promise(() => {}) : Promise.resolve(0));
+    h.handlers['acp:agent:start'](agent);
+    await flush();
+    await h.run('acp:prompt:send', 'new', 'hello');
+    assert.deepEqual(load.notified, [h.refusal('the agent is busy')]);
+    assert.deepEqual(h.prompts, []);
+  });
+
+  test(`v${version}: a prompt without a session creates one and is sent to it`, async () => {
+    const h = setupPrompt(version);
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:prompt:send', undefined, 'hello');
+    assert.deepEqual(h.prompts, [['new', 'hello']]);
+    assert.deepEqual(h.errors(), []);
+  });
+}
+
+test('the sender of a prompt is told whether the agent got it', async () => {
+  const h = setupPrompt(1);
+  const prompt = async sessionId => {
+    const accepted = await h.handlers['acp:prompt:send'](sessionId, 'hello');
+    await flush();
+    return accepted;
+  };
+  assert.equal(await prompt('new'), false);
+  await h.run('acp:agent:start', agent);
+  assert.equal(await prompt('gone'), false);
+  assert.equal(await prompt(undefined), true);
+  assert.equal(await prompt('new'), true);
+  h.acp.state.status = 'processing';
+  assert.equal(await prompt('new'), false);
+  assert.equal(h.prompts.length, 2);
+});
+
+test('v1: a prompt while the agent answers is announced and does not divide the answer', async () => {
+  const h = setupPrompt(1);
+  await h.run('acp:agent:start', agent);
+  await h.run('acp:session:create');
+  let finish;
+  const answer = h.replies[h.m.session.prompt];
+  h.replies[h.m.session.prompt] = params => { void answer(params); return new Promise(resolve => { finish = resolve; }); };
+  await h.run('acp:prompt:send', 'new', 'first');
+
+  const added = [];
+  h.acp.workspace.emit.send = (_name, { update }) => added.push(update);
+  const chunk = text => h.acp.adapter.host.onSessionUpdate({ sessionId: 'new', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
+  chunk('one ');
+  assert.deepEqual(await h.run('acp:prompt:send', 'new', 'second'), []);
+  chunk('answer');
+  assert.deepEqual(load.notified, [h.refusal('the agent is busy')]);
+  assert.deepEqual(h.prompts, [['new', 'first']]);
+  assert.deepEqual(added.map(({ content }) => content.text), ['one ', 'answer']);
+  assert.equal(added[0].messageId, added[1].messageId);
+
+  await h.act(() => finish({ stopReason: 'end_turn' }));
+  await h.run('acp:prompt:send', 'new', 'third');
+  assert.deepEqual(h.prompts, [['new', 'first'], ['new', 'third']]);
+});
+
+test('v2: a prompt while the agent answers is passed on', async () => {
+  const h = setupPrompt(2);
+  await h.run('acp:agent:start', agent);
+  await h.run('acp:session:create');
+  await h.run('acp:prompt:send', 'new', 'first');
+  await h.act(() => h.acp.adapter.onUpdate({ sessionId: 'new', update: { sessionUpdate: 'state_update', state: 'running' } }));
+  await h.run('acp:prompt:send', 'new', 'second');
+  assert.deepEqual(h.prompts, [['new', 'first'], ['new', 'second']]);
+  assert.deepEqual(load.notified, []);
+});
+
 test('v2: a notified authentication changes the status only when it was waited for', async () => {
   const h = setup(2, { auth: login });
   await h.run('acp:agent:start', agent);

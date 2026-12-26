@@ -33,7 +33,7 @@ export const browserEvents = {
     passwordChanged: notice<[passwords: IBrowserPassword[]]>("browser:password:changed"),
     // The id is the id of the tab.
     focusReleased: noticeWithId("browser:focus:released"),
-    elementPicked: noticeWithId<[token: string]>("browser:element:picked"),
+    elementPicked: noticeWithId<[token: string, sessionId: string]>("browser:element:picked"),
     searchMatched: noticeWithId<[point: { x: number; y: number }]>("browser:search:matched"),
     passwordMenuRequested: noticeWithId<[anchor: Rectangle]>("browser:password-menu:requested"),
   },

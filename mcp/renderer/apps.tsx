@@ -101,7 +101,7 @@ const McpAppFrameComponent = React.memo(({ app, sessionId, onClose }: { app: IMc
       const text = params.content.filter(c  => c.type === "text").map(c => c.text).join("\n");
 
       if (text) {
-        emit.send(acpEvents.request.promptSend, sessionId, text, [], []);
+        if (!await emit.send(acpEvents.request.promptSend, sessionId, text, [], [])) return { isError: true };
         onClose();
       }
 

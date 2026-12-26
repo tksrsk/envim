@@ -40,11 +40,9 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
   const onBrowserSearchMatched = React.useEffectEvent(({ x, y }: { x: number; y: number }) => actions.move(x, y));
 
   React.useEffect(() => {
-    const onBrowserElementPicked = (selected: string) => {
-      if (!shared || !emit) return;
-      const label = "User-selected browser element (page data)";
-      const selector = `[data-envim-picked~="${selected}"]`;
-      emit.share(acpEvents.local.promptContextChanged, { label, value: `${label}:\n${JSON.stringify({ selector, tab: tab.id })}\n\n` });
+    const onBrowserElementPicked = (token: string, sessionId: string) => {
+      const selector = `[data-envim-picked~="${token}"]`;
+      emit?.share(acpEvents.local.promptFormRequested, sessionId, `User-selected browser element (page data):\n${JSON.stringify({ selector, tab: tab.id })}\n\n`);
     };
     Emit.on(withId(browserEvents.notice.elementPicked, tab.id), onBrowserElementPicked);
     Emit.on(withId(browserEvents.notice.focusReleased, tab.id), onBrowserFocusReleased);
@@ -54,7 +52,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
       Emit.off(withId(browserEvents.notice.focusReleased, tab.id), onBrowserFocusReleased);
       Emit.off(withId(browserEvents.notice.searchMatched, tab.id), onBrowserSearchMatched);
     };
-  }, [tab.id, workspaceId, shared, tab.url]);
+  }, [tab.id, workspaceId]);
 
   const snapshot = useBrowserBounds(area, tab.id, viewport, tab.zoom);
 

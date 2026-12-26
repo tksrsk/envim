@@ -46,13 +46,12 @@ export class BrowserView {
       void this.cursorHints(this.visible, null);
       this.visible.picking = false;
       if (this.visible.group.owner) {
-        CursorOverlay.current.pick();
+        this.clearPick(this.visible);
         this.pickAt(this.visible, undefined, "hide");
       }
       if (this.visible.view.webContents.isFocused()) window?.webContents.focus();
       this.visible.view.setVisible(false);
     }
-    const changed = this.visible !== tab;
     this.visible = tab;
     if (!tab || !window || !this.bounds) return;
 
@@ -60,8 +59,7 @@ export class BrowserView {
     tab.view.setVisible(true);
     if (tab.group.owner) {
       if (tab.pickRects && controls(tab.group.owner)) {
-        if (changed) this.pickAt(tab);
-        else CursorOverlay.current.pick(tab.view.getBounds(), tab.pickRects, tab.view.webContents.getZoomFactor());
+        CursorOverlay.current.pick(tab.view.getBounds(), tab.pickRects, tab.view.webContents.getZoomFactor());
       }
       if (!this.inputShield) {
         this.inputShield = new Electron.WebContentsView();
@@ -101,16 +99,17 @@ export class BrowserView {
     this.pickAt(tab, point, "confirm");
   }
 
-  pickAt(tab: Tab, input?: Electron.Point, action: "preview" | "confirm" | "hide" | "clear" = "preview"): void {
+  pickAt(tab: Tab, input?: Electron.Point, action: "preview" | "confirm" | "hide" = "preview"): void {
     const page = tab.view.webContents;
     if (page.isDestroyed()) return;
     const zoom = page.getZoomFactor();
     const point = input ? { x: input.x / zoom, y: input.y / zoom } : null;
     const owner = tab.group.owner;
+    const sessionId = owner?.sessionId;
     const token = action === "confirm" ? randomUUID() : undefined;
     void callPage(page, "pick", point, token, action).then(picked => {
-      if (token && picked && owner && this.visible === tab && tab.group.owner === owner && controls(owner)) {
-        Emit.send(withId(browserEvents.notice.elementPicked, page.id), token);
+      if (token && picked && owner && sessionId && this.visible === tab && tab.group.owner === owner && controls(owner)) {
+        Emit.send(withId(browserEvents.notice.elementPicked, page.id), token, sessionId);
       }
     }).catch(() => {});
   }

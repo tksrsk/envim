@@ -20,7 +20,7 @@
   - The handler of an event is named after it, `on<Scope><Domain><Action>`: `acp:session:updated` is handled by onAcpSessionUpdated.
   - An anonymous function that only delegates in one line needs no name.
 - **IPC Event Naming**
-  - Use `scope:domain:action`, all lowercase, words joined by hyphens, e.g., `app:theme:changed`, `acp:prompt-context:changed`.
+  - Use `scope:domain:action`, all lowercase, words joined by hyphens, e.g., `app:theme:changed`, `acp:prompt-form:requested`.
   - The scope is the name of the feature. The domain is singular, except `status`, `focus` and `bounds`, which have no other form.
   - Requests use a verb, notices a past participle, and the answer of a form is `reply`. See `doc/03-architecture-3-ipc.md`.
 - **CSS Classes**

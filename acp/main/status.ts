@@ -28,6 +28,11 @@ function needsAuth(authStatus: IAcpStatus["authStatus"], initialize?: AcpSDK.Ini
   return authStatus?.state === "unauthenticated" && !!initialize?.authMethods?.length;
 }
 
+/** v2 accepts a prompt while another one runs. `canSendPrompt` in `acp/renderer/status.ts` decides the same way. */
+export function acceptsPrompt({ status, protocolVersion }: IAcpStatus) {
+  return !["connecting", "processing", "authenticating"].includes(status) || (protocolVersion === 2 && status === "processing");
+}
+
 /** The only place that decides the connection status. It returns the same object when nothing changes. */
 export function nextStatus(state: IAcpStatus, change: AcpStatusChange): IAcpStatus {
   switch (change.type) {

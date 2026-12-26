@@ -9,7 +9,7 @@ If there is no existing type definition for a shared structure in a library, Env
 |----------------------|----------------------------------|-------------------------------------------------------------------------------------------------------|
 | ISetting             | `shared/common/setting.ts`       | Settings: connection, font and display, bookmarks, search engines, agents, MCP servers, presets, Neovim options |
 | IFormRequest         | `shared/common/schema.ts`        | A form to show, and the event that gets its answer                                                    |
-| IOverlayState        | `shared/common/overlay.ts`       | What the overlay window draws: the cursor, hints and picked elements                                  |
+| IOverlayState        | `shared/common/overlay.ts`       | What the overlay window draws: the cursor, hints and the element under the cursor while picking       |
 | IPageApi             | `shared/common/pageapi.ts`       | The functions that main calls in the preload of a web page                                            |
 | INotification        | `shared/common/types/app.ts`     | A notification of an agent, of Neovim or of the application                                           |
 | IAppState            | `shared/common/types/app.ts`     | The state that main shares with the renderer: workspaces, current workspace, browser                  |

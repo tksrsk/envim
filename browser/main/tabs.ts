@@ -108,7 +108,7 @@ class BrowserTabs {
     tab.picking = false;
     if (owned) {
       this.view.clearPick(tab);
-      this.view.pickAt(tab, undefined, "clear");
+      this.view.pickAt(tab, undefined, "hide");
     }
     if (this.view.visible === tab) {
       if (owner && tab.view.webContents.isFocused()) AppWindow.win?.webContents.focus();
@@ -265,7 +265,7 @@ class BrowserTabs {
     });
     onPageMessage(page.ipc, browserEvents.page.pickChanged, (event, rects) => {
       if (event.senderFrame !== page.mainFrame || this.view.visible !== tab || !tab.group.owner || !controls(tab.group.owner)) return;
-      tab.pickRects = rects.selected || rects.hover ? rects : undefined;
+      tab.pickRects = rects.hover ? rects : undefined;
       CursorOverlay.current.pick(view.getBounds(), rects, page.getZoomFactor());
     });
     watchPasswords(page, () => !!tab.group.owner);

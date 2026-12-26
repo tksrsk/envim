@@ -30,12 +30,12 @@ test('native overlay scales host cells and labels, keeping guest picks in DIP', 
   draw(null, { cursor: rect, hints: [{ label: 'a', x: 100, y: 200 }], zoom: 1.5 });
   const [pick, cursor, hints] = document.body.children;
   assert.ok(pick.hidden);
-  draw(null, { cursor: rect, pick: { area: rect, hover: rect, selected: rect, zoom: 2 },
+  draw(null, { cursor: rect, pick: { area: rect, hover: rect, zoom: 2 },
     hints: [{ label: 'a', x: 100, y: 200 }], zoom: 1.5 });
   assert.equal(pick.style.transform, 'translate(24px, 32px)');
   assert.equal(pick.firstChild.style.transform, 'translate(48px, 64px)');
   assert.match(pick.firstChild.style.outline, /dotted/);
-  assert.match(pick.lastChild.style.outline, /solid/);
+  assert.equal(pick.children.length, 1);
   assert.equal(cursor.style.transform, 'translate(36px, 48px)');
   assert.equal(cursor.style.width, '12px');
   assert.equal(cursor.style.height, '24px');
@@ -68,7 +68,7 @@ test('browser hint coordinates go to the overlay and are cleared on scroll', t =
   assert.equal(elementHints('sa', 2), null);
 });
 
-test('shared picks track page geometry without styling the page and stop when hidden', t => {
+test('the element under the cursor is tracked without styling the page, until it is picked or hidden', t => {
   const { window } = new JSDOM('<button>Pick</button>');
   const names = ['document', 'Element', 'HTMLElement', 'requestAnimationFrame', 'cancelAnimationFrame'];
   const previous = new Map(names.map(name => [name, global[name]]));
@@ -96,20 +96,22 @@ test('shared picks track page geometry without styling the page and stop when hi
   } });
   const point = { x: 24, y: 20 };
   pick(point, undefined);
-  assert.deepEqual(messages.at(-1).hover, { x: 20, y, width: 80, height: 40 });
+  assert.deepEqual(messages, [{ hover: { x: 20, y, width: 80, height: 40 } }]);
   frame();
   assert.equal(messages.length, 1);
-  assert.ok(pick(point, 'selected'));
-  assert.equal(messages.at(-1).hover, null);
-  assert.equal(button.dataset.envimPicked, 'selected');
-  assert.equal(document.querySelector('style,[data-envim-picking],[data-envim-pick-current]'), null);
   y = 80;
   frame();
-  assert.equal(messages.at(-1).selected.y, 80);
-  pick(null, undefined, 'hide');
+  assert.equal(messages.at(-1).hover.y, 80);
+  pick(point, undefined, 'hide');
   assert.equal(frame, undefined);
+  assert.equal(messages.length, 2);
+
+  pick(point, undefined);
+  assert.ok(pick(point, 'token', 'confirm'));
+  assert.deepEqual(messages.at(-1), { hover: null });
+  assert.equal(frame, undefined, 'the picked element is not tracked');
+  assert.equal(button.dataset.envimPicked, 'token');
+  assert.equal(document.querySelector('style,[data-envim-picking],[data-envim-pick-current]'), null);
   pick(null, undefined);
-  assert.equal(messages.at(-1).selected.y, 80);
-  pick(null, undefined, 'clear');
-  assert.deepEqual(messages.at(-1), { hover: null, selected: null });
+  assert.deepEqual(messages.at(-1), { hover: null });
 });

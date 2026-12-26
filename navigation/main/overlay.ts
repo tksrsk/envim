@@ -67,7 +67,7 @@ export class CursorOverlay {
   };
 
   pick(area?: IOverlayRect, rects?: IPickRects, zoom = 1) {
-    this.update({ pick: area && rects && (rects.hover || rects.selected) ? { ...rects, area, zoom } : null });
+    this.update({ pick: area && rects?.hover ? { ...rects, area, zoom } : null });
   }
 
   hints(area: IOverlayRect, hints: IOverlayHint[]) {

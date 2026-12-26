@@ -262,12 +262,135 @@ test('shared picking resolves and marks the element at the current pointer posit
     assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
     assert.doesNotMatch(window.getComputedStyle(standalone).outline, /\bsolid\b/);
     assert.doesNotMatch(window.getComputedStyle(second).outline, /\bsolid\b/);
-    exports.pick(null, undefined, 'clear');
     assert.equal(window.document.querySelector('style'), null);
     assert.equal(standalone.hasAttribute('data-envim-pick-current'), false);
-    assert.equal(second.getAttribute('data-envim-picked'), 'first-pick second-pick');
   } finally {
     window.close();
+  }
+});
+
+// A shared tab on screen while the user picks an element, with the real code of its page.
+async function pickingTab(t) {
+  const { JSDOM } = require('jsdom');
+  const { EventEmitter } = require('node:events');
+  const { window } = new JSDOM('<button>Pick</button>');
+  t.after(() => window.close());
+  const button = window.document.querySelector('button');
+  button.getBoundingClientRect = () => new window.DOMRect(10, 20, 80, 40);
+  window.document.elementFromPoint = () => hit;
+  const guest = Object.assign(createTab('about:blank'), {
+    id: 7, ipc: new EventEmitter(), mainFrame: {}, isFocused: () => false, getZoomFactor: () => 1,
+  });
+  const page = {};
+  const { outputText } = ts.transpileModule(readFileSync(path.resolve(__dirname, '../browser/preload/pick.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const ipcRenderer = { send: (name, ...args) => guest.ipc.emit(name, { senderFrame: guest.mainFrame }, ...args) };
+  new Function('exports', 'document', 'Element', 'HTMLElement', 'require', 'requestAnimationFrame', 'cancelAnimationFrame', outputText)(
+    page, window.document, window.Element, window.HTMLElement, name => events(name) ?? { ipcRenderer }, () => 1, () => {});
+
+  let hit = button, answer = Promise.resolve();
+  const handlers = new Map(), sent = [], outlines = [];
+  const screen = { workspaceId: 'workspace', sessionId: 'session' };
+  const { browserTabs: tabs } = loadModule('browser/main/tabs.ts', {
+    electron: { nativeImage: {}, WebContentsView: class {
+      webContents = guest;
+      setBounds(bounds) { this.bounds = bounds; }
+      getBounds() { return this.bounds; }
+      setVisible() {}
+      setBackgroundColor() {}
+    } },
+    'envim/shared/main/window': { AppWindow: { win: {
+      isDestroyed: () => false, contentView: { children: [], addChildView() {} }, webContents: { getZoomFactor: () => 1, focus() {} },
+    } } },
+    'envim/shared/main/setting': { Setting: { get: () => undefined } },
+    'envim/browser/main/page': { BrowserPage: class {} },
+    'envim/browser/main/passwords': { watchPasswords() {} },
+    'envim/browser/main/pageclient': { callPage: async (_, method, ...args) => {
+      if (method !== 'pick') return;
+      const picked = page.pick(...args);
+      await answer;
+      return picked;
+    } },
+    'envim/navigation/main/overlay': { CursorOverlay: { current: { pick: (_area, rects) => outlines.push(rects), hints() {} } } },
+    'envim/browser/main/emulation': { emulatedViewport: () => null, onViewportChange() {} },
+    'envim/shared/main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send: (...args) => sent.push(args) } },
+    'envim/shared/main/state': { appState: { current: () => screen, update() {} } },
+  });
+  const control = (...args) => handlers.get('browser:tab:control')(7, ...args);
+  const point = { x: 20, y: 30 };
+  await tabs.open('https://example.test/', false);
+  tabs.assign(7, { workspaceId: 'workspace', sessionId: 'session', toggle() {} });
+  const show = visible => handlers.get('browser:bounds:update')(visible ? { x: 0, y: 0, width: 800, height: 600 } : null, 7);
+  show(true);
+  control('cursor', point);
+  control('picking', true);
+  assert.deepEqual(outlines.at(-1).hover, { x: 10, y: 20, width: 80, height: 40 });
+  return {
+    show,
+    tabs, button, outlines, screen,
+    hit: element => { hit = element; }, body: window.document.body,
+    hold: () => { let release; answer = new Promise(resolve => { release = resolve; }); return release; },
+    confirm: () => control('cursor-click', point),
+    picked: async () => { await new Promise(resolve => setImmediate(resolve)); return sent.filter(([name]) => name === 'browser:element:picked:7').map(([, ...args]) => args); },
+  };
+}
+
+test('picking an element marks it and removes the outline, and no outline of a picked element is drawn', async t => {
+  const h = await pickingTab(t);
+  h.confirm();
+  await h.picked();
+  assert.ok(h.button.dataset.envimPicked);
+  assert.equal(h.outlines.at(-1)?.hover ?? null, null);
+  h.confirm();
+  await h.picked();
+  assert.ok(h.outlines.every(rects => !rects || Object.keys(rects).join() === 'hover'));
+  assert.equal(h.outlines.filter(rects => rects?.hover).length, 1);
+});
+
+test('picking where no element is removes the outline and announces nothing', async t => {
+  const h = await pickingTab(t);
+  h.hit(h.body);
+  h.confirm();
+  assert.deepEqual(await h.picked(), []);
+  assert.equal(h.outlines.at(-1)?.hover ?? null, null);
+  assert.equal(h.button.dataset.envimPicked, undefined);
+});
+
+test('the outline does not come back with the tab, whether an element was picked or not', async t => {
+  for (const confirmed of [true, false]) {
+    const h = await pickingTab(t);
+    if (confirmed) h.confirm();
+    await h.picked();
+    h.outlines.length = 0;
+    h.show(false);
+    h.show(true);
+    await h.picked();
+    assert.equal(h.outlines.some(rects => rects?.hover), false);
+  }
+});
+
+test('a picked element is announced once, with its mark and the session that shares the tab', async t => {
+  const h = await pickingTab(t);
+  h.confirm();
+  h.confirm();
+  assert.deepEqual(await h.picked(), [[h.button.dataset.envimPicked, 'session']]);
+});
+
+test('nothing is announced when the tab changes hands before the page answers', async t => {
+  const changes = {
+    'another session shares the tab': h => h.tabs.assign(7, { workspaceId: 'workspace', sessionId: 'other', toggle() {} }),
+    'the tab is no longer shared': h => h.tabs.assign(7, undefined),
+    'another session is on screen': h => { h.screen.sessionId = 'other'; },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const h = await pickingTab(t);
+    const release = h.hold();
+    h.confirm();
+    change(h);
+    release();
+    assert.deepEqual(await h.picked(), [], name);
+    assert.ok(h.button.dataset.envimPicked, 'the page had marked the element');
   }
 });
 

@@ -21,9 +21,11 @@ export type ISchema = {
 
 export type IFormSchema = ISchema & { properties: { [key: string]: ISchema } };
 export type IFormValues = { [key: string]: unknown };
-export type IFormAction = { action: string; name: string; color: string; font: string; submit?: boolean };
+export type IFormAction = { action: string; name: string; color: string; font: string; submit?: boolean; disabled?: boolean };
 
 export interface IFormRequest<R extends IEventRange = IEventRange> {
+  // A request with the id of a form that is open or waiting replaces it. What was entered stays.
+  id?: string;
   title: string;
   message?: string;
   url?: string;

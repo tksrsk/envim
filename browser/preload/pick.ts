@@ -3,7 +3,6 @@ import { browserEvents, pageMessage } from "envim/shared/common/events";
 import type { IOverlayRect, IPickRects } from "envim/shared/common/overlay";
 
 type Point = { x: number; y: number };
-let current: Element | undefined;
 let frame = 0;
 
 function at(point: Point | null) {
@@ -16,7 +15,7 @@ function at(point: Point | null) {
   return target;
 }
 
-function rect(element?: Element | null): IOverlayRect | null {
+function rect(element: Element | null): IOverlayRect | null {
   if (!element?.isConnected) return null;
   const { x, y, width, height } = element.getBoundingClientRect();
   return width && height ? { x, y, width, height } : null;
@@ -25,12 +24,11 @@ function rect(element?: Element | null): IOverlayRect | null {
 function track(point: Point | null, target: Element | null) {
   let previous = "";
   function draw() {
-    if (current && !current.isConnected) current = undefined;
-    const bounds: IPickRects = { hover: target === current ? null : rect(target), selected: rect(current) };
+    const bounds: IPickRects = { hover: rect(target) };
     const key = JSON.stringify(bounds);
     if (key !== previous) ipcRenderer.send(...pageMessage(browserEvents.page.pickChanged, bounds));
     previous = key;
-    frame = point || current ? requestAnimationFrame(() => {
+    frame = point ? requestAnimationFrame(() => {
       target = at(point);
       draw();
     }) : 0;
@@ -38,14 +36,12 @@ function track(point: Point | null, target: Element | null) {
   draw();
 }
 
-export function pick(point: Point | null, token?: string, action: "preview" | "confirm" | "clear" | "hide" = "preview") {
+export function pick(point: Point | null, token?: string, action: "preview" | "confirm" | "hide" = "preview") {
   if (frame) cancelAnimationFrame(frame);
   frame = 0;
   if (action === "hide") return false;
-  if (action === "clear") current = undefined;
   const target = at(point);
   if (target && token) {
-    current = target;
     target.setAttribute("data-envim-picked", [target.getAttribute("data-envim-picked"), token].filter(Boolean).join(" "));
   }
   track(token ? null : point, token ? null : target);

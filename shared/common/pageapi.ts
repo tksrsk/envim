@@ -10,7 +10,7 @@ export interface IPageApi {
   scrollSize(point: Point, direction: "u" | "d", zoom: number): number;
   armClick(): void;
   clickResult(): boolean | Promise<boolean>;
-  pick(point: Point | null, token?: string, action?: "preview" | "confirm" | "clear" | "hide"): boolean;
+  pick(point: Point | null, token?: string, action?: "preview" | "confirm" | "hide"): boolean;
   fillPassword(account: { user: string; password: string }, force: boolean, submit: boolean): void;
   setPasswordCount(next: number): void;
   watchPasswordFields(): void;

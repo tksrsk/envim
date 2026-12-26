@@ -19,6 +19,7 @@ import { MessageComponent, SessionPlanEntriesComponent, planProgress } from "env
 import { McpAppsComponent, useMcpApps } from "envim/mcp/renderer/apps";
 import { ElicitationComponent } from "envim/acp/renderer/elicitation";
 import { UsageButtonComponent, UsageDrawerComponent, hasUsage } from "envim/acp/renderer/usage";
+import { usePromptForm } from "envim/acp/renderer/promptform";
 import { SearchState, useSearch } from "envim/acp/renderer/search";
 import { SettingItem, SettingKey, authForm, changeSettingItem } from "envim/acp/renderer/settingform";
 import { initialStatus, isAuthenticating, isBusy, isConnected, isConnecting, isDisconnected, isRunning } from "envim/acp/renderer/status";
@@ -71,7 +72,6 @@ export function AcpComponent() {
 
   React.useEffect(() => {
     emit.on(acpEvents.notice.fileAdded, onAcpFileAdded);
-    emit.on(acpEvents.local.promptContextChanged, onAcpPromptContextChanged);
     emit.on(acpEvents.notice.messageAdded, onAcpMessageAdded);
     emit.on(acpEvents.notice.messageReplaced, onAcpMessageReplaced);
     emit.on(acpEvents.notice.messageCleared, onAcpMessageCleared);
@@ -81,7 +81,6 @@ export function AcpComponent() {
 
     return () => {
       emit.off(acpEvents.notice.fileAdded, onAcpFileAdded);
-      emit.off(acpEvents.local.promptContextChanged, onAcpPromptContextChanged);
       emit.off(acpEvents.notice.messageAdded, onAcpMessageAdded);
       emit.off(acpEvents.notice.messageReplaced, onAcpMessageReplaced);
       emit.off(acpEvents.notice.messageCleared, onAcpMessageCleared);
@@ -108,16 +107,13 @@ export function AcpComponent() {
   }, [visible, workspaceActive, registry]);
 
   useSearch(state, scroll, setState);
+  usePromptForm(state.status);
 
   function onAcpFileAdded(file: string) {
     setState(state => ({
       ...state,
       files: [ ...state.files.filter(f => f !== file), file ]
     }));
-  }
-
-  function onAcpPromptContextChanged(context?: State["promptContext"]) {
-    setState(state => ({ ...state, promptContext: context }));
   }
 
   function onAcpMessageAdded(message: AcpSDK.SessionNotification) {

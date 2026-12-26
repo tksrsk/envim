@@ -18,6 +18,6 @@ export const requestEvents: IEvent<"request", IEventRange, any[], any, boolean>[
 export type IFormReply<R extends IEventRange = IEventRange> = IEventReply<
   | typeof appEvents.request.presetReply | typeof appEvents.local.bookmarkReply | typeof appEvents.local.debugFilterReply
   | typeof acpEvents.request.authAuthenticate | typeof acpEvents.request.elicitationReply | typeof acpEvents.request.sessionReply
-  | typeof acpEvents.local.settingReply
+  | typeof acpEvents.local.promptFormReply | typeof acpEvents.local.settingReply
   | typeof browserEvents.request.loginReply | typeof browserEvents.request.certificateReply | typeof browserEvents.request.passwordReply
   | typeof browserEvents.local.engineReply, R>;

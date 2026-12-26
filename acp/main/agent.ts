@@ -5,7 +5,7 @@ import type { AcpAdapter, AcpHost, AcpOwner } from "envim/acp/main/adapter";
 import { AcpInteractions } from "envim/acp/main/interactions";
 import { loadRegistry } from "envim/acp/main/registry";
 import { AcpSessions } from "envim/acp/main/sessions";
-import { initialStatus, nextStatus, type AcpStatusChange } from "envim/acp/main/status";
+import { acceptsPrompt, initialStatus, nextStatus, type AcpStatusChange } from "envim/acp/main/status";
 import { AcpUpdates } from "envim/acp/main/updates";
 import { Setting } from "envim/shared/main/setting";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
@@ -233,15 +233,18 @@ export class Acp implements AcpOwner {
     this.setState({ ...this.state, follow: this.state.follow === undefined ? "" : undefined });
   }
 
-  private onAcpPromptSend = (sessionId: string, text: string, files: string[] = [], attachments: AcpSDK.ContentBlock[] = [], skill?: string) => {
-    this.updates.startMessage(sessionId);
+  private onAcpPromptSend = (sessionId: string, text: string, files: string[] = [], attachments: AcpSDK.ContentBlock[] = [], skill?: string): boolean | Promise<boolean> => {
+    // While the agent starts there is no adapter yet, so the status comes first.
+    if (!acceptsPrompt(this.state)) return this.refusePrompt("the agent is busy");
+    if (!this.adapter) return this.refusePrompt("the agent is not running");
 
     if (!sessionId) {
-      void this.onAcpSessionCreate().then(id => { if (id) this.onAcpPromptSend(id, text, files, attachments, skill); });
-      return;
+      return this.onAcpSessionCreate().then(id => !!id && this.onAcpPromptSend(id, text, files, attachments, skill));
     }
 
-    if (!this.adapter || !this.sessions[sessionId] || this.sessions[sessionId].subagent) return;
+    if (!this.sessions[sessionId] || this.sessions[sessionId].subagent) return this.refusePrompt("the session is no longer available");
+
+    this.updates.startMessage(sessionId);
 
     const { image, embeddedContext } = this.state.initialize?.agentCapabilities?.promptCapabilities || {};
     const prompt: AcpSDK.ContentBlock[] = [
@@ -251,7 +254,14 @@ export class Acp implements AcpOwner {
       ...attachments.filter(attachment => attachment.type === "image" ? image : embeddedContext),
     ];
 
-    void this.adapter?.prompt(sessionId, prompt);
+    void this.adapter.prompt(sessionId, prompt);
+    return true;
+  }
+
+  // Without the session, because a notification of one that is gone is dropped.
+  private refusePrompt(reason: string) {
+    this.notify("error", `Message was not sent: ${reason}`);
+    return false;
   }
 
   private onAcpSessionCreate = () => this.sessionActions.onAcpSessionCreate();

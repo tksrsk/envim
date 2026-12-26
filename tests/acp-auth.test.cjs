@@ -474,7 +474,7 @@ test('session notices and compaction updates reach message history', () => {
 
 test('application and Neovim-side agent errors are announced as error notifications without entering history', async () => {
   const h = setup();
-  h.acp.state.sessionId = 'active';
+  h.acp.state = { ...h.acp.state, status: 'connected', sessionId: 'active' };
   h.setRequest(async () => { throw new Error('Prompt failed'); });
   h.acp.sessions.active = { id: 'active' };
   h.handlers['acp:prompt:send']('active', '');

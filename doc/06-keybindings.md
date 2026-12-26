@@ -49,6 +49,9 @@ a Neovim window, and the rest of the application.
 
 A dialog also keeps `Tab` for itself.
 
+Confirming the pick of an element opens a form, whose message goes to the agent together with the element.
+The page keeps no outline of it.
+
 `Enter` in a page that is not shared with an agent leaves the keyboard in the page, whatever it
 clicked. A page load, or a click that opens a new tab, returns to normal mode.
 
@@ -59,7 +62,8 @@ Neovim window. Anything else, including buttons and checkboxes, returns to norma
 
 - `Escape` in the address bar, the page search, the agent prompt and the message search returns to normal mode.
 - `Enter` in the message search shows the matches and returns to normal mode.
-- `C-Enter` or `Cmd-Enter` in the agent prompt sends it.
+- `C-Enter` or `Cmd-Enter` in the agent prompt sends it. In a field of several lines in a form, it presses the submit
+  button.
 - While slash commands are suggested in the prompt, the arrow keys select one, `Enter` takes it and `Escape` closes
   the list.
 

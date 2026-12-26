@@ -1,7 +1,7 @@
 import React from "react";
 import { appEvents, type IEvent } from "envim/shared/common/events";
 import { DialogComponent } from "envim/shared/renderer/dialog";
-import { Button, Checkbox, CloseButton, Group, NumberInput, PasswordInput, Radio, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Checkbox, CloseButton, Group, NumberInput, PasswordInput, Radio, Stack, Text, TextInput, Textarea } from "@mantine/core";
 
 import { Emit, WorkspaceEmit } from "envim/shared/renderer/emit";
 import { uiIcons } from "envim/shared/renderer/icons";
@@ -12,7 +12,7 @@ import { IFormRequest, IFormValues, ISchema } from "envim/shared/common/schema";
 type AnyMethod = (event: IEvent, ...args: any[]) => unknown;
 type Entries = [string, unknown][];
 
-interface FormProps extends Omit<IFormRequest, "reply"> {
+interface FormProps extends Omit<IFormRequest, "id" | "reply"> {
   opened: boolean;
   onReply: (action?: string, values?: unknown) => void;
 }
@@ -25,12 +25,15 @@ type FormHostProps = { active: boolean } & (
 export function FormHostComponent({ active, event = appEvents.local.workspaceFormRequested, ...props }: FormHostProps) {
   // Both emitters work alike. The props only keep the range of the event and its emitter together.
   const emit = props.emit as { on: AnyMethod; off: AnyMethod; send: AnyMethod; share: AnyMethod };
-  const [queue, setQueue] = React.useState<{ id: number; request: IFormRequest }[]>([]);
+  const [queue, setQueue] = React.useState<{ key: number; request: IFormRequest }[]>([]);
   const current = queue[0];
 
   React.useEffect(() => {
-    let id = 0;
-    const open = (request: IFormRequest) => setQueue(queue => [...queue, { id: ++id, request }]);
+    let key = 0;
+    const open = (request: IFormRequest) => setQueue(queue => {
+      const index = request.id === undefined ? -1 : queue.findIndex(item => item.request.id === request.id);
+      return index < 0 ? [...queue, { key: ++key, request }] : queue.with(index, { ...queue[index], request });
+    });
 
     emit.on(event, open);
     return () => { emit.off(event, open); };
@@ -43,7 +46,7 @@ export function FormHostComponent({ active, event = appEvents.local.workspaceFor
     setQueue(queue => queue.slice(1));
   }
 
-  return current ? <FormModalComponent key={current.id} {...current.request} opened={active} onReply={onFormReply} /> : null;
+  return current ? <FormModalComponent key={current.key} {...current.request} opened={active} onReply={onFormReply} /> : null;
 }
 
 function getOptions(schema: ISchema) {
@@ -107,6 +110,13 @@ function FormModalComponent({ opened, title, message, url, schema, values, actio
 
     e.preventDefault();
     action && onReply(action, schema && fromData(schema, data, values));
+  }
+
+  function onMultilineKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing || e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+
+    e.preventDefault();
+    e.currentTarget.form?.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
   }
 
   function renderList<T>(items: T[], onChange: (items: T[]) => void, create: () => T, render: (item: T, onChange: (item: T) => void, index: number) => React.ReactNode) {
@@ -200,6 +210,14 @@ function FormModalComponent({ opened, title, message, url, schema, values, actio
       return <PasswordInput {...common} value={value as string} onChange={e => onChange(e.currentTarget.value)} />;
     }
 
+    if (schema.format === "multiline") {
+      // `required` alone accepts a text of spaces and line breaks.
+      const error = required && !(value as string).trim() ? "Please fill out this field." : "";
+
+      return <Textarea {...common} ref={field => field?.setCustomValidity(error)} autosize minRows={3} maxRows={12}
+        value={value as string} onChange={e => onChange(e.currentTarget.value)} onKeyDown={onMultilineKeyDown} />;
+    }
+
     return <TextInput {...common} placeholder={compact ? schema.title ?? undefined : schema.format as string} minLength={schema.minLength as number} maxLength={schema.maxLength as number}
       pattern={schema.pattern as string} value={value as string} onChange={e => onChange(e.currentTarget.value)} />;
   }
@@ -214,7 +232,7 @@ function FormModalComponent({ opened, title, message, url, schema, values, actio
             {schema && renderField(schema, data, setData, [])}
             <Group grow gap={4}>
               {actions.map(action => (
-                <Button key={action.name} type={action.submit ? "submit" : "button"} value={action.action} variant="light" color={action.color} size="xs" title={action.name}
+                <Button key={action.name} type={action.submit ? "submit" : "button"} value={action.action} variant="light" color={action.color} size="xs" title={action.name} disabled={action.disabled}
                   leftSection={<i>{action.font}</i>} onClick={action.submit ? undefined : () => onReply(action.action)}>
                   {action.name}
                 </Button>

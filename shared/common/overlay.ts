@@ -2,7 +2,6 @@ export type IOverlayRect = { x: number; y: number; width: number; height: number
 export type IOverlayHint = { x: number; y: number; label: string };
 export interface IPickRects {
   hover: IOverlayRect | null;
-  selected: IOverlayRect | null;
 }
 export interface IOverlayState {
   pick: (IPickRects & { area: IOverlayRect; zoom: number }) | null;
