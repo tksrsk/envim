@@ -1,16 +1,20 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
   "include": [
-    "renderer/**/*",
-    "common/**/*"
+    "app/renderer/**/*",
+    "neovim/renderer/**/*",
+    "acp/renderer/**/*",
+    "mcp/renderer/**/*",
+    "browser/renderer/**/*",
+    "navigation/renderer/**/*", "navigation/common/**/*",
+    "shared/renderer/**/*", "shared/common/**/*"
   ],
   "compilerOptions": {
     "composite": true,
     "jsx": "react-jsx",
     "types": ["vite/client"],
     "paths": {
-      "common/*": ["./common/*"],
-      "renderer/*": ["./renderer/*"]
+      "envim/*": ["./*"]
     }
   }
 }

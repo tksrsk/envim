@@ -6,7 +6,7 @@ const Module = require('node:module');
 
 const implementation = new Module(__filename, module);
 implementation.paths = module.paths;
-implementation._compile(ts.transpileModule(fs.readFileSync('renderer/utils/fuzzy.ts', 'utf8'), {
+implementation._compile(ts.transpileModule(fs.readFileSync('shared/renderer/fuzzy.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, __filename);
 const { fuzzySearch } = implementation.exports;

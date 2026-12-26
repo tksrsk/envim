@@ -7,6 +7,7 @@ const ts = require('typescript');
 const { JSDOM } = require('jsdom');
 const React = require('react');
 const { createRoot } = require('react-dom/client');
+const { events } = require('./fixtures/load.cjs');
 
 test('reports popup bounds on mount and on resize, and stops observing on hide', () => {
   const dom = new JSDOM('<div id="grid"></div>');
@@ -33,16 +34,17 @@ test('reports popup bounds on mount and on resize, and stops observing on hide',
     send: (...args) => calls.push(args),
     share() {},
   };
-  const filename = path.resolve(__dirname, '../renderer/components/envim/popupmenu.tsx');
+  const filename = path.resolve(__dirname, '../neovim/renderer/popupmenu.tsx');
   const loaded = new Module(filename);
   const gridMetrics = { row2Y: row => row * 16, col2X: col => col * 8 };
   const imports = {
     react: { __esModule: true, default: React },
-    'renderer/context/editor': { useEditor: () => ({ options: { ext_popupmenu: true } }) },
-    'renderer/context/workspace': { useWorkspace: () => ({ active: true, emit, highlights: { style: () => ({}) } }) },
-    'renderer/context/app': { useApp: () => ({ grid: gridMetrics }) },
+    'envim/neovim/renderer/editorcontext': { useEditor: () => ({ options: { ext_popupmenu: true } }) },
+    'envim/neovim/renderer/workspace': { useNeovimWorkspace: () => ({ active: true, emit, highlights: { style: () => ({}) } }) },
+    'envim/shared/renderer/appcontext': { useApp: () => ({ grid: gridMetrics }) },
   };
   loaded.require = name => {
+    if (!(name in imports) && events(name)) return events(name);
     assert.ok(name in imports, `Unexpected import: ${name}`);
     return imports[name];
   };
@@ -58,13 +60,13 @@ test('reports popup bounds on mount and on resize, and stops observing on hide',
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React }
     }).outputText, filename);
     React.act(() => root.render(React.createElement(loaded.exports.PopupmenuComponent)));
-    React.act(() => handlers.get('neovim:ui:popupmenu:show')({
+    React.act(() => handlers.get('neovim:popupmenu:shown')({
       items: ['apple', 'banana', 'cherry'].map(word => ({ word, kind: ' 󰈙 ', menu: ' ' })),
       selected: 0, row: 3, col: 6, height: 2, zIndex: 1,
     }));
 
     assert.deepEqual(calls, [
-      ['neovim:api', 'nvim_ui_pum_set_bounds', [10.5, 2, 3, 5]],
+      ['neovim:api:call', 'nvim_ui_pum_set_bounds', [10.5, 2, 3, 5]],
     ]);
     const [[observer, observed]] = observers;
     assert.equal(observed, grid.querySelector('.envim-pum'));
@@ -74,9 +76,9 @@ test('reports popup bounds on mount and on resize, and stops observing on hide',
     assert.equal(calls.length, 1);
     width = 100;
     observer.callback();
-    assert.deepEqual(calls.slice(1), [['neovim:api', 'nvim_ui_pum_set_bounds', [12.5, 2, 3, 5]]]);
+    assert.deepEqual(calls.slice(1), [['neovim:api:call', 'nvim_ui_pum_set_bounds', [12.5, 2, 3, 5]]]);
 
-    React.act(() => handlers.get('neovim:ui:popupmenu:hide')());
+    React.act(() => handlers.get('neovim:popupmenu:hidden')());
     assert.equal(observers.size, 0);
     assert.equal(grid.querySelector('.envim-pum'), null);
   } finally {

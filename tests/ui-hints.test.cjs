@@ -4,11 +4,12 @@ const { JSDOM } = require('jsdom');
 const ts = require('typescript');
 const fs = require('node:fs');
 const Module = require('node:module');
+const { events } = require('./fixtures/load.cjs');
 
 function load(path) {
   const mod = new Module(path, module);
   mod.paths = module.paths;
-  mod.require = name => name === 'common/normalKeys' ? load('common/normalKeys.ts') : name === 'renderer/utils/fuzzy' ? load('renderer/utils/fuzzy.ts') : require(name);
+  mod.require = name => name === 'envim/navigation/common/normalkeys' ? load('navigation/common/normalkeys.ts') : name === 'envim/shared/renderer/fuzzy' ? load('shared/renderer/fuzzy.ts') : events(name) ?? require(name);
   mod._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), {
     fileName: path, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
       jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
@@ -35,12 +36,12 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
   const { createElement: h } = require('react');
   const { createRoot } = require('react-dom/client');
   const { MantineProvider } = require('@mantine/core');
-  const { MenuComponent, SubMenuComponent, MenuItemComponent } = load('renderer/components/menu.tsx');
+  const { MenuComponent, SubMenuComponent, MenuItemComponent } = load('shared/renderer/menu.tsx');
   const root = createRoot(document.getElementById('root'));
   let clicks = 0;
   let labels = [];
   win.envimIPC = { overlay: patch => { labels = patch.hints; } };
-  // The pointer events an app:click produces.
+  // The pointer events an app:pointer:click produces.
   let over;
   const click = async ({ x, y }) => {
     const el = document.elementFromPoint(x, y);
@@ -50,7 +51,7 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
       el.dispatchEvent(new win.MouseEvent(type, { bubbles: !type.endsWith('enter') }));
     }
   };
-  const hints = load('renderer/components/uiHints.ts').installUiHints({ click });
+  const hints = load('navigation/renderer/uihints.ts').installUiHints({ click });
   t.after(() => { hints.dispose(); root.unmount(); win.close(); });
   root.render(h(MantineProvider, { env: 'test' },
     h('button', { 'data-hint-key': 'g', onClick: () => clicks++ }, 'Agent'),
@@ -61,7 +62,7 @@ test('UI hints navigate real Mantine menus, isolate keys, and activate visible c
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const keys = () => labels.map(item => item.label);
   async function press(key) {
-    if (key === ' ') document.dispatchEvent(new CustomEvent('envim:show-hints'));
+    if (key === ' ') document.dispatchEvent(new CustomEvent('navigation:hint:requested'));
     else {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
       document.body.dispatchEvent(event);
@@ -116,9 +117,9 @@ test('Ctrl+; returns to normal and f selects UI or browser hints from one sessio
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = load('renderer/components/uiHints.ts').installUiHints({
+  hints = load('navigation/renderer/uihints.ts').installUiHints({
     enterNormal: () => input.current.focus(),
-    click: async point => { sent.push(['app:click', point.x, point.y]); },
+    click: async point => { sent.push(['app:pointer:click', point.x, point.y]); },
   });
   const button = document.body.appendChild(document.createElement('button'));
   button.setAttribute('role', 'tab');
@@ -151,7 +152,7 @@ test('Ctrl+; returns to normal and f selects UI or browser hints from one sessio
   frame();
   press('g');
   assert.deepEqual(window.overlayState.cursor, { x: 102, y: 8, width: 8, height: 16 });
-  assert.deepEqual(sent, [['app:click', 106, 16]]);
+  assert.deepEqual(sent, [['app:pointer:click', 106, 16]]);
   assert.ok(calls.some(([name, arg]) => name === 'cursor-hints' && arg === null));
 });
 
@@ -163,7 +164,7 @@ test('dialog receives Normal, scopes hints, stays inside and restores keyboard c
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = load('renderer/components/uiHints.ts').installUiHints({
+  hints = load('navigation/renderer/uihints.ts').installUiHints({
     enterNormal: () => input.current.focus(),
   });
   render(false);
@@ -209,7 +210,7 @@ test('ACP hints click message buttons, only move to scroll regions, and Normal s
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = load('renderer/components/uiHints.ts').installUiHints({
+  hints = load('navigation/renderer/uihints.ts').installUiHints({
     enterNormal: () => input.current.focus(), click: async point => { clicked.push(point); },
   });
   const panel = document.body.appendChild(document.createElement('div'));
@@ -263,7 +264,7 @@ test('f selects a visible Neovim split and hands off input without clicking the 
   t.after(() => hints?.dispose());
   const { harness } = require('./fixtures/normal-harness.cjs');
   const { render, press, input, editor } = harness(t);
-  const { installUiHints, registerWindowHint } = load('renderer/components/uiHints.ts');
+  const { installUiHints, registerWindowHint } = load('navigation/renderer/uihints.ts');
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
@@ -306,7 +307,7 @@ test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with 
   const { harness } = require('./fixtures/normal-harness.cjs');
   const { render, press, input, editor } = harness(t);
   let entered = 0;
-  hints = load('renderer/components/uiHints.ts').installUiHints({
+  hints = load('navigation/renderer/uihints.ts').installUiHints({
     enterNormal: () => { entered++; input.current.focus(); },
   });
   render(false);
@@ -333,7 +334,7 @@ test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with 
   menu.setAttribute('data-hint-dropdown', '');
   menu.getClientRects = () => [{}];
   let closed = 0;
-  menu.addEventListener('envim:hint-close', () => closed++);
+  menu.addEventListener('navigation:hint:dismissed', () => closed++);
   assert.ok(semicolon().defaultPrevented);
   assert.equal(closed, 1);
 });
@@ -346,7 +347,7 @@ test('a hint at the window edge is clicked at its own point although the cursor 
   let frame;
   global.requestAnimationFrame = callback => { frame = callback; return 1; };
   global.cancelAnimationFrame = () => { frame = undefined; };
-  hints = load('renderer/components/uiHints.ts').installUiHints({ click: point => click.appClick(point, layers) });
+  hints = load('navigation/renderer/uihints.ts').installUiHints({ click: point => click.appClick(point, layers) });
   render(false);
   const button = document.body.appendChild(document.createElement('button'));
   button.dataset.hintKey = 'g';
@@ -358,7 +359,7 @@ test('a hint at the window edge is clicked at its own point although the cursor 
   await new Promise(resolve => setTimeout(resolve, 10));
   frame();
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.deepEqual(sent, [['app:click', window.innerWidth - 2, 2, true]]);
+  assert.deepEqual(sent, [['app:pointer:click', window.innerWidth - 2, 2, true]]);
   assert.equal(window.overlayState.cursor.x, window.innerWidth - 8);
   assert.ok(document.activeElement === input.current);
 });

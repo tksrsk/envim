@@ -214,7 +214,7 @@ test('after a click only fields, frames and the Neovim screen keep the keyboard'
   for (const element of [button, checkbox, range, plain]) await check(element, () => input.current);
   await check(moves, () => text);
   await check(document.querySelector('canvas'), () => editor);
-  assert.deepEqual(sent.at(-1), ['app:click', 12, 16, true]);
+  assert.deepEqual(sent.at(-1), ['app:pointer:click', 12, 16, true]);
 });
 
 test('clicks run one at a time and a click without a mouseup settles by itself', async t => {
@@ -225,10 +225,10 @@ test('clicks run one at a time and a click without a mouseup settles by itself',
   const first = click.appClick({ x: 1, y: 1 }, layers);
   const second = click.appClick({ x: 2, y: 2 }, layers);
   await new Promise(resolve => setTimeout(resolve, 50));
-  assert.deepEqual(sent, [['app:click', 1, 1, true]]);
+  assert.deepEqual(sent, [['app:pointer:click', 1, 1, true]]);
   await first;
   await second;
-  assert.deepEqual(sent, [['app:click', 1, 1, true], ['app:click', 2, 2, true]]);
+  assert.deepEqual(sent, [['app:pointer:click', 1, 1, true], ['app:pointer:click', 2, 2, true]]);
   assert.ok(document.activeElement === input.current);
 });
 
@@ -241,16 +241,16 @@ test('Neovim scrolls by about 100px of wheel input, half a window and to either 
   const noop = () => {};
   const emit = {
     on: noop, off: noop, share: noop,
-    send: (name, ...args) => { if (name === 'neovim:mouse') events.push(args); },
+    send: (name, ...args) => { if (name === 'neovim:mouse:send') events.push(args); },
   };
   const canvas = { create: noop, update: noop, delete: noop, forget: noop, link: noop };
   const state = { options: {}, drag: '' };
-  const { EditorComponent } = load('renderer/components/envim/editor.tsx', {
-    'renderer/context/app': { useApp: () => ({ grid: { x2Col: x => Math.trunc(x / 8), y2Row: y => Math.trunc(y / 16) } }) },
-    'renderer/context/editor': { useEditor: () => state },
-    'renderer/context/workspace': { useWorkspace: () => ({ active: true, emit, canvas }) },
-    'renderer/components/uiHints': { registerWindowHint: () => noop }, 'renderer/utils/icons': { uiIcons: {} },
-    '@mantine/core': { Menu: {} }, 'renderer/components/menu': { MenuComponent: () => null, SubMenuComponent: () => null, MenuItemComponent: () => null },
+  const { EditorComponent } = load('neovim/renderer/editor.tsx', {
+    'envim/shared/renderer/appcontext': { useApp: () => ({ grid: { x2Col: x => Math.trunc(x / 8), y2Row: y => Math.trunc(y / 16) } }) },
+    'envim/neovim/renderer/editorcontext': { useEditor: () => state },
+    'envim/neovim/renderer/workspace': { useNeovimWorkspace: () => ({ active: true, emit, canvas }) },
+    'envim/navigation/renderer/uihints': { registerWindowHint: () => noop }, 'envim/shared/renderer/icons': { uiIcons: {} },
+    '@mantine/core': { Menu: {} }, 'envim/shared/renderer/menu': { MenuComponent: () => null, SubMenuComponent: () => null, MenuItemComponent: () => null },
   });
   render(false);
   const host = document.body.appendChild(document.createElement('div'));
@@ -308,15 +308,15 @@ test('Neovim grid presses and drags keep keyboard focus through the Normal mouse
   const noop = () => {};
   const emit = {
     on: noop, off: noop, share: noop,
-    send: (name, ...args) => { if (name === 'neovim:mouse') events.push(args); },
+    send: (name, ...args) => { if (name === 'neovim:mouse:send') events.push(args); },
   };
   const canvas = { create: noop, update: noop, delete: noop, forget: noop, link: noop };
   const state = { options: {}, drag: '' };
-  const { EditorComponent } = load('renderer/components/envim/editor.tsx', {
-    'renderer/context/app': { useApp: () => ({ grid: { x2Col: x => x, y2Row: y => y } }) },
-    'renderer/context/editor': { useEditor: () => state },
-    'renderer/context/workspace': { useWorkspace: () => ({ active: true, emit, canvas }) },
-    'renderer/components/uiHints': {}, 'renderer/utils/icons': {}, '@mantine/core': {}, 'renderer/components/menu': {},
+  const { EditorComponent } = load('neovim/renderer/editor.tsx', {
+    'envim/shared/renderer/appcontext': { useApp: () => ({ grid: { x2Col: x => x, y2Row: y => y } }) },
+    'envim/neovim/renderer/editorcontext': { useEditor: () => state },
+    'envim/neovim/renderer/workspace': { useNeovimWorkspace: () => ({ active: true, emit, canvas }) },
+    'envim/navigation/renderer/uihints': {}, 'envim/shared/renderer/icons': {}, '@mantine/core': {}, 'envim/shared/renderer/menu': {},
   });
   render(false);
   const host = document.body.appendChild(document.createElement('div'));

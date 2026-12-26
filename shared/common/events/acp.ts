@@ -1,0 +1,49 @@
+import type * as AcpSDK from "@agentclientprotocol/sdk/unstable";
+
+import type { IAcpRegistryAgent, IAcpSession, IAcpStatus } from "envim/shared/common/types/acp";
+import type { ISetting } from "envim/shared/common/setting";
+
+import { workspaceInternal, workspaceLocal, workspaceNotice, workspaceRequest } from "envim/shared/common/events/define";
+
+type SettingKey = "customs" | "mcpServers";
+type ElicitationReply = [requestId: string, action?: AcpSDK.CreateElicitationResponse["action"], values?: AcpSDK.ElicitationAcceptAction["content"]];
+type MessageKind = "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk";
+
+export const acpEvents = {
+  request: {
+    agentStart: workspaceRequest<[agent: IAcpRegistryAgent]>("acp:agent:start"),
+    agentStop: workspaceRequest("acp:agent:stop"),
+    authAuthenticate: workspaceRequest<[methodId: string, action?: string, env?: { [key: string]: string }]>("acp:auth:authenticate"),
+    authLogout: workspaceRequest("acp:auth:logout"),
+    elicitationReply: workspaceRequest<ElicitationReply>("acp:elicitation:reply"),
+    permissionReply: workspaceRequest<[requestId: string, optionId: string]>("acp:permission:reply"),
+    followToggle: workspaceRequest("acp:follow:toggle"),
+    backgroundCancel: workspaceRequest<[sessionId: string, type: "tool_call" | "terminal", id: string]>("acp:background:cancel"),
+    promptSend: workspaceRequest<[sessionId: string, text: string, files?: string[], attachments?: AcpSDK.ContentBlock[], skill?: string]>("acp:prompt:send"),
+    promptCancel: workspaceRequest<[sessionId: string]>("acp:prompt:cancel"),
+    quotaRefresh: workspaceRequest("acp:quota:refresh"),
+    registryList: workspaceRequest<[], IAcpRegistryAgent[]>("acp:registry:list"),
+    sessionCreate: workspaceRequest("acp:session:create"),
+    sessionSwitch: workspaceRequest<[sessionId: string]>("acp:session:switch"),
+    sessionReply: workspaceRequest<[sessionId: string, action?: string, values?: { title?: string; fork?: boolean; archived?: boolean }]>("acp:session:reply"),
+    configSet: workspaceRequest<[configId: string, value: string | boolean]>("acp:config:set"),
+  },
+  internal: {
+    stdoutReceived: workspaceInternal<[data: string]>("acp:stdout:received"),
+    agentExited: workspaceInternal<[code: number, generation?: number]>("acp:agent:exited"),
+    terminalReceived: workspaceInternal<[data: { terminalId: string; output: string }]>("acp:terminal:received"),
+    terminalExited: workspaceInternal<[data: { terminalId: string; exitCode: number }]>("acp:terminal:exited"),
+  },
+  notice: {
+    statusChanged: workspaceNotice<[status: IAcpStatus]>("acp:status:changed"),
+    sessionUpdated: workspaceNotice<[sessionId: string | undefined, sessions: IAcpSession[]]>("acp:session:updated"),
+    messageAdded: workspaceNotice<[message: AcpSDK.SessionNotification]>("acp:message:added"),
+    messageReplaced: workspaceNotice<[sessionId: string, kind: MessageKind, messageId: string, content: AcpSDK.ContentBlock[]]>("acp:message:replaced"),
+    messageCleared: workspaceNotice<[sessionIds: string[]]>("acp:message:cleared"),
+    fileAdded: workspaceNotice<[file: string]>("acp:file:added"),
+  },
+  local: {
+    promptContextChanged: workspaceLocal<[context?: { label: string; value: string; skill?: string }]>("acp:prompt-context:changed"),
+    settingReply: workspaceLocal<[key: SettingKey, index: number | undefined, action?: string, item?: ISetting["acp"][SettingKey][number]]>("acp:setting:reply"),
+  },
+};

@@ -20,17 +20,17 @@ UNZIP_CMD			= unzip -o
 RELEASE_CMD			= npm run release --
 TARGET_FILE_NAME		=
 
-build: install renderer/fonts/NORMAL/$(NORMAL_FONT_DOWNLOAD_FILE).zip renderer/fonts/ALT/$(ALT_FONT_DOWNLOAD_FILE).zip renderer/fonts/ICON/$(ICON_FONT_DOWNLOAD_FILE).zip renderer/fonts/GIT/$(GIT_FONT_DOWNLOAD_FILE).zip
+build: install app/renderer/fonts/NORMAL/$(NORMAL_FONT_DOWNLOAD_FILE).zip app/renderer/fonts/ALT/$(ALT_FONT_DOWNLOAD_FILE).zip app/renderer/fonts/ICON/$(ICON_FONT_DOWNLOAD_FILE).zip app/renderer/fonts/GIT/$(GIT_FONT_DOWNLOAD_FILE).zip
 	npm run build
 
 install:
 	npm install
 
-renderer/fonts/%.zip:
+app/renderer/fonts/%.zip:
 	$(DOWNLOAD_CMD) $($(*D)_FONT_DOWNLOAD_URL) -o $($(*D)_FONT_DOWNLOAD_FILE).zip
 	$(UNZIP_CMD) -d $(*F) $(*F)
-	cp $(*F)/$($(*D)_REGULAR_FONT_FILE_NAME) renderer/fonts/$(*D)-Regular.font
-	cp $(*F)/$($(*D)_BOLD_FONT_FILE_NAME) renderer/fonts/$(*D)-Bold.font
+	cp $(*F)/$($(*D)_REGULAR_FONT_FILE_NAME) app/renderer/fonts/$(*D)-Regular.font
+	cp $(*F)/$($(*D)_BOLD_FONT_FILE_NAME) app/renderer/fonts/$(*D)-Bold.font
 	rm -rf $(@D)
 	mkdir -p $(@D)
 	touch $@

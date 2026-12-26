@@ -5,6 +5,7 @@ const Module = require('node:module');
 const path = require('node:path');
 const { test } = require('node:test');
 const ts = require('typescript');
+const { sourceFile } = require('./fixtures/load.cjs');
 
 function loadModule(file, overrides = {}, cache = new Map()) {
   const filename = path.resolve(__dirname, '..', file);
@@ -13,7 +14,7 @@ function loadModule(file, overrides = {}, cache = new Map()) {
   cache.set(filename, loaded);
   loaded.require = name => {
     if (name in overrides) return overrides[name];
-    if (/^(main|common)\//.test(name)) return loadModule(name + '.ts', overrides, cache);
+    if (sourceFile(name)) return loadModule(sourceFile(name), overrides, cache);
     return require(name);
   };
   loaded._compile(ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -48,18 +49,18 @@ const owners = new Map();
 const notifications = [];
 const overrides = {
   electron: { webContents: { fromId: id => guests.get(id) } },
-  'main/browser/tabs': { browserTabs: {
+  'envim/browser/main/tabs': { browserTabs: {
     has: id => guests.has(id),
     owner: id => owners.get(id),
     assign: (id, owner) => owner ? owners.set(id, owner) : owners.delete(id),
     setActive() {},
     publish() {},
   } },
-  'main/emit': {
-    Emit: { send: (event, _workspaceId, notification) => event === 'app:notification' && notifications.push(notification) },
+  'envim/shared/main/emit': {
+    Emit: { send: (event, _workspaceId, notification) => event === 'app:notification:added' && notifications.push(notification) },
     WorkspaceEmit: class { update() {} },
   },
-  'main/browser/mcp/playwright': { PlaywrightWorkspace: class {
+  'envim/browser/main/tools/playwright': { PlaywrightWorkspace: class {
     async sync([guest]) { this.selected = guest; }
     callTool() { return openDialog(this.selected, 'confirm', 'Delete the item?'); }
     async answerDialog() { return false; }
@@ -68,8 +69,8 @@ const overrides = {
   } },
 };
 const guests = new Map();
-const { Dialogs } = loadModule('main/browser/mcp/dialogs.ts', overrides, cache);
-const { BrowserTools } = loadModule('main/browser/mcp/tools.ts', overrides, cache);
+const { Dialogs } = loadModule('browser/main/tools/dialogs.ts', overrides, cache);
+const { BrowserTools } = loadModule('browser/main/tools/index.ts', overrides, cache);
 
 // A tracked guest whose dialogs go to the agent while owner.owned is true.
 function ownedGuest() {

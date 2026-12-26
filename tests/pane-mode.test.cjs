@@ -17,10 +17,10 @@ test('the pane under the normal mode cursor is green; input mode, dialogs and a 
   document.body.append(input, dialog);
   const state = { active: input, x: 20, focused: false };
   const layers = { normal: { current: input } };
-  const { usePaneMode } = load('renderer/context/paneMode.ts', {
-    'renderer/context/app': { useApp: () => ({ browser: { groups: [{ tabs: [{ focused: state.focused }] }] } }) },
-    'renderer/context/cursor': { useCursor: () => ({ cell: { x: state.x, y: 20, width: 8, height: 16 } }) },
-    'renderer/context/focus': { useFocus: () => ({ active: state.active, layers }) },
+  const { usePaneMode } = load('navigation/renderer/panemode.ts', {
+    'envim/shared/renderer/appcontext': { useApp: () => ({ browser: { groups: [{ tabs: [{ focused: state.focused }] }] } }) },
+    'envim/navigation/renderer/cursor': { useCursor: () => ({ cell: { x: state.x, y: 20, width: 8, height: 16 } }) },
+    'envim/navigation/renderer/focus': { useFocus: () => ({ active: state.active, layers }) },
   });
   const pane = { current: { getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100 }) } };
   let mode;

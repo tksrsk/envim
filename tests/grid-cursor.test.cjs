@@ -4,9 +4,11 @@ const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const ts = require('typescript');
+const { events } = require('./fixtures/load.cjs');
 
-const filename = path.resolve(__dirname, '../main/envim/grid.ts');
+const filename = path.resolve(__dirname, '../neovim/main/grids.ts');
 const loaded = new Module(filename, module);
+loaded.require = name => events(name) ?? require(name);
 loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText, filename);

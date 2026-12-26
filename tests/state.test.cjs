@@ -4,17 +4,18 @@ const Module = require('node:module');
 const path = require('node:path');
 const { test } = require('node:test');
 const ts = require('typescript');
+const { events } = require('./fixtures/load.cjs');
 
 function load() {
   const handlers = new Map();
   const sent = [];
-  const filename = path.resolve(__dirname, '../main/state.ts');
+  const filename = path.resolve(__dirname, '../shared/main/state.ts');
   const loaded = new Module(filename);
-  loaded.require = name => name === 'main/emit' ? { Emit: {
+  loaded.require = name => name === 'envim/shared/main/emit' ? { Emit: {
     on: (event, handler) => handlers.set(event, handler),
     send: (...args) => sent.push(['send', ...args]),
     update: (...args) => sent.push(['update', ...args]),
-  } } : require(name);
+  } } : events(name) ?? require(name);
   loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, filename);
@@ -33,13 +34,13 @@ test('each writer updates only its own part and the renderer receives the whole 
     browser: { selected: 1, groups: [] },
   };
   assert.deepEqual(appState.get(), expected);
-  assert.deepEqual(sent.at(-1), ['update', 'app:state', false, expected]);
+  assert.deepEqual(sent.at(-1), ['update', 'app:state:changed', false, expected]);
 
   assert.deepEqual(appState.current(), { workspaceId: 'one', sessionId: undefined });
   appState.update(state => ({ ...state, workspaceId: 'two' }));
   assert.deepEqual(appState.current(), { workspaceId: 'two', sessionId: 'session' });
   expected.workspaceId = 'two';
 
-  handlers.get('app:init')();
-  assert.deepEqual(sent.at(-1), ['send', 'app:state', expected]);
+  handlers.get('app:window:init')();
+  assert.deepEqual(sent.at(-1), ['send', 'app:state:changed', expected]);
 });

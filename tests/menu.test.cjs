@@ -47,8 +47,8 @@ test('selecting an item closes the whole menu chain although the pointer stays o
   const { root, dropdowns, find, click, open } = page(t);
   const { createElement: h } = require('react');
   const { MantineProvider } = require('@mantine/core');
-  const { MenuComponent, SubMenuComponent, MenuItemComponent } = load('renderer/components/menu.tsx', {
-    'renderer/utils/fuzzy': load('renderer/utils/fuzzy.ts'),
+  const { MenuComponent, SubMenuComponent, MenuItemComponent } = load('shared/renderer/menu.tsx', {
+    'envim/shared/renderer/fuzzy': load('shared/renderer/fuzzy.ts'),
   });
   root.render(h(MantineProvider, { env: 'test' },
     h(MenuComponent, { label: 'Menu' },
@@ -87,29 +87,34 @@ test('the session menu of the agent panel closes on selection and stays pinned b
   document.fonts = { addEventListener() {}, removeEventListener() {} };
   const { createElement: h } = require('react');
   const { MantineProvider } = require('@mantine/core');
-  const menu = load('renderer/components/menu.tsx', { 'renderer/utils/fuzzy': load('renderer/utils/fuzzy.ts') });
+  const menu = load('shared/renderer/menu.tsx', { 'envim/shared/renderer/fuzzy': load('shared/renderer/fuzzy.ts') });
   const handlers = {};
   const sent = [];
   const emit = { on: (name, handler) => { handlers[name] = handler; }, off() {}, share() {}, send: async name => { sent.push(name); } };
   const none = () => null;
-  const { AcpComponent } = load('renderer/components/acp/index.tsx', {
-    'common/schema': load('common/schema.ts'),
-    'renderer/context/workspace': { useWorkspace: () => ({ active: true, emit }) },
-    'renderer/context/focus': { useFocus: () => ({ active: null }), FocusProvider: ({ children }) => children },
-    'renderer/context/paneMode': { usePaneMode: () => undefined },
-    'renderer/context/app': { useApp: () => ({ setting: { acp: { customs: [], mcpServers: [] } }, acp: { visible: true, registry: [] }, updateApp() {} }) },
-    'renderer/utils/icons': { uiIcons: {} }, 'renderer/utils/fuzzy': load('renderer/utils/fuzzy.ts'), 'renderer/components/menu': menu,
-    'renderer/components/acp/message': { AgentIcon: none, MessageComponent: none, SessionPlanEntries: none, planProgress: () => ({ entries: [], completed: 0 }) },
-    'renderer/components/acp/app': { McpAppsComponent: none, useMcpApps: () => ({ apps: [] }) },
-    'renderer/components/acp/elicitation': { ElicitationComponent: none },
-    'renderer/components/acp/usage': { UsageButton: none, UsageDrawer: none, hasUsage: () => false },
-  });
+  const imports = {
+    'envim/shared/common/schema': load('shared/common/schema.ts'),
+    'envim/shared/renderer/workspace': { useWorkspace: () => ({ active: true, emit }) },
+    'envim/navigation/renderer/focus': { useFocus: () => ({ active: null }), FocusProvider: ({ children }) => children },
+    'envim/navigation/renderer/panemode': { usePaneMode: () => undefined },
+    'envim/shared/renderer/appcontext': { useApp: () => ({ setting: { acp: { customs: [], mcpServers: [] } }, acp: { visible: true, registry: [] }, updateApp() {} }) },
+    'envim/shared/renderer/icons': { uiIcons: {} }, 'envim/shared/renderer/fuzzy': load('shared/renderer/fuzzy.ts'), 'envim/shared/renderer/menu': menu,
+    'envim/acp/renderer/message': { AgentIconComponent: none, MessageComponent: none, SessionPlanEntriesComponent: none, planProgress: () => ({ entries: [], completed: 0 }) },
+    'envim/mcp/renderer/apps': { McpAppsComponent: none, useMcpApps: () => ({ apps: [] }) },
+    'envim/acp/renderer/elicitation': { ElicitationComponent: none },
+    'envim/acp/renderer/usage': { UsageButtonComponent: none, UsageDrawerComponent: none, hasUsage: () => false },
+  };
+  // The parts of the panel use the same replacements, and each other.
+  for (const name of ['status.ts', 'conversation.ts', 'search.ts', 'settingform.ts', 'sessionmenu.tsx', 'header.tsx', 'composer.tsx']) {
+    imports[`envim/acp/renderer/${name.replace(/\.tsx?$/, '')}`] = load(`acp/renderer/${name}`, imports);
+  }
+  const { AcpComponent } = load('acp/renderer/panel.tsx', imports);
   root.render(h(MantineProvider, { env: 'test' }, h(AcpComponent)));
   await delay(50);
   handlers['acp:status:changed']({ status: 'connected', sessionId: 'one', agent: { name: 'Agent' },
     initialize: { agentCapabilities: { sessionCapabilities: { archive: true } } } });
   const session = (id, name, archived) => ({ id, name, archived, loaded: true, commands: [], configOptions: [], plan: [] });
-  handlers['acp:session:update']('one', [session('one', 'First'), session('two', 'Second'), session('old', 'Old', true)]);
+  handlers['acp:session:updated']('one', [session('one', 'First'), session('two', 'Second'), session('old', 'Old', true)]);
   await delay(50);
   const label = () => document.querySelector('[data-hint-key="j"]').textContent.replace('▾', '');
   const item = name => [...document.querySelectorAll('[data-menu-item]')].find(el => el.textContent.includes(name));
@@ -138,7 +143,7 @@ test('the session menu of the agent panel closes on selection and stays pinned b
   assert.equal(sent.at(-1), 'acp:session:create');
 });
 
-// Hint keys drive the real app click and main's app:click; main's input events become the DOM events Chromium
+// Hint keys drive the real app click and main's app:pointer:click; main's input events become the DOM events Chromium
 // would send, one task apart. jsdom has no layout, so menus are laid out in 200px columns of 20px rows.
 test('hints walk into nested submenus without closing them, and reopen a menu closed by Ctrl+;', async t => {
   const { root } = page(t);
@@ -196,28 +201,29 @@ test('hints walk into nested submenus without closing them, and reopen a menu cl
 
   const handlers = new Map();
   const electron = { app: { on() {}, commandLine: { appendSwitch() {} } }, Menu: { setApplicationMenu() {}, buildFromTemplate() {} } };
-  const { Bootstrap } = load('main/bootstrap.ts', {
-    electron, 'mime-types': {}, 'main/overlay': {}, 'main/emit': { Emit: { on: (name, fn) => handlers.set(name, fn) } },
+  const AppWindow = {};
+  const { Bootstrap } = load('app/main/bootstrap.ts', {
+    electron, 'envim/shared/main/window': { AppWindow }, 'mime-types': {}, 'envim/navigation/main/overlay': {}, 'envim/shared/main/emit': { Emit: { on: (name, fn) => handlers.set(name, fn) } },
   });
   new Bootstrap();
   let queue = Promise.resolve();
-  Bootstrap.win = { webContents: { getZoomFactor: () => 1,
+  AppWindow.win = { webContents: { getZoomFactor: () => 1,
     sendInputEvent: event => { queue = queue.then(() => new Promise(resolve => setTimeout(() => { input(event); resolve(); }))); } } };
-  const { appClick } = load('renderer/normal/click.ts', {
-    'common/normalKeys': normalKeys,
-    'renderer/utils/emit': { Emit: { send: async (name, ...args) => handlers.get(name)(...args) } },
+  const { appClick } = load('navigation/renderer/click.ts', {
+    'envim/navigation/common/normalkeys': normalKeys,
+    'envim/shared/renderer/emit': { Emit: { send: async (name, ...args) => handlers.get(name)(...args) } },
   });
 
   let labels = [];
   win.envimIPC = { overlay: patch => { labels = patch.hints; } };
-  const hints = load('renderer/components/uiHints.ts', { 'common/normalKeys': normalKeys, 'common/scroll': scroll })
+  const hints = load('navigation/renderer/uihints.ts', { 'envim/navigation/common/normalkeys': normalKeys, 'envim/navigation/common/scroll': scroll })
     .installUiHints({ click: point => appClick(point) });
   t.after(() => hints.dispose());
 
   const { createElement: h } = require('react');
   const { MantineProvider } = require('@mantine/core');
-  const { MenuComponent, SubMenuComponent, MenuItemComponent } = load('renderer/components/menu.tsx', {
-    'renderer/utils/fuzzy': load('renderer/utils/fuzzy.ts'),
+  const { MenuComponent, SubMenuComponent, MenuItemComponent } = load('shared/renderer/menu.tsx', {
+    'envim/shared/renderer/fuzzy': load('shared/renderer/fuzzy.ts'),
   });
   const selected = [];
   root.render(h(MantineProvider, { env: 'test' },
@@ -234,7 +240,7 @@ test('hints walk into nested submenus without closing them, and reopen a menu cl
   };
   // Hints follow the document order of the current dropdown: press the one of the nth target.
   const start = async () => {
-    document.dispatchEvent(new win.CustomEvent('envim:show-hints'));
+    document.dispatchEvent(new win.CustomEvent('navigation:hint:requested'));
     await delay(400);
   };
   const pick = async index => press(labels[index].label);

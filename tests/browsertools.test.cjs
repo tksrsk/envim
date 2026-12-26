@@ -6,6 +6,7 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const ts = require('typescript');
+const { events, sourceFile } = require('./fixtures/load.cjs');
 
 function loadModule(file, overrides = {}, cache = new Map()) {
   const filename = path.resolve(__dirname, '..', file);
@@ -14,7 +15,7 @@ function loadModule(file, overrides = {}, cache = new Map()) {
   cache.set(filename, loaded);
   loaded.require = name => {
     if (name in overrides) return overrides[name];
-    if (/^(main|common)\//.test(name)) return loadModule(name + '.ts', overrides, cache);
+    if (sourceFile(name)) return loadModule(sourceFile(name), overrides, cache);
     return require(name);
   };
   loaded._compile(ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -24,7 +25,7 @@ function loadModule(file, overrides = {}, cache = new Map()) {
 }
 
 test('file tools pass decoded files with their original names and clean up afterwards', async () => {
-  const { callFileTool, connectPlaywrightTools } = loadModule('main/browser/mcp/playwright-tools.ts');
+  const { callFileTool, connectPlaywrightTools } = loadModule('browser/main/tools/playwrighttools.ts');
   const client = await connectPlaywrightTools(async () => { throw new Error('Unexpected browser connection'); });
   const signal = new AbortController().signal;
   let paths;
@@ -50,7 +51,7 @@ test('file tools pass decoded files with their original names and clean up after
 });
 
 test('recordings are handed over as provided files', async () => {
-  const { Downloads } = loadModule('main/browser/mcp/downloads.ts');
+  const { Downloads } = loadModule('browser/main/tools/downloads.ts');
   const provided = [];
   const downloads = new Downloads(() => {}, () => false, async (file, filename) => { provided.push([file, filename]); return `/nvim/0/${filename}`; });
   const [recording] = await downloads.registerVideos([__filename], new AbortController().signal);
@@ -141,14 +142,14 @@ function setup({ openLater = false } = {}) {
   });
   const overrides = {
     electron: { webContents: { fromId: id => tabs[id], getAllWebContents: () => tabs } },
-    'main/browser/tabs': { browserTabs },
-    'main/emit': { Emit: { send() {} }, WorkspaceEmit: class {
+    'envim/browser/main/tabs': { browserTabs },
+    'envim/shared/main/emit': { Emit: { send() {} }, WorkspaceEmit: class {
       update() {}
       async share(_event, name, args) { return neovim[name](...args); }
     } },
   };
-  overrides['main/browser/mcp/playwright'] = { PlaywrightWorkspace: FakePlaywrightWorkspace };
-  const { BrowserTools } = loadModule('main/browser/mcp/tools.ts', overrides, cache);
+  overrides['envim/browser/main/tools/playwright'] = { PlaywrightWorkspace: FakePlaywrightWorkspace };
+  const { BrowserTools } = loadModule('browser/main/tools/index.ts', overrides, cache);
   const files = {};
   const neovim = {
     envim_tempdir: async () => '/remote/downloads',
@@ -174,9 +175,9 @@ function setup({ openLater = false } = {}) {
 
 function loadSharedBrowser(guests, open) {
   const fake = fakeBrowserTabs(id => guests.has(id), open);
-  const { SharedBrowser } = loadModule('main/browser/mcp/sharedbrowser.ts', {
+  const { SharedBrowser } = loadModule('browser/main/tools/sharedbrowser.ts', {
     electron: { webContents: { fromId: id => guests.get(id) } },
-    'main/browser/tabs': { browserTabs: fake.browserTabs },
+    'envim/browser/main/tabs': { browserTabs: fake.browserTabs },
   });
   return { SharedBrowser, ...fake };
 }
@@ -225,12 +226,12 @@ test('show_mock writes the mock file on the Neovim side, opens it in a shared ta
 test('shared picking resolves and marks the element at the current pointer position', () => {
   const { JSDOM } = require('jsdom');
   const { window } = new JSDOM('<button id="first"><svg><path></path></svg></button><button id="second"></button><svg id="standalone"><path></path></svg>', { runScripts: 'outside-only' });
-  const { outputText } = ts.transpileModule(readFileSync(path.resolve(__dirname, '../preload/browser/pick.ts'), 'utf8'), {
+  const { outputText } = ts.transpileModule(readFileSync(path.resolve(__dirname, '../browser/preload/pick.ts'), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
   new Function('exports', 'document', 'Element', 'HTMLElement', 'require', 'requestAnimationFrame', outputText)(
-    exports, window.document, window.Element, window.HTMLElement, () => ({ ipcRenderer: { send() {} } }), () => 0);
+    exports, window.document, window.Element, window.HTMLElement, name => events(name) ?? { ipcRenderer: { send() {} } }, () => 0);
 
   try {
     const first = window.document.querySelector('#first');
@@ -286,7 +287,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
       return { toJPEG: () => Buffer.from('thumbnail') };
     },
   }) };
-  const { browserTabs: tabs } = loadModule('main/browser/tabs.ts', {
+  const { browserTabs: tabs } = loadModule('browser/main/tabs.ts', {
     electron: { nativeImage, WebContentsView: class {
       constructor() {
         this.webContents = Object.assign(createTab('about:blank'), {
@@ -311,15 +312,15 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
       setVisible() {}
       setBackgroundColor() {}
     } },
-    'main/bootstrap': { Bootstrap: { overlay: { pick() {}, hints() {} }, win: {
+    'envim/shared/main/window': { AppWindow: { win: {
       isDestroyed: () => false,
       contentView: { children: [], addChildView() {}, removeChildView() {} },
       webContents: { getZoomFactor: () => 1, focus() {} },
     } } },
-    'main/setting': { Setting: { get: () => undefined } },
-    'main/browser/page': { BrowserPage: class {} },
-    'main/browser/passwords': { watchPasswords() {} },
-    'main/browser/preload': { callPage: async (_, method, point, token) => {
+    'envim/shared/main/setting': { Setting: { get: () => undefined } },
+    'envim/browser/main/page': { BrowserPage: class {} },
+    'envim/browser/main/passwords': { watchPasswords() {} },
+    'envim/browser/main/pageclient': { callPage: async (_, method, point, token) => {
       calls.push(method);
       if (method === 'clickResult') {
         if (result instanceof Error) throw result;
@@ -329,9 +330,10 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
       if (method === 'pick') picks.push({ point, token });
       return !!token;
     } },
-    'main/browser/mcp/viewport': { emulatedViewport: () => null },
-    'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send(event) { events.push(event); } } },
-    'main/state': { appState: { get: () => state, current: () => ({ workspaceId: 'workspace', sessionId: 'session' }), update: recipe => { state = recipe(state); } } },
+    'envim/navigation/main/overlay': { CursorOverlay: { current: { pick() {}, hints() {} } } },
+    'envim/browser/main/emulation': { emulatedViewport: () => null, onViewportChange() {} },
+    'envim/shared/main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler), send(event) { events.push(event); } } },
+    'envim/shared/main/state': { appState: { get: () => state, current: () => ({ workspaceId: 'workspace', sessionId: 'session' }), update: recipe => { state = recipe(state); } } },
   });
   const groups = () => JSON.parse(JSON.stringify(state.browser.groups.map(({ tabs, sessionId, focus, active }) => ({ tabs: tabs.map(tab => tab.id), sessionId, focus, active }))));
   const owner = { workspaceId: 'workspace', sessionId: 'session', toggle() {} };
@@ -356,7 +358,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   };
   guests[1].capturePage = async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('fallback') });
   const bounds = { x: 0, y: 0, width: 800, height: 600 };
-  const snapshot = handlers.get('browser:snapshot');
+  const snapshot = handlers.get('browser:snapshot:take');
   const fallback = `data:image/jpeg;base64,${Buffer.from('fallback').toString('base64')}`;
   assert.equal(await snapshot(8, bounds), fallback);
   assert.equal(await snapshot(8, bounds, 'thumbnail'), fallback);
@@ -373,7 +375,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     ['Page.captureScreenshot', { format: 'jpeg', quality: 90 }],
   ]);
 
-  const select = handlers.get('browser:tabs:select');
+  const select = handlers.get('browser:tab:select');
   const updateBounds = handlers.get('browser:bounds:update');
   select('tab', 8);
   updateBounds(bounds, 8);
@@ -388,10 +390,10 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
 
   // The shield always intercepts clicks, but picking requires picking to be on.
   const mouse = type => guests[2].emit('before-mouse-event', { preventDefault() {} }, { type, button: 'left', x: 23, y: 10 });
-  const picking = enabled => handlers.get('browser:tab:command')(8, 'picking', enabled);
+  const picking = enabled => handlers.get('browser:tab:control')(8, 'picking', enabled);
   mouse('mouseMove');
   mouse('mouseDown');
-  assert.equal(events.at(-1), 'browser:focus-normal:8');
+  assert.equal(events.at(-1), 'browser:focus:released:8');
   assert.equal(picks.length, 0);
   picking(true);
   mouse('mouseMove');
@@ -405,7 +407,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   mouse('mouseDown');
   await Promise.resolve();
   assert.equal(picks.filter(pick => pick.token).length, 1);
-  assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 1);
+  assert.equal(events.filter(name => name === 'browser:element:picked:8').length, 1);
   picking(true);
   mouse('mouseDown');
   const group = tabs.tabs.get(8).group;
@@ -414,10 +416,10 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   picking(true);
   mouse('mouseDown');
   assert.equal(picks.filter(pick => pick.token).length, 2);
-  assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 1);
+  assert.equal(events.filter(name => name === 'browser:element:picked:8').length, 1);
   group.owner = owner;
 
-  const command = handlers.get('browser:tab:command');
+  const command = handlers.get('browser:tab:control');
   const point = { x: 48, y: 32, width: 8, height: 16 };
   const before = picks.length;
   guests[1].getZoomFactor = () => 2;
@@ -435,7 +437,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   command(8, 'cursor-click', point);
   await Promise.resolve();
   assert.equal(picks.length, before + 3);
-  assert.equal(events.filter(name => name === 'browser:element-picked:8').length, 2);
+  assert.equal(events.filter(name => name === 'browser:element:picked:8').length, 2);
   guests[1].getZoomFactor = () => 1;
 
   // Agent tabs get no input from the keyboard; an unshared tab does.
@@ -484,10 +486,10 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   tabs.setActive(owner, 8);
   select('tab', 7);
 
-  const navigate = () => handlers.get('browser:tab:command')(7, 'navigate', 'https://example.test/manual');
+  const navigate = () => handlers.get('browser:tab:control')(7, 'navigate', 'https://example.test/manual');
   navigate();
   assert.equal(guests[0].getURL(), 'https://example.test/one');
-  handlers.get('browser:tabs:close')(7);
+  handlers.get('browser:tab:close')(7);
   assert.equal(state.browser.groups[0].tabs.length, 2);
 
   // Unsharing moves the tab into a new group of its own right after the agent group.
@@ -497,7 +499,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   assert.equal(guests[0].getURL(), 'https://example.test/manual');
 
   // Groups reorder as a whole, and an emptied group disappears.
-  handlers.get('browser:groups:move')(state.browser.groups[1].id, state.browser.groups[0].id);
+  handlers.get('browser:group:move')(state.browser.groups[1].id, state.browser.groups[0].id);
   assert.deepEqual(groups().map(group => group.tabs), [[7], [8]]);
   guests[1].close();
   assert.deepEqual(groups(), [{ tabs: [7], focus: 7 }]);
@@ -646,16 +648,15 @@ test('each session gets its own browser scope and the gateway serves its tools',
   const handlers = new Map();
   const overrides = {
     electron: { webContents: { fromId: () => undefined } },
-    'main/browser/tabs': { browserTabs: { owner: () => undefined } },
-    'main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler) }, WorkspaceEmit: class { on() {} share() {} } },
+    'envim/browser/main/tabs': { browserTabs: { owner: () => undefined } },
+    'envim/shared/main/emit': { Emit: { on: (event, handler) => handlers.set(event, handler) }, WorkspaceEmit: class { on() {} share() {} } },
   };
   const cache = new Map();
-  const { browserScopes: scopes } = loadModule('main/browser/mcp/scopes.ts', overrides, cache);
-  const { McpGateway } = loadModule('main/mcp/gateway.ts', {
+  const { browserScopes: scopes } = loadModule('browser/main/tools/scopes.ts', overrides, cache);
+  const { McpGateway } = loadModule('mcp/main/gateway.ts', {
     ...overrides,
-    'main/envim/workspace': {},
-    'main/mcp/upstream': { McpUpstreamRegistry: class { get() { throw new Error('Unknown'); } } },
-    'main/mcp/app': { McpAppService: class {} },
+    'envim/mcp/main/upstream': { McpUpstreamRegistry: class { get() { throw new Error('Unknown'); } } },
+    'envim/mcp/main/appservice': { McpAppService: class {} },
   }, cache);
 
   const fresh = scopes.scope('workspace');
@@ -706,10 +707,9 @@ test('each session gets its own browser scope and the gateway serves its tools',
 });
 
 test('MCP servers pass the browser tools through the gateway only when asked for', async () => {
-  const { Mcp } = loadModule('main/mcp/index.ts', {
-    'main/setting': { Setting: { get: () => ({ acp: { mcpServers: [{ enabled: true, server: { name: 'stdio', command: 'tool', args: [], env: [] } }] } }) } },
-    'main/envim/workspace': {},
-    'main/browser/mcp/tools': { BROWSER_TOOLS_SERVER_NAME: 'envim-browser' },
+  const { McpServers } = loadModule('mcp/main/servers.ts', {
+    'envim/shared/main/setting': { Setting: { get: () => ({ acp: { mcpServers: [{ enabled: true, server: { name: 'stdio', command: 'tool', args: [], env: [] } }] } }) } },
+    'envim/browser/main/tools': { BROWSER_TOOLS_SERVER_NAME: 'envim-browser' },
   });
   const synced = [];
   let started = 0;
@@ -724,16 +724,16 @@ test('MCP servers pass the browser tools through the gateway only when asked for
   const http = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } } };
   const stdio = [{ name: 'stdio', command: 'tool', args: [], env: [] }];
 
-  assert.deepEqual(await Mcp.servers(workspace, http, 'one'), [
+  assert.deepEqual(await McpServers.servers(workspace, http, 'one'), [
     ...stdio, { type: 'http', name: 'envim-browser', url: 'http://127.0.0.1:2/browser/one', headers: [] },
   ]);
-  assert.deepEqual(await Mcp.servers(workspace, http, 'two'), [
+  assert.deepEqual(await McpServers.servers(workspace, http, 'two'), [
     ...stdio, { type: 'http', name: 'envim-browser', url: 'http://127.0.0.1:2/browser/two', headers: [] },
   ]);
   assert.deepEqual(synced, [[], []]);
 
-  assert.deepEqual(await Mcp.servers(workspace, { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: false } } }, 'one'), stdio);
-  assert.deepEqual(await Mcp.servers(workspace, undefined, 'one'), stdio);
+  assert.deepEqual(await McpServers.servers(workspace, { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: false } } }, 'one'), stdio);
+  assert.deepEqual(await McpServers.servers(workspace, undefined, 'one'), stdio);
   assert.equal(started, 2);
 });
 
@@ -896,7 +896,7 @@ test('Playwright transport exposes only its shared guest and closes on release',
   const page = { isClosed: () => true };
   const messages = [];
   let transport;
-  const { PlaywrightWorkspace } = loadModule('main/browser/mcp/playwright.ts', {
+  const { PlaywrightWorkspace } = loadModule('browser/main/tools/playwright.ts', {
     'playwright-core': { chromium: {
       async connectOverCDP(connection, options) {
         transport = connection;
@@ -1103,7 +1103,7 @@ test('download directories are scoped and preserve filenames without collisions'
 
 test('shared downloads above 10 MiB wait for transfer regardless of advertised size', async t => {
   const { EventEmitter } = require('node:events');
-  const { Downloads } = loadModule('main/browser/mcp/downloads.ts');
+  const { Downloads } = loadModule('browser/main/tools/downloads.ts');
   const session = new EventEmitter();
   const guest = { id: 1, isDestroyed: () => false };
   const size = 10 * 1024 * 1024 + 1;
@@ -1135,7 +1135,7 @@ test('shared downloads above 10 MiB wait for transfer regardless of advertised s
 
 test('failed browser transfers are interrupted without exposing a path', async t => {
   const { EventEmitter } = require('node:events');
-  const { Downloads } = loadModule('main/browser/mcp/downloads.ts');
+  const { Downloads } = loadModule('browser/main/tools/downloads.ts');
   const session = new EventEmitter();
   const guest = { id: 1, isDestroyed: () => false };
   const downloads = new Downloads(() => {}, () => true, async () => { throw new Error('No space left'); });
@@ -1157,7 +1157,7 @@ test('failed browser transfers are interrupted without exposing a path', async t
 });
 
 test('mock uses the directory passed to ACP', async () => {
-  const { sessionDirectories } = loadModule('main/acp/adapter.ts');
+  const { sessionDirectories } = loadModule('acp/main/adapter.ts');
   const { service, connect } = setup();
   const agentCapabilities = { mcpCapabilities: { http: true }, sessionCapabilities: { additionalDirectories: {} } };
   const host = { getState: () => ({ initialize: { agentCapabilities } }) };

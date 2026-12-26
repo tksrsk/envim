@@ -4,6 +4,7 @@ const Module = require('node:module');
 const path = require('node:path');
 const { test } = require('node:test');
 const ts = require('typescript');
+const { events } = require('./fixtures/load.cjs');
 
 function setup(setting) {
   let saved = {
@@ -29,27 +30,27 @@ function setup(setting) {
       on() {}
       async command() {}
     } },
-    'main/envim/workspace': { Workspace: class {
+    'envim/neovim/main/workspace': { Workspace: class {
       id = String(++workspaceId);
       browserTabs = { activate() {} };
       constructor(nvim, bookmark) { Object.assign(this, { nvim, bookmark }); }
       dispose() {}
     } },
-    'main/emit': { Emit: {
+    'envim/shared/main/emit': { Emit: {
       send: (...args) => notifications.push(args),
       update: (...args) => notifications.push(args),
       share() {},
       confirm: async () => true,
     } },
-    'main/state': { appState: { get: () => appState, update: recipe => { appState = recipe(appState); } } },
-    'main/setting': { Setting: setting ?? {
+    'envim/shared/main/state': { appState: { get: () => appState, update: recipe => { appState = recipe(appState); } } },
+    'envim/shared/main/setting': { Setting: setting ?? {
       get: () => saved,
       set: setting => { saved = setting; saves++; },
     } },
   };
-  const filename = path.resolve(__dirname, '../main/connection.ts');
+  const filename = path.resolve(__dirname, '../neovim/main/connection.ts');
   const loaded = new Module(filename);
-  loaded.require = name => imports[name] ?? require(name);
+  loaded.require = name => imports[name] ?? events(name) ?? require(name);
   loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, filename);
@@ -123,16 +124,17 @@ test('the last accessed bookmark survives reloading the saved settings file', as
   function load(file, aliases) {
     const filename = path.resolve(__dirname, '..', file);
     const loaded = new Module(filename);
-    loaded.require = name => aliases[name] ?? require(name);
+    loaded.require = name => aliases[name] ?? events(name) ?? require(name);
     loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText, filename);
     return loaded.exports;
   }
 
-  const { settingSchema } = load('common/setting.ts', {});
-  const aliases = { electron: { app: { getPath: () => appData } }, 'common/setting': { settingSchema }, 'main/emit': { Emit: { error() {} } } };
-  const { Setting } = load('main/setting.ts', aliases);
+  const { settingSchema } = load('shared/common/setting.ts', {});
+  const aliases = { electron: { app: { getPath: () => appData } }, 'envim/shared/common/setting': { settingSchema }, 'envim/shared/main/emit': { Emit: { error() {} } } };
+  aliases['envim/shared/main/secrets'] = load('shared/main/secrets.ts', aliases);
+  const { Setting } = load('shared/main/setting.ts', aliases);
   const writes = [];
   const { Connection } = setup({
     get: () => Setting.get(),
@@ -148,7 +150,7 @@ test('the last accessed bookmark survives reloading the saved settings file', as
   Connection.disconnect();
   await Promise.all(writes);
 
-  const { Setting: RestartedSetting } = load('main/setting.ts', aliases);
+  const { Setting: RestartedSetting } = load('shared/main/setting.ts', aliases);
   assert.deepEqual(RestartedSetting.get().bookmarks, [
     { name: 'First', path: '/first', selected: true },
     { name: 'Second', path: '/second', selected: false },
@@ -161,6 +163,6 @@ test('a connection error offers to delete the preset saved under the connection 
   state.Connection.error('address', 'localhost:1');
   state.Connection.error('address', '/first');
 
-  const forms = state.notifications.filter(([event]) => event === 'app:form:open');
-  assert.deepEqual(forms.map(([, form]) => form.reply), [{ event: 'app:form:preset:delete', via: 'send', args: ['address', 'localhost:1'] }]);
+  const forms = state.notifications.filter(([event]) => event === 'app:form:requested');
+  assert.deepEqual(forms.map(([, form]) => form.reply), [{ event: 'app:preset:reply', via: 'send', args: ['address', 'localhost:1'] }]);
 });

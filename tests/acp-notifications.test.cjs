@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
+const { sourceFile } = require('./fixtures/load.cjs');
 const ts = require('typescript');
 const { JSDOM } = require('jsdom');
 const React = require('react');
@@ -42,27 +43,26 @@ async function setup(t) {
     updateApp: update => Object.assign(app, update(app)), connect() {},
   };
   function load(name) {
-    if (name === 'renderer/context/workspace') return { useWorkspace: () => ({ emit, active: true }) };
-    if (name === 'renderer/context/app') return { useApp: () => app };
-    if (name === 'renderer/context/paneMode') return { usePaneMode: () => undefined };
-    if (name === 'renderer/utils/emit') return {
+    if (name === 'envim/shared/renderer/workspace') return { useWorkspace: () => ({ emit, active: true }) };
+    if (name === 'envim/shared/renderer/appcontext') return { useApp: () => app };
+    if (name === 'envim/navigation/renderer/panemode') return { usePaneMode: () => undefined };
+    if (name === 'envim/shared/renderer/emit') return {
       Emit: { on: (event, handler) => globalHandlers.set(event, handler), off: event => globalHandlers.delete(event), share() {}, send() {} },
       WorkspaceEmit: class { constructor(workspaceId) { this.workspaceId = workspaceId; } send(...args) { sent.push([this.workspaceId, ...args]); } },
     };
-    if (name === 'renderer/components/acp/app') return { McpAppsComponent: () => null, useMcpApps: () => ({ apps: [], activeId: null, setActiveId() {} }) };
-    if (!/^(renderer|common)\//.test(name)) return require(name);
+    if (name === 'envim/mcp/renderer/apps') return { McpAppsComponent: () => null, useMcpApps: () => ({ apps: [], activeId: null, setActiveId() {} }) };
+    if (!name.startsWith('envim/')) return require(name);
     if (cache.has(name)) return cache.get(name).exports;
-    const base = path.resolve(__dirname, '..', name);
-    const filename = ['.tsx', '.ts'].map(ext => base + ext).find(file => fs.existsSync(file));
+    const filename = path.resolve(__dirname, '..', sourceFile(name));
     const loaded = new Module(filename);
     cache.set(name, loaded);
     loaded.require = load;
     loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true }
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true }
     }).outputText, filename);
     return loaded.exports;
   }
-  const { AcpComponent } = load('renderer/components/acp/index');
+  const { AcpComponent } = load('envim/acp/renderer/panel');
   const container = document.getElementById('root');
   const root = createRoot(container);
   t.after(async () => {
@@ -169,7 +169,7 @@ test('renders both plan formats and streams messages in the child transcript', a
     subagent: { sessionId: 'child', parentId: 'active', state: { state: 'running' } } };
   const reviewer = { ...child, id: 'reviewer', name: 'Reviewer', plans: [],
     subagent: { sessionId: 'reviewer', parentId: 'active', state: { state: 'idle', stopReason: 'end_turn' } } };
-  await ui.receive('acp:session:update', 'active', [session, child, reviewer]);
+  await ui.receive('acp:session:updated', 'active', [session, child, reviewer]);
   await ui.message({ sessionUpdate: 'tool_call_update', toolCallId: 'lookup', status: 'completed', title: 'Lookup' });
   await ui.message({ sessionUpdate: 'subagent_update', sessionId: 'child' });
   await ui.message({ sessionUpdate: 'subagent_update', sessionId: 'reviewer' });
@@ -192,7 +192,7 @@ test('renders both plan formats and streams messages in the child transcript', a
   assert.equal(childMessage.querySelector('strong').textContent, 'Hello world');
   assert.match(messages.find(message => message !== childMessage).textContent, /Parent transcript/);
   assert.ok(worker.querySelector('.envim-collapse').compareDocumentPosition(childMessage) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-  await ui.receive('acp:session:update', 'active', [session, {
+  await ui.receive('acp:session:updated', 'active', [session, {
     ...child, subagent: { ...child.subagent, state: { state: 'idle', stopReason: 'cancelled' } }
   }, reviewer]);
   const history = [...ui.container.querySelectorAll('button')].find(button => button.textContent.includes('1 tool call, 2 subagents'));
@@ -216,7 +216,7 @@ test('an unreported subagent status does not split a group of completed tool run
   const ui = await setup(t);
   const root = { id: 'active', name: 'Parent', commands: [], configOptions: [], plan: [] };
   const child = { ...root, id: 'child', name: 'Worker', subagent: { parentId: 'active', sessionId: 'child' } };
-  await ui.receive('acp:session:update', 'active', [root, child]);
+  await ui.receive('acp:session:updated', 'active', [root, child]);
   await ui.message({ sessionUpdate: 'tool_call', toolCallId: 'start', title: 'Start worker', status: 'completed',
     content: [{ type: 'session', sessionId: 'child' }] });
   await ui.message({ sessionUpdate: 'subagent_update', sessionId: 'child' });
@@ -235,10 +235,10 @@ test('v2 shows user-action waits and sends individual background cancellation', 
   const ui = await setup(t);
   const session = { id: 'active', name: 'Demo', commands: [], configOptions: [], plan: [], activity: 'requires_action' };
   await ui.receive('acp:status:changed', { protocolVersion: 2, status: 'processing', sessionId: session.id });
-  await ui.receive('acp:session:update', session.id, [session]);
+  await ui.receive('acp:session:updated', session.id, [session]);
   assert.equal(ui.container.querySelector('[aria-label="Running"]'), null);
   await ui.receive('acp:status:changed', { protocolVersion: 2, status: 'connected', sessionId: session.id });
-  await ui.receive('acp:session:update', session.id, [{ ...session, activity: 'idle', background: [
+  await ui.receive('acp:session:updated', session.id, [{ ...session, activity: 'idle', background: [
     { id: 'demo-test', type: 'tool_call', label: 'Demo test', cancel: true },
     { id: 'observer', type: 'subagent', label: 'Observer' },
   ] }]);
@@ -251,7 +251,7 @@ test('v2 shows user-action waits and sends individual background cancellation', 
   assert.ok(stop);
   await React.act(async () => stop.click());
   assert.ok(ui.sent.some(event => JSON.stringify(event) === JSON.stringify(['acp:background:cancel', 'active', 'tool_call', 'demo-test'])));
-  await ui.receive('acp:session:update', session.id, [{ ...session, activity: 'idle', background: [] }]);
+  await ui.receive('acp:session:updated', session.id, [{ ...session, activity: 'idle', background: [] }]);
   assert.doesNotMatch(ui.container.textContent, /Background work/);
   assert.equal(ui.container.querySelector('button[title="Background work"]'), null);
 });
@@ -273,7 +273,7 @@ test('the session list distinguishes input wait from idle and counts background 
   const active = { id: 'active', name: 'Active session', loaded: true, commands: [], configOptions: [], plan: [], activity: 'idle' };
   const other = { ...active, id: 'other', name: 'Other session', activity: 'running' };
   await ui.receive('acp:status:changed', { status: 'connected', protocolVersion: 2, sessionId: active.id });
-  await ui.receive('acp:session:update', active.id, [active, other]);
+  await ui.receive('acp:session:updated', active.id, [active, other]);
   const selector = ui.container.querySelector('button[title="Active session"]');
   await React.act(async () => selector.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })));
   await React.act(async () => new Promise(resolve => setTimeout(resolve, 200)));
@@ -283,19 +283,19 @@ test('the session list distinguishes input wait from idle and counts background 
   assert.ok(icon('Running').querySelector('.mantine-Loader-root'));
   const name = row().querySelector('[title="Other session"]');
   assert.ok(icon('Running').compareDocumentPosition(name) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-  await ui.receive('acp:session:update', active.id, [active, { ...other, activity: 'requires_action' }]);
+  await ui.receive('acp:session:updated', active.id, [active, { ...other, activity: 'requires_action' }]);
   assert.ok(icon('Waiting for input'));
-  await ui.receive('acp:session:update', active.id, [active, { ...other, activity: 'idle' }]);
+  await ui.receive('acp:session:updated', active.id, [active, { ...other, activity: 'idle' }]);
   assert.equal(icon('Idle').textContent, '');
-  await ui.receive('acp:session:update', active.id, [active, { ...other, activity: 'unknown' }]);
+  await ui.receive('acp:session:updated', active.id, [active, { ...other, activity: 'unknown' }]);
   assert.equal(row().querySelector('[role="img"]'), null);
 
   const background = [{ id: 'demo-test', type: 'tool_call', label: 'Demo test' }];
-  await ui.receive('acp:session:update', active.id, [active, { ...other, activity: 'idle', background }]);
+  await ui.receive('acp:session:updated', active.id, [active, { ...other, activity: 'idle', background }]);
   assert.ok(icon('Running'));
   assert.equal(icon('Idle'), null);
   assert.ok(row().querySelector('[title="Background work"]'));
-  await ui.receive('acp:session:update', active.id, [active, { ...other, activity: 'requires_action', background }]);
+  await ui.receive('acp:session:updated', active.id, [active, { ...other, activity: 'requires_action', background }]);
   assert.ok(icon('Waiting for input'));
   assert.equal(icon('Running'), null);
   assert.equal(ui.container.querySelector('button[title="Active session"] .mantine-Badge-root'), null);
@@ -303,13 +303,13 @@ test('the session list distinguishes input wait from idle and counts background 
 
 test('notifications are queued unless that session is on screen, and Open switches only when needed', async t => {
   const ui = await setup(t);
-  const { NotificationComponent } = ui.load('renderer/components/notification');
+  const { NotificationComponent } = ui.load('envim/app/renderer/notification');
   const attention = document.createElement('div');
   document.body.append(attention);
   const root = createRoot(attention);
   const render = () => React.act(async () => root.render(React.createElement(MantineProvider, { env: 'test', theme }, React.createElement(NotificationComponent))));
   const receive = async (workspaceId, sessionId, kind, source = 'agent', detail = '') => {
-    await React.act(async () => ui.globalHandlers.get('app:notification')(workspaceId, { source, sessionId, name: sessionId ?? 'Neovim', kind, detail }));
+    await React.act(async () => ui.globalHandlers.get('app:notification:added')(workspaceId, { source, sessionId, name: sessionId ?? 'Neovim', kind, detail }));
     await render();
   };
   const queued = () => ui.app.notifications.map(item => `${item.workspaceId}:${item.sessionId ?? item.source}:${item.kind}`);
@@ -355,13 +355,13 @@ test('notifications are queued unless that session is on screen, and Open switch
 
 test('app errors are listed without a workspace and Open only dismisses them', async t => {
   const ui = await setup(t);
-  const { NotificationComponent } = ui.load('renderer/components/notification');
+  const { NotificationComponent } = ui.load('envim/app/renderer/notification');
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   const render = () => React.act(async () => root.render(React.createElement(MantineProvider, { env: 'test', theme }, React.createElement(NotificationComponent))));
   const error = async detail => {
-    await React.act(async () => ui.globalHandlers.get('app:notification')('', { source: 'app', name: 'Settings', kind: 'error', detail }));
+    await React.act(async () => ui.globalHandlers.get('app:notification:added')('', { source: 'app', name: 'Settings', kind: 'error', detail }));
     await render();
   };
   ui.app.workspaceId = '';

@@ -5,23 +5,24 @@ const Module = require('node:module');
 const path = require('node:path');
 const ts = require('typescript');
 const sdk = require('@agentclientprotocol/sdk/unstable');
-const filename = path.resolve(__dirname, '../main/acp/index.ts');
+const filename = path.resolve(__dirname, '../acp/main/agent.ts');
 let mcpServers = [];
 let defaultProtocol = 'v1';
 const globalSent = [];
+const { events, sourceFile } = require('./fixtures/load.cjs');
 const modules = new Map();
 function loadAcpModule(file) {
   if (modules.has(file)) return modules.get(file).exports;
   const loaded = new Module(file);
   modules.set(file, loaded);
   loaded.require = name => {
-    if (['./adapter', './v1', './v2'].includes(name)) return loadAcpModule(path.resolve(path.dirname(file), name + '.ts'));
-    if (name === 'main/emit') return { Emit: { share() {}, send: (...args) => globalSent.push(args) } };
-    if (name === 'main/setting') return { Setting: { get: () => ({ acp: { protocol: defaultProtocol } }) } };
-    if (name === 'main/mcp') return { Mcp: { servers: async () => mcpServers } };
-    if (name === 'main/state') return { appState: { updateWorkspace() {} } };
-    if (name === 'main/browser/mcp/scopes') return { browserScopes: { scope: () => ({ id: 'scope', sessionDirectory: async () => '/downloads', bind() {} }), release() {} } };
-    return require(name);
+    if (name.startsWith('envim/acp/main/')) return loadAcpModule(path.resolve(__dirname, '..', sourceFile(name)));
+    if (name === 'envim/shared/main/emit') return { Emit: { share() {}, send: (...args) => globalSent.push(args) } };
+    if (name === 'envim/shared/main/setting') return { Setting: { get: () => ({ acp: { protocol: defaultProtocol } }) } };
+    if (name === 'envim/mcp/main/servers') return { McpServers: { servers: async () => mcpServers } };
+    if (name === 'envim/shared/main/state') return { appState: { updateWorkspace() {} } };
+    if (name === 'envim/browser/main/tools/scopes') return { browserScopes: { scope: () => ({ id: 'scope', sessionDirectory: async () => '/downloads', bind() {} }), release() {} } };
+    return events(name) ?? require(name);
   };
   loaded._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
@@ -29,13 +30,13 @@ function loadAcpModule(file) {
   return loaded.exports;
 }
 const { Acp } = loadAcpModule(filename);
-const appFilename = path.resolve(__dirname, '../main/envim/app.ts');
+const appFilename = path.resolve(__dirname, '../neovim/main/rpc.ts');
 const appModule = new Module(appFilename);
-appModule.require = name => name === 'main/emit' ? {} : require(name);
+appModule.require = name => name === 'envim/shared/main/emit' ? {} : events(name) ?? require(name);
 appModule._compile(ts.transpileModule(fs.readFileSync(appFilename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText, appFilename);
-const { App } = appModule.exports;
+const { NeovimRpc } = appModule.exports;
 const agent = { name: 'fixture', package: { command: ['fixture', '--base'] } };
 const terminal = { id: 'terminal', name: 'Terminal', type: 'terminal', args: ['--login'], env: { TEST: 'value' } };
 const initialize = { authMethods: [terminal, { id: 'agent', name: 'Agent' }], agentCapabilities: {} };
@@ -48,13 +49,13 @@ function setup() {
   const invoke = async (name, args) => { calls.push([name, args]); return rpc(name, args); };
   const emit = {
     on: (name, fn) => { handlers[name] = fn; },
-    share: async (name, fn, args) => ['neovim:function', 'neovim:lua'].includes(name) ? invoke(fn, args) : handlers[name]?.(fn, args),
+    share: async (name, fn, args) => ['neovim:function:call', 'neovim:lua:call'].includes(name) ? invoke(fn, args) : handlers[name]?.(fn, args),
     send: (...args) => sent.push(args), update: (...args) => sent.push(args)
   };
   const workspace = { id: 'workspace', emit, nvim: { call: invoke }, cwd: '/workspace' };
   const acp = new Acp(workspace);
   const notifications = {};
-  new App({ ...workspace, acp, nvim: { call: async () => [], on: (event, handler) => { notifications[event] = handler; } } });
+  new NeovimRpc({ ...workspace, acp, nvim: { call: async () => [], on: (event, handler) => { notifications[event] = handler; } } });
   let request = async method => method === sdk.methods.agent.initialize ? structuredClone(initialize) : {};
   let closes = 0, connects = 0;
   const makeConnection = () => ({ close: () => { closes++; }, agent: {
@@ -74,7 +75,7 @@ function setup() {
   };
   acp.createStream = () => ({});
   return { acp, calls, sent, requests, handlers, dispatch, defaults, notify: notifications.notification, setRpc: fn => { rpc = fn; }, setRequest: fn => { request = fn; },
-    get errors() { return globalSent.filter(([event, , item]) => event === 'app:notification' && item.kind === 'error').map(([, , item]) => item.detail); },
+    get errors() { return globalSent.filter(([event, , item]) => event === 'app:notification:added' && item.kind === 'error').map(([, , item]) => item.detail); },
     get closes() { return closes; }, get connects() { return connects; } };
 }
 
@@ -98,7 +99,7 @@ test('successful authentication reconnects and initializes', async () => {
   const h = setup();
   await h.handlers['acp:auth:authenticate']('terminal');
   await flush();
-  h.handlers['acp:exited'](0);
+  h.handlers['acp:agent:exited'](0);
   await flush();
   assert.equal(h.acp.state.status, 'connected');
   assert.equal(h.connects, 1);
@@ -116,7 +117,7 @@ test('failed or interrupted authentication disconnects without restarting either
     h.acp.permission.pending = { sessionId: "active", resolve: () => { cancelled++; } };
     h.acp.tool = { old: { sessionId: "active", update: {} } };
     h.acp.sessions = { old: {} };
-    h.handlers['acp:exited'](code);
+    h.handlers['acp:agent:exited'](code);
     await flush();
     assert.equal(h.acp.state.status, 'disconnected');
     assert.equal(h.acp.state.agent, undefined);
@@ -148,7 +149,7 @@ test('old process exit performs the existing reset before terminal authenticatio
   h.acp.tool = { old: { sessionId: "active", update: {} } };
   h.acp.sessions = { old: {} };
   h.setRpc(async name => {
-    if (name === 'envim_acp_stop') await h.handlers['acp:exited'](143);
+    if (name === 'envim_acp_stop') await h.handlers['acp:agent:exited'](143);
     return h.defaults(name);
   });
   await h.handlers['acp:auth:authenticate']('terminal');
@@ -281,7 +282,7 @@ test('process failure disconnects without publishing an exit-code notice', async
   const h = setup();
   h.acp.adapter = undefined;
   h.acp.state = { status: 'connecting', agent };
-  await h.handlers['acp:exited'](1);
+  await h.handlers['acp:agent:exited'](1);
   assert.equal(h.acp.state.status, 'disconnected');
   assert.deepEqual(h.errors, []);
 });
@@ -299,7 +300,7 @@ test('agent authentication keeps the existing SDK authenticate path', async () =
 test('normal process successful exit disconnects without an error', () => {
   const h = setup();
   h.acp.state.status = 'connected';
-  h.handlers['acp:exited'](0);
+  h.handlers['acp:agent:exited'](0);
   assert.equal(h.acp.state.status, 'disconnected');
   assert.deepEqual(h.errors, []);
 });
@@ -403,8 +404,8 @@ test('child updates stay scoped and cancellation resolves only that child’s pe
   const parentPermission = permission('root');
   const childPermission = permission('child');
   await handlers['acp:session:switch']('child');
-  await handlers['acp:session:action']('child', 'fork');
-  handlers['acp:session:action']('child', 'delete');
+  await handlers['acp:session:reply']('child', 'fork');
+  handlers['acp:session:reply']('child', 'delete');
   handlers['acp:prompt:cancel']('grandchild');
   assert.deepEqual(requests, []);
   assert.deepEqual(notifications, []);
@@ -414,7 +415,7 @@ test('child updates stay scoped and cancellation resolves only that child’s pe
   const pending = Object.entries(acp.permission);
   assert.equal(pending.length, 1);
   assert.equal(pending[0][1].sessionId, 'root');
-  handlers['acp:permission:response'](pending[0][0], 'allow');
+  handlers['acp:permission:reply'](pending[0][0], 'allow');
   assert.deepEqual(await parentPermission, { outcome: { outcome: 'selected', optionId: 'allow' } });
   const messages = sent.filter(([event]) => event === 'acp:message:added').map(([, message]) => message);
   const announcements = messages.filter(message => message.update.sessionUpdate === 'subagent_update');
@@ -501,7 +502,7 @@ function v2Wire(t, respond, nvim = () => undefined) {
   h.acp.createStream = Acp.prototype.createStream;
   h.acp.createAdapter = Acp.prototype.createAdapter;
   const send = frame => {
-    h.handlers['acp:stdout'](JSON.stringify({ jsonrpc: '2.0', ...frame }));
+    h.handlers['acp:stdout:received'](JSON.stringify({ jsonrpc: '2.0', ...frame }));
   };
   h.setRpc(async (name, args) => {
     if (name !== 'envim_acp_send') return nvim(name, args) ?? h.defaults(name, args);
@@ -552,8 +553,8 @@ test('ACP v2 negotiation restarts v1-only agents with the v1 client capabilities
   assert.deepEqual(await rpc('read', 'fs/read_text_file', { path: '/workspace/file' }), { content: 'line one\nline two' });
   assert.deepEqual(await rpc('write', 'fs/write_text_file', { path: '/workspace/file', content: 'replacement' }), {});
   const { terminalId } = await rpc('create', 'terminal/create', { command: 'fixture' });
-  h.handlers['acp:terminal:output']({ terminalId, output: 'hello' });
-  h.handlers['acp:terminal:exit']({ terminalId, exitCode: 0 });
+  h.handlers['acp:terminal:received']({ terminalId, output: 'hello' });
+  h.handlers['acp:terminal:exited']({ terminalId, exitCode: 0 });
   const result = await rpc('output', 'terminal/output', { terminalId });
   assert.equal(result.output, 'hello');
   assert.equal(result.exitStatus.exitCode, 0);
@@ -618,7 +619,7 @@ test('ACP v2 applies new-session options and forks named by the title before arc
   assert.equal(h.frames.find(frame => frame.method === 'session/list').params.archived, 'include');
   assert.equal(h.acp.sessions.old.archived, true);
 
-  h.handlers['acp:session:config']('format', 'detailed');
+  h.handlers['acp:config:set']('format', 'detailed');
   assert.equal(h.acp.state.sessionOptions[0].currentValue, 'detailed');
   await h.acp.onAcpSessionCreate();
   assert.deepEqual(h.frames.find(frame => frame.method === 'session/new').params.configOptions, [{ configId: 'format', type: 'id', value: 'detailed' }]);
@@ -645,7 +646,7 @@ test('ACP v2 applies new-session options and forks named by the title before arc
   assert.equal(h.acp.sessions.new.archived, false);
   assert.equal(h.acp.state.sessionId, 'new');
 
-  h.handlers['acp:session:action']('new', 'save', { archived: true });
+  h.handlers['acp:session:reply']('new', 'save', { archived: true });
   await h.wait(() => h.acp.sessions.new.archived);
   assert.equal(h.acp.state.sessionId, undefined);
   assert.equal(h.acp.state.status, 'connected');
@@ -758,12 +759,12 @@ test('ACP v2 stops a session with session/close and detaches it, treating an unk
   assert.equal(h.acp.state.sessionId, 's2');
   h.acp.sessions.s1.background = [{ id: 'job', type: 'terminal', label: 'job' }];
 
-  h.handlers['acp:session:action']('s1', 'close');
+  h.handlers['acp:session:reply']('s1', 'close');
   await h.wait(() => !h.acp.sessions.s1.loaded);
   assert.deepEqual(h.acp.sessions.s1.background, []);
   assert.equal(h.acp.state.sessionId, 's2');
 
-  h.handlers['acp:session:action']('s2', 'close');
+  h.handlers['acp:session:reply']('s2', 'close');
   await h.wait(() => !h.acp.sessions.s2.loaded);
   assert.equal(h.acp.state.sessionId, undefined);
   assert.deepEqual(h.errors, []);
@@ -821,10 +822,10 @@ test('ACP v2 awaits state updates, tracks background work across switches, and c
   await h.start();
   await h.wait(() => h.acp.sessions.incomplete);
   await h.handlers['acp:session:create']();
-  h.handlers['acp:session:config']('model', 'fast');
+  h.handlers['acp:config:set']('model', 'fast');
   await h.wait(() => h.acp.sessions.active.configOptions[0]?.currentValue === 'fast');
   assert.equal(h.acp.sessions.active.configOptions[0].id, 'model');
-  h.handlers['acp:session:config']('toggle', false);
+  h.handlers['acp:config:set']('toggle', false);
   await h.wait(() => h.acp.sessions.active.configOptions[0]?.currentValue === false);
   h.handlers['acp:prompt:send']('active', 'run a test');
   await h.wait(() => h.acp.sessions.active.activity === 'running');
@@ -834,11 +835,11 @@ test('ACP v2 awaits state updates, tracks background work across switches, and c
 
   await h.handlers['acp:session:switch']('incomplete');
   assert.equal(h.acp.state.sessionId, 'active');
-  assert.equal(h.sent.some(([event]) => event === 'acp:messages:reset'), false);
+  assert.equal(h.sent.some(([event]) => event === 'acp:message:cleared'), false);
   await h.handlers['acp:session:switch']('old');
   assert.equal(h.acp.state.sessionId, 'old');
-  assert.ok(h.sent.some(([event, ids]) => event === 'acp:messages:reset' && ids.includes('old')));
-  assert.ok(h.sent.some(([event, id]) => event === 'acp:message:replace' && id === 'old'));
+  assert.ok(h.sent.some(([event, ids]) => event === 'acp:message:cleared' && ids.includes('old')));
+  assert.ok(h.sent.some(([event, id]) => event === 'acp:message:replaced' && id === 'old'));
 
   sessionUpdate(h.send, 'active', { sessionUpdate: 'tool_call_update', toolCallId: 'test', title: 'Test runner', status: 'in_progress', capabilities: { cancel: {} } });
   sessionUpdate(h.send, 'active', { sessionUpdate: 'terminal_update', terminalId: 'term', command: 'Test output', capabilities: { cancel: {} } });
@@ -910,8 +911,8 @@ test('v1 settings retain their wire format and a disposed adapter cannot publish
   h.acp.state.sessionId = 'active';
   h.acp.sessions.active = { id: 'active', loaded: true };
   h.setRequest(async () => ({ configOptions: [] }));
-  h.handlers['acp:session:config']('model', 'fast');
-  h.handlers['acp:session:config']('toggle', false);
+  h.handlers['acp:config:set']('model', 'fast');
+  h.handlers['acp:config:set']('toggle', false);
   await flush();
   assert.deepEqual(h.requests, [
     [sdk.methods.agent.session.setConfigOption, { sessionId: 'active', configId: 'model', value: 'fast' }],
@@ -972,7 +973,7 @@ test('permission requests and finished turns announce attention on the root sess
   h.acp.sessions.root = { id: 'root', name: 'Root', plan: [] };
   h.acp.sessions.child = { id: 'child', name: 'Child', plan: [], subagent: { sessionId: 'child', parentId: 'root' } };
   globalSent.length = 0;
-  const attention = () => globalSent.filter(([event, workspaceId]) => event === 'app:notification' && workspaceId === 'workspace').map(([, , item]) => item);
+  const attention = () => globalSent.filter(([event, workspaceId]) => event === 'app:notification:added' && workspaceId === 'workspace').map(([, , item]) => item);
 
   void h.acp.onRequestPermission({ sessionId: 'child', toolCall: { toolCallId: 'edit', title: 'Edit file' }, options: [] }, new AbortController().signal);
   h.setRequest(async () => ({ stopReason: 'max_tokens' }));

@@ -9,7 +9,7 @@ test('normal mode tracks the primary layer and receives focus after blur or unmo
   const { window } = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
   for (const key of ['window', 'document', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLButtonElement', 'getComputedStyle']) global[key] = window[key];
   window.HTMLElement.prototype.getClientRects = function () { return this.hidden ? [] : [new window.DOMRect()]; };
-  const file = 'renderer/context/focus.tsx';
+  const file = 'navigation/renderer/focus.tsx';
   const mod = new Module(file, module);
   mod.paths = module.paths;
   mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {

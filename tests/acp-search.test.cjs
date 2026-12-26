@@ -6,9 +6,9 @@ const Module = require('node:module');
 const { JSDOM } = require('jsdom');
 
 // Exercise the search effect without loading Electron or the rest of the panel.
-const source = fs.readFileSync('renderer/components/acp/index.tsx', 'utf8');
-const ast = ts.createSourceFile('index.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const component = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'AcpComponent');
+const source = fs.readFileSync('acp/renderer/search.ts', 'utf8');
+const ast = ts.createSourceFile('search.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+const component = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'useSearch');
 const effect = component.body.statements.filter(ts.isExpressionStatement).map(node => node.expression)
   .find(node => ts.isCallExpression(node) && node.expression.getText(ast) === 'React.useEffect'
     && node.arguments[0].getText(ast).includes('CSS.highlights'));

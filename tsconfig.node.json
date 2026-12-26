@@ -1,12 +1,20 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
-  "include": ["electron.vite.config.*", "main/**/*", "preload/**/*", "common/**/*"],
+  "include": [
+    "electron.vite.config.*",
+    "app/main/**/*", "app/preload/**/*",
+    "neovim/main/**/*",
+    "acp/main/**/*",
+    "mcp/main/**/*",
+    "browser/main/**/*", "browser/preload/**/*",
+    "navigation/main/**/*", "navigation/preload/**/*", "navigation/common/**/*",
+    "shared/main/**/*", "shared/common/**/*"
+  ],
   "compilerOptions": {
     "composite": true,
     "types": ["electron-vite/node"],
     "paths": {
-      "common/*": ["./common/*"],
-      "main/*": ["./main/*"]
+      "envim/*": ["./*"]
     }
   }
 }

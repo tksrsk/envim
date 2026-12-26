@@ -4,22 +4,23 @@ const { JSDOM } = require('jsdom');
 const { EventEmitter } = require('node:events');
 const { load, normalKeys, scroll } = require('./fixtures/normal-harness.cjs');
 
-test('app:click moves and clicks in DIP, leaving first only on request, and rejects non-finite points', () => {
+test('app:pointer:click moves and clicks in DIP, leaving first only on request, and rejects non-finite points', () => {
   const handlers = new Map();
   const events = [];
   const electron = { app: { on() {}, commandLine: { appendSwitch() {} } }, Menu: { setApplicationMenu() {}, buildFromTemplate() {} } };
-  const { Bootstrap } = load('main/bootstrap.ts', {
-    electron, 'mime-types': {}, 'main/overlay': {}, 'main/emit': { Emit: { on: (name, fn) => handlers.set(name, fn) } },
+  const AppWindow = {};
+  const { Bootstrap } = load('app/main/bootstrap.ts', {
+    electron, 'envim/shared/main/window': { AppWindow }, 'mime-types': {}, 'envim/navigation/main/overlay': {}, 'envim/shared/main/emit': { Emit: { on: (name, fn) => handlers.set(name, fn) } },
   });
   new Bootstrap();
-  Bootstrap.win = { webContents: { getZoomFactor: () => 1.5, sendInputEvent: event => events.push(event) } };
-  for (const point of [[NaN, 1], [1, Infinity], ['1', 2]]) handlers.get('app:click')(...point);
+  AppWindow.win = { webContents: { getZoomFactor: () => 1.5, sendInputEvent: event => events.push(event) } };
+  for (const point of [[NaN, 1], [1, Infinity], ['1', 2]]) handlers.get('app:pointer:click')(...point);
   assert.deepEqual(events, []);
-  handlers.get('app:click')(10, 21, true);
+  handlers.get('app:pointer:click')(10, 21, true);
   assert.deepEqual(events.map(({ type, x, y }) => [type, x, y]), ['mouseLeave', 'mouseMove', 'mouseDown', 'mouseUp'].map(type => [type, 15, 32]));
   assert.ok(events.slice(2).every(event => event.button === 'left' && event.clickCount === 1));
   events.length = 0;
-  handlers.get('app:click')(10, 21, false);
+  handlers.get('app:pointer:click')(10, 21, false);
   assert.deepEqual(events.map(event => event.type), ['mouseMove', 'mouseDown', 'mouseUp']);
 });
 
@@ -32,8 +33,8 @@ test('a page click reports whether it landed on a field, or that no mouseup came
     window.close();
     for (const [name, value] of previous) global[name] = value;
   });
-  const { armClick, clickResult } = load('preload/browser/cursor.ts', {
-    electron: { ipcRenderer: {} }, 'common/normalKeys': normalKeys, 'common/scroll': scroll,
+  const { armClick, clickResult } = load('navigation/preload/cursor.ts', {
+    electron: { ipcRenderer: {} }, 'envim/navigation/common/normalkeys': normalKeys, 'envim/navigation/common/scroll': scroll,
   });
   assert.equal(await clickResult(), false);
   const [text, checkbox, button, frame] = document.body.children;
@@ -61,8 +62,8 @@ test('g / G scroll smoothly and keep the horizontal position', t => {
     for (const [name, value] of previous) global[name] = value;
   });
   let target = null;
-  const { scrollEdge } = load('preload/browser/cursor.ts', {
-    electron: { ipcRenderer: {} }, 'common/normalKeys': normalKeys, 'common/scroll': { findScrollable: () => target },
+  const { scrollEdge } = load('navigation/preload/cursor.ts', {
+    electron: { ipcRenderer: {} }, 'envim/navigation/common/normalkeys': normalKeys, 'envim/navigation/common/scroll': { findScrollable: () => target },
   });
   const scrolls = [];
   document.elementFromPoint = () => null;
@@ -87,10 +88,10 @@ test('page Escape returns to normal mode and the one typed in normal mode gets t
     return blocked;
   };
   contents.sendInputEvent = event => prevented.push(input(event.keyCode));
-  const { BrowserPage } = load('main/browser/page.ts', {
-    'common/normalKeys': normalKeys, electron: {}, dns: {}, 'common/schema': {},
-    'main/bootstrap': { Bootstrap: { win: { webContents: { focus() {} } } } },
-    'main/emit': { Emit: { on() {}, off() {} } }, 'main/browser/mcp/dialogs': { Dialogs: { track() {} } },
+  const { BrowserPage } = load('browser/main/page.ts', {
+    'envim/navigation/common/normalkeys': normalKeys, electron: {}, dns: {}, 'envim/shared/common/schema': {},
+    'envim/shared/main/window': { AppWindow: { win: { webContents: { focus() {} } } } },
+    'envim/shared/main/emit': { Emit: { on() {}, off() {} } }, 'envim/browser/main/tools/dialogs': { Dialogs: { track() {} } },
   });
   const page = new BrowserPage(contents, () => {}, () => {}, () => normal++, () => owned);
   assert.ok(input('Escape'));
