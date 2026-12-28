@@ -2,6 +2,51 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { harness, motion, load, normalKeys, scroll, keymap } = require('./fixtures/normal-harness.cjs');
 
+const shortcut = overrides => normalKeys.normalShortcut({ ctrlKey: true, key: ';', code: 'Semicolon', ...overrides });
+
+test('US and JIS semicolon and semicolon on another position return to normal', () => {
+  assert.equal(shortcut(), 'normal');
+  assert.equal(shortcut({ code: 'Comma' }), 'normal');
+});
+
+test('known characters at Semicolon stay with their owner', () => {
+  for (const key of ['m', 'ö', 'Dead', 'Process']) assert.equal(shortcut({ key }), undefined);
+});
+
+test('only unidentified characters use the physical fallback', () => {
+  for (const key of ['', 'Unidentified']) {
+    assert.equal(shortcut({ key }), 'normal');
+    assert.equal(shortcut({ key, code: 'Quote' }), undefined);
+  }
+});
+
+test('normal return requires Ctrl and no other modifiers', () => {
+  for (const options of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { metaKey: true }])
+    assert.equal(shortcut(options), undefined);
+});
+
+test('IME and repeats do not start a normal action', () => {
+  assert.equal(shortcut({ isComposing: true }), undefined);
+  assert.equal(shortcut({ keyCode: 229 }), undefined);
+  assert.equal(shortcut({ repeat: true }), 'held');
+  assert.equal(keymap.keyAction({ key: 'q', repeat: true }), null);
+});
+
+test('composition notifications protect a held key without a flag, then refocus resets state', () => {
+  const state = normalKeys.normalInputState();
+  const input = { key: ';', code: 'Semicolon' };
+  assert.equal(state.protected(input), false);
+  state.start();
+  assert.equal(state.protected(input), true);
+  state.end();
+  assert.equal(state.protected({ ...input, repeat: true }), true);
+  state.release(input);
+  assert.equal(state.protected(input), false);
+  state.start();
+  state.reset();
+  assert.equal(state.protected(input), false);
+});
+
 test('browser and Envim use cell-sized cursor motions', () => {
   const cell = { x: 48, y: 80, width: 8, height: 16 };
   const move = key => motion.cursorMotion(key, cell, 640, 480);
@@ -29,10 +74,10 @@ test('each pane allows exactly its own actions', t => {
   const { panes } = harness(t);
   const allowed = name => Object.keys(panes.panes[name]).filter(action => panes.panes[name][action]).sort().join(' ');
   const expected = {
-    editor: 'move hints click scroll edge',
+    editor: 'move hints click scroll edge search find address close',
     browser: 'move hints click scroll edge escape search find close address zoom history reload pick copy',
     agentTab: 'move hints click escape pick copy',
-    acp: 'move hints click scroll edge escape search find close',
+    acp: 'move hints click scroll edge escape search find',
     dom: 'move hints click scroll edge',
     dialog: 'move hints click scroll edge',
   };
@@ -186,10 +231,10 @@ test('ACP pane scrolls what is under the cursor or the conversation, and takes n
   press('G');
   for (const key of ['/', 'n', 'N', 'q', 'Escape']) press(key);
   assert.ok(!press('Enter', { metaKey: true }).defaultPrevented);
-  assert.deepEqual(keys, [100, -150, 'to 0', 'to 900', 'search', 1, -1, 'cancel', 'clear']);
+  assert.deepEqual(keys, [100, -150, 'to 0', 'to 900', 'search', 1, -1, 'clear']);
   press('Enter');
   await ui.settle();
-  assert.equal(keys.length, 9);
+  assert.equal(keys.length, 8);
   assert.ok(document.activeElement === input.current);
 });
 

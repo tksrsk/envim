@@ -6,6 +6,7 @@ import { uiIcons } from "envim/shared/renderer/icons";
 
 export interface ITabItem {
   key: React.Key;
+  tabId?: number;
   active?: boolean;
   badge?: React.ReactNode;
   color?: string;
@@ -57,16 +58,17 @@ export function TabsComponent({ items, onMove, onAdd, drop }: { items: ITabItem[
   return (
     <>
       <div style={{ display: "flex", minWidth: 0, overflowX: "auto", overflowY: "hidden" }}>
-        {items.map(({ key, active, badge, color, font, glyph, shared, text, title, onClick, onClose }, i) => (
+        {items.map(({ key, tabId, active, badge, color, font, glyph, shared, text, title, onClick, onClose }, i) => (
           <div key={key} title={title} onClick={onClick} className="animate fade-in hover workspace-tab" data-active={active || undefined} data-shared={shared} draggable
             data-drop={target?.index === i ? target.side : undefined}
+            data-testid="workspace-tab" data-tab-id={onClose ? tabId : undefined}
             onDragStart={() => { dragging.current = i; }}
             onDragOver={event => onDragOver(event, i)}
             onDragLeave={() => setTarget(undefined)}
             onDragEnd={() => { dragging.current = -1; setTarget(undefined); }}
             onDrop={event => onDrop(event, i)}>
             <Group gap={4} wrap="nowrap" px={4} miw={0}>{glyph ?? <Box component="i" c={color}>{font}</Box>}<Text component="span" inherit truncate>{text}</Text>{badge}</Group>
-            {onClose && <CloseButton className="contents workspace-tab-close" onClick={onClose} />}
+            {onClose && <CloseButton data-testid="workspace-tab-close" className="contents workspace-tab-close" onClick={onClose} />}
           </div>
         ))}
       </div>

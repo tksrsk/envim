@@ -4,9 +4,52 @@ const { project } = require('./fixtures/load.cjs');
 const { screen } = require('./fixtures/screen.cjs');
 
 const none = () => null;
+
+test('returning to Envim cancels command entry once and keeps focus during redraws', async t => {
+  const ui = require('./fixtures/normal-harness.cjs').harness(t, 10000);
+  ui.installHints();
+  ui.render(false);
+  const line = ui.commandLine();
+  line.setMode('ci');
+  assert.ok(document.activeElement === ui.layers.primary.current);
+  ui.press(';', { ctrlKey: true });
+  line.setMode('cr');
+  line.setMode('ci');
+  line.setMode('n');
+  assert.ok(document.activeElement === ui.input.current);
+  ui.press(';', { ctrlKey: true });
+  assert.deepEqual(ui.sent, [['neovim:api:call', 'nvim_feedkeys', ['\x1c\x0e', 'n', false]]]);
+  line.unmount();
+});
+
+test('moving to an app control exits insert exactly once', async t => {
+  const ui = require('./fixtures/normal-harness.cjs').harness(t, 10000);
+  ui.installHints();
+  ui.render(false);
+  const line = ui.commandLine('i');
+  ui.layers.primary.current.focus();
+  document.body.appendChild(document.createElement('button')).focus();
+  assert.deepEqual(ui.sent, [['neovim:api:call', 'nvim_feedkeys', ['\x1c\x0e', 'n', false]]]);
+  ui.press(';', { ctrlKey: true });
+  assert.ok(document.activeElement === ui.input.current);
+  assert.deepEqual(ui.sent, [['neovim:api:call', 'nvim_feedkeys', ['\x1c\x0e', 'n', false]]]);
+  line.unmount();
+});
+
+for (const [key, description] of [[':', 'command from insert'], ['/', 'search from insert'], ['n', 'next without history']]) {
+  test(description + ' hands off once to the pointed window', async t => {
+    const ui = require('./fixtures/normal-harness.cjs').harness(t, 10000);
+    ui.render(false);
+    assert.ok(ui.press(key).defaultPrevented);
+    await ui.settle();
+    assert.ok(document.activeElement === ui.editor);
+    assert.ok(ui.press(key, { repeat: true }).defaultPrevented);
+    assert.deepEqual(ui.sent, [['neovim:input:send', key, 1000, undefined]]);
+  });
+}
 const grid = { x2Col: x => Math.trunc(x / 8), y2Row: y => Math.trunc(y / 17), col2X: col => col * 8, row2Y: row => row * 17 };
 
-function setup(t, { editor = {}, mocks = {} } = {}) {
+function setup(t, { editor = {}, mocks = {}, answer } = {}) {
   const styles = [];
   const highlights = { style: (id, options) => { styles.push([id, options]); return { color: `#${id}` }; }, setHighlight: (...args) => styles.push(args) };
   const app = { grid, setting: { font: { size: 16, height: 17 }, options: { ext_multigrid: true } }, mode: 'editor', acp: { visible: false },
@@ -14,7 +57,7 @@ function setup(t, { editor = {}, mocks = {} } = {}) {
   const state = { options: { ext_cmdline: true, ext_tabline: true }, tabs: [], menus: [], busy: false, drag: '', ...editor };
   const focus = { active: null };
   const workspace = { active: true, highlights };
-  const ui = screen(t, { mocks: {
+  const ui = screen(t, { answer, mocks: {
     'shared/renderer/appcontext': { useApp: () => app },
     'neovim/renderer/editorcontext': { useEditor: () => state, EditorProvider: ({ children }) => children },
     'neovim/renderer/workspace': { useNeovimWorkspace: () => workspace },
@@ -80,7 +123,6 @@ test('the command line takes the focus and gives it back', async t => {
   state.mode = { short_name: 'c', cursor_shape: 'block' };
   await render();
   assert.equal(document.activeElement, input.current);
-  assert.equal(input.current.dataset.cmdline, 'true');
   state.mode = { short_name: 'n', cursor_shape: 'block' };
   await render();
   assert.equal(document.activeElement, field.current);
@@ -96,7 +138,7 @@ test('key codes cover modifiers, special keys and keys left to the input method'
 
 test('tabs and menus of Neovim are shown in the title bar and run commands', async t => {
   const menus = [{ name: 'File', mappings: {}, submenus: [] }, { name: 'My Menu.', mappings: { n: { enabled: 1, rhs: 'x' } }, submenus: [] }];
-  const { ui, app, state } = setup(t, { editor: { mode: { short_name: 'n' }, menus, tabs: [{ name: '/one/a.lua', active: true }, { name: 'b', active: false }] },
+  const { ui, app, state } = setup(t, { editor: { mode: { short_name: 'n' }, menus, tabs: [{ tabId: 1, name: '/one/a.lua', active: true }, { tabId: 8, name: 'b', active: false }] },
     mocks: { 'shared/renderer/tabs': { TabsComponent: props => { shown = props; return null; } } } });
   let shown;
   const slot = document.createElement('div');
@@ -107,7 +149,8 @@ test('tabs and menus of Neovim are shown in the title bar and run commands', asy
   await ui.render(ui.React.createElement(NeovimTablineComponent, { onFocusEditor: () => focused++ }));
   assert.deepEqual(shown.items.map(({ text, color, active }) => [text, color, active]), [['…/a.lua', 'cyan', true], ['b', 'gray', false]]);
   const event = { stopPropagation() {}, preventDefault() {} };
-  shown.items[1].onClick(event);
+  await shown.items[1].onClick(event);
+  assert.deepEqual(ui.named('w1:neovim:input:send'), [['select', 0, 8]]);
   shown.items[1].onClose(event);
   shown.onAdd();
   shown.onMove(0, 1);
@@ -117,7 +160,7 @@ test('tabs and menus of Neovim are shown in the title bar and run commands', asy
   await ui.click(own);
   assert.equal(focused, 1);
   assert.deepEqual(ui.named('w1:neovim:command:run').map(([command]) => command.trim()), [
-    'tabnext 2', 'confirm tabclose 2', '$tab split', 'tabmove +1', 'tabnext 2 | tabmove -1 | tabnext 2', 'emenu My\\ Menu\\.',
+    'confirm tabclose 2', '$tab split', 'tabmove +1', 'tabnext 2 | tabmove -1 | tabnext 2', 'emenu My\\ Menu\\.',
   ]);
   await ui.receive('w1:neovim:cwd:changed', '/one');
   assert.equal(app.cwd, '/one');

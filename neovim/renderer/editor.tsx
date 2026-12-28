@@ -64,7 +64,8 @@ export function EditorComponent(props: Props) {
   const selectable = visible && props.focusable && props.gid !== 1 && winid > 0 && !state.hidden;
   const windowHint = React.useCallback((element: HTMLDivElement | null) => {
     if (!element || !editorInput || !selectable) return;
-    return registerWindowHint(element, editorInput, () => emit.send(neovimEvents.request.functionCall, "win_gotoid", [winid]) as Promise<number>);
+    return registerWindowHint(element, editorInput, () =>
+      emit.send(neovimEvents.request.functionCall, "win_gotoid", [winid]) as Promise<number>);
   }, [editorInput, selectable, emit, winid]);
 
   React.useLayoutEffect(() => {

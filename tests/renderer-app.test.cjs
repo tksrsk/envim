@@ -3,6 +3,36 @@ const { test } = require('node:test');
 const { screen } = require('./fixtures/screen.cjs');
 
 const none = () => null;
+
+test('q closes an inactive browser heading once without selecting it or closing a group', async t => {
+  const input = { current: null };
+  let target;
+  const { ui } = await provided(t, ui => {
+    const h = ui.React.createElement;
+    return h(ui.React.Fragment, null,
+      h(ui.load('app/renderer/tabline').TablineComponent, { height: 34, theme: 'dark' }),
+      h(ui.load('navigation/renderer/normalmode').NormalModeComponent, { input }));
+  }, { mocks: {
+    'app/renderer/notification': { NotificationComponent: none },
+    'navigation/renderer/focus': { useFocus: () => ({}) },
+    'navigation/renderer/cursor': { useCursor: () => ({ page: {}, cell: {}, hit: () => ({ target }) }) },
+  } });
+  await ui.receive('app:setting:changed', setting(ui));
+  await ui.receive('app:state:changed', { ...connected, browser: { selected: 1, groups: [
+    { id: 'a', tabs: [tab(1)] }, { id: 'b', tabs: [tab(9)] }, { id: 'c', tabs: [tab(3), tab(4)] },
+  ] } });
+  await ui.click(ui.container.querySelector('[aria-label=Browser]'));
+  await ui.act(() => input.current.focus());
+  const tabs = ui.container.querySelectorAll('.workspace-tab');
+  target = tabs[1].querySelector('span');
+  await ui.key(input.current, 'keydown', { key: 'q' });
+  await ui.key(input.current, 'keydown', { key: 'q', repeat: true });
+  target = tabs[2];
+  await ui.key(input.current, 'keydown', { key: 'q' });
+  assert.deepEqual(ui.named('browser:tab:close'), [[9]]);
+  assert.deepEqual(ui.named('browser:tab:select'), []);
+  assert.ok(document.activeElement === input.current);
+});
 const setting = (ui, fields = {}) => ui.load('shared/common/setting').settingSchema.parse({ path: 'nvim', bookmarks: [
   { name: 'work/One', path: '/one' }, { name: 'Two', path: '/two' },
 ], ...fields });
@@ -165,11 +195,27 @@ test('the title bar switches surfaces and lists browser groups, also those of an
   const tabs = [...container.querySelectorAll('.workspace-tab')];
   assert.deepEqual(tabs.map(item => [item.textContent.replace(/[^\w ]/g, ''), item.dataset.shared, item.dataset.active]), [['Page 1', undefined, 'true'], ['Session', 'current', undefined]]);
   assert.match(tabs[1].title, /shared with the agent/);
+  assert.equal(tabs[0].dataset.tabId, '1');
+  assert.equal(tabs[1].dataset.tabId, undefined);
   await ui.click(tabs[1]);
   await ui.click(tabs[0].querySelector('.workspace-tab-close'));
   assert.deepEqual(ui.named('browser:tab:select'), [['group', 'g2']]);
   assert.deepEqual(ui.named('browser:tab:close'), [[1]]);
   assert.match(container.textContent, /One/);
+});
+
+test('q over an inactive editor tab child targets its stable tab ID', async t => {
+  const ui = require('./fixtures/normal-harness.cjs').harness(t);
+  const tab = document.body.appendChild(document.createElement('div'));
+  tab.className = 'workspace-tab';
+  tab.dataset.tabId = '74';
+  const icon = tab.appendChild(document.createElement('i'));
+  document.elementFromPoint = () => icon;
+  ui.render(false);
+  ui.press('q');
+  await ui.settle();
+  assert.deepEqual(ui.sent, [['neovim:input:send', 'q', 0, 74]]);
+  assert.ok(document.activeElement === ui.input.current);
 });
 
 test('a bookmark form saves under a clean name and replaces the edited one', async t => {

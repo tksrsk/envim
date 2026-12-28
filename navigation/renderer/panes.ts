@@ -17,6 +17,7 @@ export interface Context {
   dialog?: HTMLElement | null;
   move: (point: { x: number; y: number }) => void;
   neovim: (winid: number, command: string) => void;
+  editorAction: (key: ":" | "/" | "n" | "N" | "q", winid: number, tabId?: number) => void;
 }
 
 type Handler = (context: Context) => void;
@@ -57,8 +58,14 @@ type Pane = { [A in Action]: Handler | null | (A extends keyof typeof common ? "
 
 const windowOf = (target: Element | null) => Number(target?.closest<HTMLElement>(".envim-grid")?.dataset.winid);
 
+function edit({ editorAction, key, target }: Context) {
+  const winid = windowOf(target);
+  if (winid > 0 && (key === ":" || key === "/" || key === "n" || key === "N" || key === "q")) editorAction(key, winid);
+}
+
 const editor = {
-  move: "common", hints: "common", click: "common",
+  move: "common", hints: "common",
+  click: "common",
   scroll: context => {
     const { key, target } = context;
     if (key === "u" || key === "d") {
@@ -74,8 +81,8 @@ const editor = {
     const winid = windowOf(target);
     if (winid > 0) neovim(winid, key === "g" ? "normal! gg" : "normal! G");
   },
-  escape: null, search: null, find: null, close: null,
-  address: null, zoom: null, history: null, reload: null, pick: null, copy: null,
+  escape: null, search: edit, find: edit, close: edit,
+  address: edit, zoom: null, history: null, reload: null, pick: null, copy: null,
 } satisfies Pane;
 
 const browser = {
@@ -101,7 +108,7 @@ const agentTab = {
   scroll: null, edge: null,
   escape: ({ page }) => page!.escape(),
   search: null, find: null, close: null, address: null, zoom: null, history: null, reload: null,
-  pick: ({ key, page }) => { if (page!.shared) page!.pick(key === "V"); },
+  pick: ({ key, page }) => { if (page!.shared && key === "v") page!.pick(false); },
   copy: ({ key, page }) => page!.copy(key === "Y"),
 } satisfies Pane;
 
@@ -120,7 +127,7 @@ const acp = {
   escape: ({ layers }) => layers!.acp!.clearSearch(),
   search: ({ layers }) => layers!.acp!.search(),
   find: ({ key, layers }) => layers!.acp!.find(key === "n" ? 1 : -1),
-  close: ({ layers }) => layers!.acp!.cancel(),
+  close: null,
   address: null, zoom: null, history: null, reload: null, pick: null, copy: null,
 } satisfies Pane;
 

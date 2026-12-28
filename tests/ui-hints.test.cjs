@@ -317,7 +317,31 @@ test('f selects a visible Neovim split and hands off input without clicking the 
   assert.equal(window.overlayState.hints.length, 0);
 });
 
-test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with a Neovim command line', t => {
+test('a split hint can select another window after cancelling cmdline replace', async t => {
+  const ui = require('./fixtures/normal-harness.cjs').harness(t);
+  const { installUiHints, registerWindowHint } = load('navigation/renderer/uihints.ts');
+  const hints = installUiHints({ enterNormal: () => ui.input.current.focus() });
+  ui.render(false);
+  const line = ui.commandLine();
+  line.setMode('cr');
+  ui.press(';', { ctrlKey: true });
+  assert.deepEqual(ui.sent, [['neovim:api:call', 'nvim_feedkeys', ['\x1c\x0e', 'n', false]]]);
+  line.setMode('n');
+  assert.ok(document.activeElement === ui.input.current);
+  const split = document.body.appendChild(document.createElement('div'));
+  split.getBoundingClientRect = () => new window.DOMRect(0, 0, 200, 200);
+  document.elementFromPoint = () => split;
+  registerWindowHint(split, ui.layers.primary, async () => 1);
+  ui.press('f');
+  await ui.settle();
+  ui.press(window.overlayState.hints[0].label);
+  await ui.settle();
+  assert.ok(document.activeElement === ui.layers.primary.current);
+  hints.dispose();
+  line.unmount();
+});
+
+test('Ctrl+; delegates the mode change to the focus target and closes menus', t => {
   let hints;
   t.after(() => hints?.dispose());
   const { harness } = require('./fixtures/normal-harness.cjs');
@@ -338,10 +362,8 @@ test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with 
   assert.equal(entered, 1);
 
   editor.focus();
-  editor.dataset.cmdline = 'true';
-  assert.ok(!semicolon().defaultPrevented);
-  assert.ok(document.activeElement === editor);
-  delete editor.dataset.cmdline;
+  assert.ok(semicolon().defaultPrevented);
+  assert.ok(document.activeElement === input.current);
   assert.ok(semicolon().defaultPrevented);
   assert.ok(document.activeElement === input.current);
 
@@ -353,6 +375,22 @@ test('Ctrl+; goes to the field-to-normal side only, closes menus and stays with 
   menu.addEventListener('navigation:hint:dismissed', () => closed++);
   assert.ok(semicolon().defaultPrevented);
   assert.equal(closed, 1);
+});
+
+for (const signal of ['compositionstart', 'keydown']) test('return respects IME ' + signal + ' until refocus', t => {
+  let hints;
+  t.after(() => hints?.dispose());
+  const { render, editor, input, press } = require('./fixtures/normal-harness.cjs').harness(t);
+  hints = load('navigation/renderer/uihints.ts').installUiHints({ enterNormal: () => input.current.focus() });
+  render(false);
+  editor.focus();
+  if (signal === 'compositionstart') editor.dispatchEvent(new window.Event(signal));
+  press(';', { ctrlKey: true, keyCode: signal === 'keydown' ? 229 : 0 });
+  assert.ok(document.activeElement === editor);
+  input.current.focus();
+  editor.focus();
+  press(';', { ctrlKey: true });
+  assert.ok(document.activeElement === input.current);
 });
 
 test('a hint at the window edge is clicked at its own point although the cursor cell is clamped', async t => {

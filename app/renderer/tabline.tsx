@@ -128,7 +128,7 @@ export function TablineComponent({ theme, ...props }: Props) {
     const single = group.tabs.length === 1;
     const text = (single ? first.title : group.name ?? (group.sessionId && sessionName(group.sessionId)) ?? first.title) || "New tab";
     return {
-      key: group.id, groupId: group.id, active: current?.id === group.id, text,
+      key: group.id, groupId: group.id, tabId: single ? first.id : undefined, active: current?.id === group.id, text,
       title: group.sessionId ? `${text} (shared with ${group.sessionId === sessionId ? "the agent" : "another agent session"})` : text,
       shared: group.sessionId ? group.sessionId === sessionId ? "current" : "other" : undefined,
       font: group.sessionId ? uiIcons.agent : single ? "󰖟" : "󰓩",

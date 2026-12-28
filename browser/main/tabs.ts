@@ -290,7 +290,7 @@ class BrowserTabs {
           return child;
         },
       };
-    }, () => Emit.send(withId(browserEvents.notice.focusReleased, id)), () => !!tab.group.owner);
+    }, () => Emit.send(withId(browserEvents.notice.focusReleased, id)));
     const publish = () => this.publish();
     page.on("did-start-loading", publish);
     page.on("did-stop-loading", () => {

@@ -62,7 +62,10 @@ function harness(t, left = 8) {
   };
   const emit = {
     Emit: { send: async (name, ...args) => { sent.push([name, ...args]); if (name === 'app:pointer:click') realClick(win, ...args); } },
-    WorkspaceEmit: class { async send(name, ...args) { sent.push([name, ...args]); } },
+    WorkspaceEmit: class { async send(name, ...args) {
+      sent.push([name, ...args]);
+      if (name === 'neovim:input:send') return replies.normalAction ?? (args[0] === 'q' ? 'normal' : 'editor');
+    } },
   };
   const area = document.querySelector('#page');
   const canvas = document.querySelector('canvas');
@@ -91,7 +94,33 @@ function harness(t, left = 8) {
     return null;
   }
   const root = createRoot(document.querySelector('main'));
+  function commandLine(initialMode = 'c') {
+    const editorState = {};
+    const component = load('neovim/renderer/input.tsx', {
+      ...imports,
+      'envim/shared/renderer/appcontext': { useApp: () => ({ grid: { col2X: x => x, row2Y: y => y } }) },
+      'envim/neovim/renderer/editorcontext': { useEditor: () => editorState },
+      'envim/neovim/renderer/workspace': { useNeovimWorkspace: () => ({ emit: { on() {}, off() {}, send: emit.Emit.send } }) },
+      'envim/navigation/renderer/focus': { useFocus: () => ({ active: document.activeElement }) },
+      'envim/neovim/renderer/keycode': load('neovim/renderer/keycode.ts'),
+    }).InputComponent;
+    const editorRoot = createRoot(document.body.appendChild(document.createElement('div')));
+    const setMode = short_name => {
+      editorState.mode = { short_name, cursor_shape: 'block' };
+      flushSync(() => editorRoot.render(React.createElement(component, { input: layers.primary })));
+    };
+    setMode(initialMode);
+    return { setMode, unmount: () => editorRoot.unmount() };
+  }
+  let hints;
+  function installHints() {
+    hints = load('navigation/renderer/uihints.ts', {
+      'envim/navigation/common/normalkeys': normalKeys,
+      'envim/shared/renderer/fuzzy': load('shared/renderer/fuzzy.ts'),
+    }).installUiHints({ enterNormal: () => input.current.focus() });
+  }
   t.after(async () => {
+    hints?.dispose();
     root.unmount();
     await new Promise(resolve => setTimeout(resolve, 10));
     win.close();
@@ -115,6 +144,6 @@ function harness(t, left = 8) {
     return event;
   }
   const settle = () => new Promise(resolve => setTimeout(resolve, 20));
-  return { render, press, settle, input, layers, calls, sent, replies, tab, panes, click, canvas, editor, flushSync, get mode() { return mode; } };
+  return { render, press, settle, input, layers, calls, sent, replies, tab, panes, click, canvas, editor, flushSync, installHints, commandLine, get mode() { return mode; } };
 }
 module.exports = { harness, motion, load, normalKeys, scroll, keymap };

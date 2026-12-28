@@ -190,7 +190,7 @@ export function AcpComponent() {
     if (!layers || !visible || !workspaceActive || !panel.current) return;
     const current = {
       panel: panel.current, messages: () => scroll.current?.parentElement,
-      cancel: onAcpPromptCancel, search: onSearchInput,
+      search: onSearchInput,
       find: (step: 1 | -1) => { if (state.search.query) onSearch(state.search.active + step); },
       clearSearch: () => { if (state.search.highlight) clearSearch(); },
     };

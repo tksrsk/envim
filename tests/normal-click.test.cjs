@@ -76,11 +76,10 @@ test('g / G scroll smoothly and keep the horizontal position', t => {
   assert.deepEqual(scrolls, [{ top: 900, behavior: 'smooth' }, { top: 0, behavior: 'smooth' }]);
 });
 
-test('page Escape returns to normal mode and the one typed in normal mode gets through', () => {
+test('page Escape and Ctrl+[ reach the page, including Escape sent from normal mode', () => {
   const contents = Object.assign(new EventEmitter(), { id: 1, setWindowOpenHandler() {} });
   const prevented = [];
   let normal = 0;
-  let owned = false;
   const input = (key, options) => {
     let blocked = false;
     contents.emit('before-input-event', { preventDefault: () => { blocked = true; } },
@@ -93,15 +92,13 @@ test('page Escape returns to normal mode and the one typed in normal mode gets t
     'envim/shared/main/window': { AppWindow: { win: { webContents: { focus() {} } } } },
     'envim/shared/main/emit': { Emit: { on() {}, off() {} } }, 'envim/browser/main/tools/dialogs': { Dialogs: { track() {} } },
   });
-  const page = new BrowserPage(contents, () => {}, () => {}, () => normal++, () => owned);
-  assert.ok(input('Escape'));
-  assert.ok(input('[', { control: true }));
-  assert.equal(normal, 2);
+  const page = new BrowserPage(contents, () => {}, () => {}, () => normal++);
+  assert.ok(!input('Escape'));
+  assert.ok(!input('[', { control: true }));
+  assert.equal(normal, 0);
   for (const options of [{ shift: true }, { alt: true }, { meta: true }, { control: true }, { isComposing: true }]) assert.ok(!input('Escape', options));
   page.sendEscape();
   assert.deepEqual(prevented, [false]);
-  assert.ok(input('Escape'), 'the bypass is used up');
-  owned = true;
   assert.ok(!input('Escape'));
-  assert.equal(normal, 3);
+  assert.equal(normal, 0);
 });

@@ -8,7 +8,6 @@ export interface FocusLayers {
   acp?: {
     panel: HTMLElement;
     messages: () => HTMLElement | null | undefined;
-    cancel: () => void;
     search: () => void;
     find: (step: 1 | -1) => void;
     clearSearch: () => void;

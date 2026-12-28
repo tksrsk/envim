@@ -3,6 +3,137 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { project, root } = require('./fixtures/load.cjs');
+const { spawnSync } = require('node:child_process');
+
+test('editor actions reject stale or malformed identifiers before requesting any operation', async () => {
+  const action = workspace({ request: () => assert.fail('invalid operation') }).handlers['neovim:input:send'];
+  for (const args of [['/', 0], ['q', -1], ['q', 0, 0], [':', 0, 4], ['q!', 1]]) {
+    assert.equal(await action(...args), 'normal');
+  }
+});
+
+// Evaluate the actual RPC against throwaway, user-config-free tabs. No buffer is written to disk.
+function tabCase(name, key, heading, setup, check) {
+  test(name, async () => {
+    const action = workspace({ request(method, [source, [operation, target, isHeading]]) {
+      assert.equal(method, 'nvim_exec_lua');
+      assert.deepEqual([operation, target, isHeading], [key, 17, heading]);
+      const script = `local function run()
+        local api = vim.api
+        local action = function(...) ${source} end
+        ${setup}
+        local result = action("${operation}", target, ${isHeading})
+        ${check}
+      end
+      local ok, err = pcall(run)
+      if not ok then print(err) vim.cmd("cquit 1") end`;
+      const result = spawnSync('nvim', ['--headless', '--clean', '-i', 'NONE', '-c', 'lua ' + script, '-c', 'qa!'],
+        { encoding: 'utf8', timeout: 5000 });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+    } }).handlers['neovim:input:send'];
+    await action(key, heading ? 0 : 17, heading ? 17 : undefined);
+  });
+}
+
+tabCase('a reordered tab is closed by handle, even when two tabs show the same buffer', 'q', true,
+  'local target = api.nvim_get_current_tabpage() vim.cmd("tab split") vim.cmd("tabmove 0")',
+  'assert(not api.nvim_tabpage_is_valid(target)) assert(#api.nvim_list_tabpages() == 1)');
+tabCase('a vanished editor window cannot close a different tab', 'q', false,
+  'vim.cmd("tabnew") local target = 999999', 'assert(#api.nvim_list_tabpages() == 2)');
+tabCase('last tab survives a close request over a split', 'q', false,
+  'vim.cmd("split") local target = api.nvim_get_current_win()', 'assert(#api.nvim_list_wins() == 2)');
+tabCase('close goes through confirmation and cancellation leaves the tab alive', 'q', true,
+  'local target = api.nvim_get_current_tabpage() vim.cmd("tabnew") local seen vim.cmd = function(cmd) seen = cmd end',
+  'assert(seen == "confirm tabclose 1") assert(api.nvim_tabpage_is_valid(target))');
+tabCase('an active command line prevents even a different tab from closing', 'q', true,
+  'local target = api.nvim_get_current_tabpage() vim.cmd("tabnew") api.nvim_get_mode = function() return {mode="c"} end',
+  'assert(result == "normal") assert(#api.nvim_list_tabpages() == 2)');
+
+async function embedded(t) {
+  const child = require('node:child_process').spawn('nvim', ['--embed', '--clean', '-n', '-i', 'NONE']);
+  t.after(() => child.kill());
+  const nvim = require('neovim').attach({ proc: child });
+  await nvim.uiAttach(80, 24, { ext_linegrid: true, ext_messages: true, ext_cmdline: true });
+  const { handlers } = workspace(nvim);
+  const lua = source => nvim.executeLua('local api = vim.api ' + source, []);
+  const state = () => lua('return {api.nvim_get_current_tabpage(), api.nvim_get_current_win(), vim.fn.getcmdline(), vim.fn.getcmdpos(), vim.fn.mode(), vim.fn.getcmdtype(), api.nvim_get_current_line()}');
+  async function waitMode(mode) {
+    for (let i = 0; i < 100; i++) {
+      if ((await state())[4] === mode) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail('Neovim did not reach mode ' + mode);
+  }
+  const enterNormal = () => handlers['neovim:api:call']('nvim_feedkeys', ['\x1c\x0e', 'n', false]);
+  return { nvim, enterNormal, action: handlers['neovim:input:send'], lua, state, waitMode };
+}
+
+for (const key of [':', '/', 'n', 'N']) {
+  test('embedded Neovim handles ' + key + ' from insert in the pointed split without changing text', async t => {
+    const { action, nvim, lua, state, waitMode } = await embedded(t);
+    const target = await lua('local win = api.nvim_get_current_win() vim.cmd("split") return win');
+    await nvim.input('iedited');
+    await waitMode('i');
+    const before = await state();
+    assert.notEqual(before[1], target);
+    assert.equal(before[6], 'edited');
+    assert.equal(await lua('return vim.fn.getreg("/")'), '');
+    assert.equal(await action(key, target), 'editor');
+    const command = key === ':' || key === '/';
+    await waitMode(command ? 'c' : 'n');
+    const after = await state();
+    assert.equal(after[1], target);
+    assert.equal(after[2], '');
+    assert.equal(after[5], command ? key : '');
+    assert.equal(after[6], 'edited');
+  });
+}
+
+for (const [keys, mode] of [['iedited', 'i'], ['v', 'v'], ['R', 'R'], [':quit!', 'c'], ['/xyz', 'c'], ['?', 'c'], ['d', 'no']]) {
+  test('returning to Envim cancels ' + keys + ' in embedded Neovim', async t => {
+    const { action, enterNormal, nvim, state, waitMode, lua } = await embedded(t);
+    await nvim.input(keys);
+    if (mode === 'no') assert.equal(await lua('return api.nvim_get_mode().mode'), mode);
+    else await waitMode(mode);
+    const before = await state();
+    await enterNormal();
+    await waitMode('n');
+    const after = await state();
+    assert.equal(after[2], '');
+    assert.equal(after[6], before[6]);
+    assert.equal(await action(':', after[1]), 'editor');
+    await waitMode('c');
+    assert.equal((await state())[2], '');
+  });
+}
+
+test('only a manually typed Ctrl-backslash triggers the terminal mapping', async t => {
+  const { enterNormal, nvim, lua, waitMode } = await embedded(t);
+  await lua("vim.g.toggles = 0; vim.keymap.set({'n', 'i'}, string.char(28), function() vim.g.toggles = vim.g.toggles + 1 end)");
+  await nvim.input('i');
+  await waitMode('i');
+  await enterNormal();
+  await waitMode('n');
+  assert.equal(await lua('return vim.g.toggles'), 0);
+  await nvim.input('<C-\\>');
+  assert.equal(await lua('return vim.g.toggles'), 1);
+});
+
+test('cancelling a search permits tab selection and a fresh command', async t => {
+  const { action, enterNormal, nvim, state, lua, waitMode } = await embedded(t);
+  const tab = await lua('local tab = api.nvim_get_current_tabpage() vim.cmd("tabnew") return tab');
+  await nvim.input('/xyz<Left>');
+  await waitMode('c');
+  await enterNormal();
+  await waitMode('n');
+  await action('select', 0, tab);
+  const [selected, win] = await state();
+  assert.equal(selected, tab);
+  assert.equal(await action(':', win), 'editor');
+  await waitMode('c');
+  assert.equal((await state())[2], '');
+});
 
 function workspace(nvim = {}, setting) {
   const order = [], shared = [];

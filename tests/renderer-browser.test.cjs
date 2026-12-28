@@ -1,6 +1,63 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { screen } = require('./fixtures/screen.cjs');
+const { EventEmitter } = require('node:events');
+const { load, normalKeys, harness } = require('./fixtures/normal-harness.cjs');
+
+function pageKeys() {
+  const contents = Object.assign(new EventEmitter(), { id: 1, setWindowOpenHandler() {} });
+  const calls = [];
+  const { BrowserPage } = load('browser/main/page.ts', {
+    'envim/navigation/common/normalkeys': normalKeys, electron: {}, dns: {}, 'envim/shared/common/schema': {},
+    'envim/shared/main/window': { AppWindow: { win: { webContents: { focus: () => calls.push('focus') } } } },
+    'envim/shared/main/emit': { Emit: { on() {} } }, 'envim/browser/main/tools/dialogs': { Dialogs: { track() {} } },
+  });
+  new BrowserPage(contents, () => {}, () => {}, () => calls.push('normal'));
+  return options => {
+    calls.length = 0;
+    contents.emit('before-input-event', { preventDefault: () => calls.push('consume') },
+      { type: 'keyDown', key: ';', code: 'Semicolon', control: true, ...options });
+    return calls;
+  };
+}
+
+test('web Escape and Ctrl+[ are local to the page', () => {
+  const press = pageKeys();
+  assert.deepEqual(press({ key: 'Escape', control: false }), []);
+  assert.deepEqual(press({ key: '[', code: 'BracketLeft' }), []);
+});
+test('web return focuses the app once even without a composition flag', () => {
+  const press = pageKeys();
+  assert.deepEqual(press(), ['consume', 'focus', 'normal']);
+  assert.deepEqual(press({ type: 'keyUp' }), ['consume']);
+});
+test('web IME and subsequent repeat never move focus', () => {
+  const press = pageKeys();
+  assert.deepEqual(press({ isComposing: true }), []);
+  assert.deepEqual(press({ key: 'Process' }), []);
+  assert.deepEqual(press({ isAutoRepeat: true }), ['consume']);
+});
+test('web layout fallback leaves Ctrl+M alone', () => {
+  const press = pageKeys();
+  assert.deepEqual(press({ key: 'm' }), []);
+  assert.deepEqual(press({ key: 'Unidentified' }), ['consume', 'focus', 'normal']);
+});
+test('shared page only starts a pick with lowercase v', t => {
+  const h = harness(t);
+  h.render(true);
+  h.press('l');
+  h.press('V');
+  assert.equal(h.mode.picking, false);
+  h.press('v');
+  assert.equal(h.mode.picking, true);
+});
+test('owned page cannot be closed through normal q', t => {
+  const h = harness(t);
+  h.render(false, undefined, true);
+  h.press('l');
+  h.press('q');
+  assert.equal(h.sent.length, 0);
+});
 
 const engines = [{ name: 'Search', uri: 'https://find.test/?q=${query}', selected: true }, { name: 'Wiki', uri: 'https://wiki.test/', selected: false }];
 

@@ -1,5 +1,5 @@
 import { appEvents, navigationEvents, type IPageHints } from "envim/shared/common/events";
-import { normalShortcut, scrollDelta } from "envim/navigation/common/normalkeys";
+import { normalInputState, normalShortcut, scrollDelta } from "envim/navigation/common/normalkeys";
 import { dispatchDomEvent, onDomEvent } from "envim/shared/renderer/domevent";
 
 const alphabet = "asdfghjklqwertyuiopzxcvbnm";
@@ -240,13 +240,14 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
     }
   }
 
+  const input = normalInputState();
   function onKeyDown(event: KeyboardEvent) {
-    if (event.isComposing) return;
-    if (normalShortcut(event)) {
-      if ((event.target as HTMLElement).dataset?.cmdline) return;
+    if (input.protected(event)) return;
+    const shortcut = normalShortcut(event);
+    if (shortcut) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!event.repeat) {
+      if (shortcut === "normal") {
         stop();
         dropdowns().reverse().forEach(closeMenu);
         enterNormal?.();
@@ -339,6 +340,10 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
   }
 
   const releases = [onDomEvent(document, appEvents.dom.dialogChanged, stop), onDomEvent(document, navigationEvents.dom.hintRequested, start)];
+  window.addEventListener("compositionstart", input.start, true);
+  window.addEventListener("compositionend", input.end, true);
+  window.addEventListener("blur", input.reset, true);
+  window.addEventListener("keyup", input.release, true);
   window.addEventListener("keydown", onKeyDown, true);
   window.addEventListener("pointerdown", stop, true);
   window.addEventListener("resize", stop);
@@ -349,6 +354,10 @@ export function installUiHints({ enterNormal, click = async () => {} }: Host = {
     dispose() {
       stop();
       releases.forEach(release => release());
+      window.removeEventListener("compositionstart", input.start, true);
+      window.removeEventListener("compositionend", input.end, true);
+      window.removeEventListener("blur", input.reset, true);
+      window.removeEventListener("keyup", input.release, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", stop, true);
       window.removeEventListener("resize", stop);

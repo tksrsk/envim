@@ -50,6 +50,7 @@ export interface IHighlight {
 }
 
 export interface ITab {
+  tabId: number;
   name: string;
   buffer: number;
   active: boolean;

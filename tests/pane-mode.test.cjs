@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const { load } = require('./fixtures/normal-harness.cjs');
+const { load, harness } = require('./fixtures/normal-harness.cjs');
 
 test('the pane under the normal mode cursor is green; input mode, dialogs and a focused page are not', t => {
   const { window } = new JSDOM('<body></body>');
@@ -31,6 +31,7 @@ test('the pane under the normal mode cursor is green; input mode, dialogs and a 
   const root = createRoot(document.createElement('div'));
   t.after(async () => {
     root.unmount();
+    await new Promise(resolve => setImmediate(resolve));
     await new Promise(resolve => setTimeout(resolve, 10));
     window.close();
     delete global.window;
@@ -53,4 +54,41 @@ test('the pane under the normal mode cursor is green; input mode, dialogs and a 
   flushSync(() => root.render(React.createElement(Probe, { disabled: false })));
   assert.equal(mode, undefined);
   assert.equal(render({}), 'green');
+});
+
+test('q closes the pointed window’s tab once and returns to normal', async t => {
+  const ui = harness(t, 10000);
+  ui.render(false);
+  ui.press('q');
+  assert.ok(ui.press('q', { repeat: true }).defaultPrevented);
+  await ui.settle();
+  ui.press('q', { repeat: true });
+  assert.deepEqual(ui.sent, [['neovim:input:send', 'q', 1000, undefined]]);
+  assert.ok(document.activeElement === ui.input.current);
+});
+
+test('a pending confirmation receives input and prevents another close', async t => {
+  const ui = harness(t, 10000);
+  let resolve;
+  ui.replies.normalAction = new Promise(done => { resolve = done; });
+  ui.render(false);
+  ui.press('q');
+  assert.ok(document.activeElement === ui.editor);
+  assert.ok(!ui.press('c').defaultPrevented);
+  ui.input.current.focus();
+  ui.press('q');
+  resolve('normal');
+  await ui.settle();
+  assert.equal(ui.sent.length, 1);
+  assert.ok(document.activeElement === ui.input.current);
+});
+
+test('q does not cancel an ACP conversation', t => {
+  const ui = harness(t);
+  const panel = document.body.appendChild(document.createElement('div'));
+  ui.layers.acp = { panel, cancel: () => assert.fail('unexpected cancellation') };
+  document.elementFromPoint = () => panel;
+  ui.render(false);
+  ui.press('q');
+  assert.deepEqual(ui.sent, []);
 });

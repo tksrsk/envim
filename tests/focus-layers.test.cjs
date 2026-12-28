@@ -5,6 +5,22 @@ const ts = require('typescript');
 const fs = require('node:fs');
 const Module = require('node:module');
 
+test('IME completion while holding Ctrl+; requires a fresh press before normal mode', t => {
+  const ui = require('./fixtures/normal-harness.cjs').harness(t);
+  ui.installHints();
+  ui.render(false);
+  ui.editor.focus();
+  const options = { ctrlKey: true, code: 'Semicolon' };
+  ui.editor.dispatchEvent(new window.Event('compositionstart'));
+  ui.press(';', options);
+  ui.editor.dispatchEvent(new window.Event('compositionend'));
+  ui.press(';', { ...options, repeat: true });
+  assert.ok(document.activeElement === ui.editor);
+  ui.editor.dispatchEvent(new window.KeyboardEvent('keyup', { ...options, bubbles: true }));
+  ui.press(';', options);
+  assert.ok(document.activeElement === ui.input.current);
+});
+
 test('normal mode tracks the primary layer and receives focus after blur or unmount', async t => {
   const { window } = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
   for (const key of ['window', 'document', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLButtonElement', 'getComputedStyle']) global[key] = window[key];

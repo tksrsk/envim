@@ -319,10 +319,10 @@ export class NeovimRpc {
       const { tab, name } = tabs[i];
       const buffer = await tab.window.buffer.catch(() => null);
 
-      if (buffer?.data) {
+      if (buffer?.data && tab.data) {
         const active = ctab.data === tab.data;
 
-        next.tabs.push({ name: decodeURIComponent(name), buffer: +buffer.data, active });
+        next.tabs.push({ tabId: +tab.data, name: decodeURIComponent(name), buffer: +buffer.data, active });
       }
     }
 

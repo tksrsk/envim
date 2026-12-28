@@ -14,7 +14,9 @@ export const neovimEvents = {
     apiCall: workspaceRequest<[name: string, args: unknown[]], unknown>("neovim:api:call"),
     commandRun: workspaceRequest<[command: string], unknown>("neovim:command:run"),
     functionCall: workspaceRequest<[name: string, args?: unknown[]], unknown>("neovim:function:call"),
-    inputSend: workspaceRequest<[input: string], unknown>("neovim:input:send"),
+    inputSend: workspaceRequest<[input: string] | [key: "select", windowId: 0, tabId: number]
+      | [key: ":" | "/" | "n" | "N" | "q", windowId: number, tabId?: number],
+      number | "editor" | "normal">("neovim:input:send"),
     mouseSend: workspaceRequest<[gid: number, button: string, action: string, modifier: string, row: number, col: number], unknown>("neovim:mouse:send"),
     uiAttach: workspaceRequest<[width: number, height: number, options: ISetting["options"]]>("neovim:ui:attach"),
     optionSet: workspaceRequest<[name: string, value: boolean], unknown>("neovim:option:set"),

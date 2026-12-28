@@ -14,10 +14,9 @@ export class BrowserPage {
   private devtoolWindow?: Electron.BrowserWindow;
   private login?: Function;
   private readonly id: number;
-  private bypass = false;
 
   constructor(private webContents: Electron.WebContents, private readonly openTab: (url: string) => void,
-    openPopup: (details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse, private readonly onFocusNormal: () => void, private readonly owned: () => boolean) {
+    openPopup: (details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse, private readonly onFocusNormal: () => void) {
     this.id = webContents.id;
     Dialogs.track(webContents);
     webContents.setWindowOpenHandler(openPopup);
@@ -33,9 +32,7 @@ export class BrowserPage {
   }
 
   sendEscape() {
-    this.bypass = true;
     this.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
-    this.bypass = false;
   }
 
   openDevtools() {
@@ -120,14 +117,13 @@ export class BrowserPage {
   }
 
   private onInput = (e: Electron.Event, input: Electron.Input) => {
-    if (input.isComposing) return;
-    const escape = !input.shift && !input.alt && !input.meta &&
-      (input.control ? input.code === "BracketLeft" : input.key === "Escape");
-    if (escape ? this.bypass || this.owned() : !normalShortcut({
+    const shortcut = normalShortcut({
       key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, metaKey: input.meta,
-    })) return;
+      isComposing: input.isComposing, repeat: input.isAutoRepeat,
+    });
+    if (!shortcut) return;
     e.preventDefault();
-    if (input.type !== "keyDown" || input.isAutoRepeat) return;
+    if (input.type !== "keyDown" || shortcut === "held") return;
     AppWindow.win?.webContents.focus();
     this.onFocusNormal();
   }

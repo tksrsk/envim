@@ -8,7 +8,7 @@ The implementation is `navigation/renderer/normalmode.tsx`, with the keys in `na
 
 Cmd is treated like Ctrl, except for `Ctrl+;`. Keys with Alt and keys typed into an IME are left alone. Unmapped keys are
 swallowed, except Ctrl / Cmd shortcuts, which stay with the application. Holding a key does not repeat
-`Enter`, `f`, `v` `V` and `y` `Y`.
+`Enter`, `f`, `q`, `v` `V` or `y` `Y`. Release the key before using it again.
 
 | Keys | Action |
 |---|---|
@@ -22,18 +22,19 @@ swallowed, except Ctrl / Cmd shortcuts, which stay with the application. Holding
 | `g` `G` | top / bottom |
 | `Escape` | see below |
 | `/`, `n` `N` | search, next / previous |
-| `q` | close the tab, or cancel the agent prompt |
-| `:` | address bar |
+| `q` | close the tab under the cursor |
+| `:` | Neovim command line or browser address bar |
 | `-` `+` | zoom |
 | `C-o` `C-i`, `C-r` | back, forward, reload |
-| `v` `V` | select a range of the page, `V` over its full width; on a tab shared with the current agent session, pick an element |
+| `v` `V` | select a rectangle or full-width range on a regular page. Use only `v` to pick an element shared with the current agent session |
 | `y` | copy the selected range as an image |
 | `Y` | copy the visible page as an image, while no range is selected |
 
 ## Panes
 
-The pane is the one under the cursor: an open dialog first, then the agent panel, the browser page,
-a Neovim window, and the rest of the application.
+An open dialog confines actions to its contents. Otherwise the cursor determines the target.
+For `q`, check tab headings first. The remaining targets are the agent panel, a browser page,
+a Neovim window and the rest of the application, in that order.
 
 | Action | Neovim | page | agent tab | agent panel | other | dialog |
 |---|---|---|---|---|---|---|
@@ -41,9 +42,11 @@ a Neovim window, and the rest of the application.
 | `Enter` | click | click and stay in the page | confirm the pick | click | click | click inside the dialog |
 | scroll, `g` `G` | the window | the page | - | under the cursor, else the conversation | under the cursor | inside the dialog |
 | `Escape` | - | cancel the range, else send Escape to the page and stop loading or searching | cancel picking | clear search | - | close (native) |
-| search, `q` | - | yes | - | yes | - | - |
-| address, zoom, back, forward, reload | - | yes | - | - | - | - |
-| `v` `V` | - | select a range | shared with this session | - | - | - |
+| `/` `n` `N` | Neovim search | page search | - | conversation search | - | - |
+| `q` | close tab | close tab | - | - | closable tab heading only | - |
+| `:` | command line | address bar | - | - | - | - |
+| zoom, back, forward, reload | - | yes | - | - | - | - |
+| `v` `V` | - | select a range | `v` only, shared with this session | - | - | - |
 | `y` | - | copy the range | - | - | - | - |
 | `Y` | - | copy the page | copy the page | - | - | - |
 
@@ -69,10 +72,39 @@ Neovim window. Anything else, including buttons and checkboxes, returns to norma
 
 ## Ctrl+;
 
-It returns to normal mode from everywhere: from a field, from Neovim and from a page. Hints and menus that are open
-are closed. While Neovim's command line is open, the key goes to Neovim; otherwise Neovim cannot use it.
+Use `Ctrl+;` to return to Envim from a field, Neovim (including its command line), or an ordinary web page.
+It closes hints and menus. In Envim normal mode it keeps you there. Within a dialog it stays in the dialog.
+Regular pages now receive `Escape` and `Ctrl+[` so sites can handle those keys. Agent-owned pages retain their input restrictions.
 
-In a page that is not shared with an agent, `Escape` and `C-[` also return to normal mode.
+Press Ctrl alone with the character `;` as on US and Japanese layouts. If the character is missing or
+`Unidentified`, Envim accepts the physical `Semicolon` key. A different character at that position
+keeps its meaning, including `Ctrl+M` on French AZERTY. Layouts that need Shift for `;` (such as German)
+may have no matching shortcut. OS shortcuts may also intercept it. During IME composition, finish or
+cancel the conversion, release the key and press again. Envim reserves this fixed shortcut even if
+a site or a custom Neovim mapping also uses it.
+
+## Neovim input and search
+
+Returning to Envim normal mode also puts Neovim in Normal mode. This ends Insert, Replace or
+Visual mode and cancels unfinished commands and searches. Text already entered in the buffer stays.
+Select the editor again with `Enter` or a window hint. With no pending prompt, `:` or `/` in an editor window
+leaves Insert mode and starts a command or search there. `n` and `N` also leave Insert mode and use
+Neovim's last search direction or its reverse. Neovim keeps the keyboard even when there is no search
+history or no match. Use `Ctrl+;` to return.
+
+Moving focus from Neovim to an Envim control also ends input. Browser and agent searches
+use their own fields and matches independently.
+
+## Closing a tab
+
+Press `q` over the page, an editor split, or any part of a tab heading with a close button.
+An inactive heading targets that tab directly. A split targets its entire Neovim tab.
+Tab identities survive reordering. If the target disappears, no other tab takes its place.
+The last Neovim tab stays open. A group heading represents multiple tabs and agent-owned tabs are
+protected, so neither has a close button. Use **Cancel** in the agent panel to interrupt a prompt.
+
+Neovim uses `confirm tabclose`. Answer any save prompt in Neovim. After closing or cancelling,
+the keyboard returns to Envim. Holding `q` cannot close the next tab.
 
 ## Hints
 

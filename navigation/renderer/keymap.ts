@@ -10,7 +10,7 @@ const modified: Record<string, Action> = {
   h: "scroll", j: "scroll", k: "scroll", l: "scroll", u: "scroll", d: "scroll",
   o: "history", i: "history", r: "reload",
 };
-const once: Action[] = ["click", "hints", "pick", "copy"];
+const once: Action[] = ["click", "hints", "pick", "copy", "close"];
 
 export function keyAction({ key, ctrlKey, metaKey, repeat }: KeyboardEvent): Action | null | undefined {
   const map = ctrlKey || metaKey ? modified : plain;

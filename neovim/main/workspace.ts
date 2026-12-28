@@ -31,6 +31,7 @@ export class Workspace {
   public readonly mcpGateway: McpGateway;
   public readonly rpc: NeovimRpc;
   public cwd = "";
+  private disposed = false;
 
   constructor(
     public readonly nvim: NeovimClient,
@@ -89,8 +90,45 @@ export class Workspace {
     return this.nvim.request("nvim_exec_lua", [`return ${name}(...)`, args]);
   }
 
-  private onNeovimInputSend = (input: string) => {
+  private onNeovimInputSend = (input: string, windowId?: number, tabId?: number) => {
+    if (this.disposed) return "normal" as const;
+    if (windowId !== undefined) return this.onNormalAction(input, windowId, tabId);
     return this.nvim.input(input);
+  }
+
+  // Check and act in a single Neovim turn. Tab numbers and buffer names can
+  // change between redraws.
+  private onNormalAction = async (key: string, windowId: number, tabId?: number) => {
+    if (![":", "/", "n", "N", "q", "select"].includes(key)) return "normal" as const;
+    const target = tabId ?? windowId;
+    if (!Number.isSafeInteger(target) || target <= 0) return "normal" as const;
+    if (tabId !== undefined && key !== "q" && key !== "select") return "normal" as const;
+    const result = await this.nvim.request("nvim_exec_lua", [`
+      local key, target, heading = ...
+      local api = vim.api
+      local mode = api.nvim_get_mode().mode
+      -- Closing another tab could prompt or run an autocmd during cmdline input.
+      if mode:sub(1, 1) == "c" then return "normal" end
+      if not heading and not api.nvim_win_is_valid(target) then return "normal" end
+      local tab = heading and target or api.nvim_win_get_tabpage(target)
+      if not api.nvim_tabpage_is_valid(tab) then return "normal" end
+      if key == "select" then
+        api.nvim_set_current_tabpage(tab)
+        return "normal"
+      end
+      if key == "q" then
+        if #api.nvim_list_tabpages() > 1 then
+          vim.cmd("confirm tabclose " .. api.nvim_tabpage_get_number(tab))
+        end
+        return "normal"
+      end
+      api.nvim_set_current_win(target)
+      if api.nvim_get_current_win() ~= target then return "normal" end
+      local prefix = mode == "n" and "" or string.char(27)
+      api.nvim_feedkeys(prefix .. key, "ni", false)
+      return "editor"
+    `, [key, target, tabId !== undefined]]);
+    return !this.disposed && result === "editor" ? "editor" as const : "normal" as const;
   }
 
   private onNeovimLuaLoad = (path: string) => {
@@ -128,6 +166,7 @@ export class Workspace {
   }
 
   dispose() {
+    this.disposed = true;
     this.emit.dispose();
     browserScopes.release(this.id);
     this.mcpGateway.dispose();

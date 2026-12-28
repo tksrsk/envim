@@ -39,6 +39,7 @@ export function InputComponent({ input }: { input: React.RefObject<HTMLInputElem
   const { active } = useFocus();
   const focused = active === input.current;
   const restore = React.useRef<HTMLElement | null>(null);
+  const cmdline = ["c", "ci", "cr"].includes(mode?.short_name ?? "");
 
   React.useEffect(() => {
     emit.on(neovimEvents.notice.cursorMoved, onNeovimCursorMoved);
@@ -57,17 +58,18 @@ export function InputComponent({ input }: { input: React.RefObject<HTMLInputElem
   }, [busy]);
 
   React.useEffect(() => {
-    if (mode) {
-      setState(state => ({ ...state, cursor: { ...state.cursor, shape: mode.cursor_shape }}));
-      if (mode.short_name === "c") {
-        document.activeElement !== input.current && (restore.current = document.activeElement as HTMLElement | null);
-        input.current?.focus();
-      } else if (restore.current) {
-        restore.current.focus();
-        restore.current = null;
-      }
+    if (mode) setState(state => ({ ...state, cursor: { ...state.cursor, shape: mode.cursor_shape }}));
+  }, [mode?.cursor_shape]);
+
+  React.useEffect(() => {
+    if (cmdline) {
+      if (document.activeElement !== input.current) restore.current = document.activeElement as HTMLElement | null;
+      input.current?.focus();
+    } else if (restore.current) {
+      if (document.activeElement === input.current) restore.current.focus();
+      restore.current = null;
     }
-  }, [mode]);
+  }, [cmdline]);
 
   function makeStyle() {
     const cursor = state.cursor;
@@ -109,8 +111,13 @@ export function InputComponent({ input }: { input: React.RefObject<HTMLInputElem
 
   return (
     <div className="animate fade-in envim-input" data-shadow={(!state.busy && focused && state.cursor.shape === "block") || undefined} style={makeStyle()}>
-      <input type="text" style={styles.input} ref={input} tabIndex={-1}
-        data-cmdline={mode?.short_name === "c" || undefined}
+      <input type="text" style={styles.input} ref={input} tabIndex={-1} data-testid="neovim-input"
+        onBlur={event => {
+          // Send CTRL-\ CTRL-N without invoking mappings such as ToggleTerm.
+          if (event.relatedTarget || document.hasFocus()) {
+            void emit.send(neovimEvents.request.apiCall, "nvim_feedkeys", ["\x1c\x0e", "n", false]);
+          }
+        }}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
       />

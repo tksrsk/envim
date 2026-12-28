@@ -18,6 +18,12 @@ export function NeovimTablineComponent({ onFocusEditor }: { onFocusEditor: () =>
   const { active, emit } = useNeovimWorkspace();
   const { tabSlot, menuSlot, updateApp } = useApp();
   const [cwd, setCwd] = React.useState("");
+  const cmdline = ["c", "ci", "cr"].includes(mode?.short_name ?? "");
+  function selectTab(event: React.MouseEvent, tabId: number) {
+    event.stopPropagation();
+    event.preventDefault();
+    void emit.send(neovimEvents.request.inputSend, "select", 0, tabId);
+  }
 
   React.useEffect(() => {
     emit.on(neovimEvents.notice.cwdChanged, setCwd);
@@ -32,6 +38,7 @@ export function NeovimTablineComponent({ onFocusEditor }: { onFocusEditor: () =>
     e?.stopPropagation();
     e?.preventDefault();
 
+    if (cmdline) return;
     emit.send(neovimEvents.request.commandRun, command);
   }
 
@@ -60,7 +67,7 @@ export function NeovimTablineComponent({ onFocusEditor }: { onFocusEditor: () =>
         </Submenu>
       ) : (
         <Item key={i} disabled={!(menu.mappings[sname]?.enabled && menu.mappings[sname]?.rhs)} onClick={(event: React.MouseEvent) => {
-          onFocusEditor();
+          if (!cmdline) onFocusEditor();
           runCommand(event, `emenu ${command.join(".")}`);
         }}>{ menu.name }</Item>
       );
@@ -71,8 +78,8 @@ export function NeovimTablineComponent({ onFocusEditor }: { onFocusEditor: () =>
     const icon = icons.find(icon => tab.name.match(icon.match))!;
 
     return {
-      key: i, color: icon.color, active: tab.active, title: tab.name, font: icon.font, text: tab.name.replace(/.*\//, "…/"),
-      onClick: (event: React.MouseEvent) => runCommand(event, `tabnext ${i + 1}`),
+      key: tab.tabId, tabId: tab.tabId, color: icon.color, active: tab.active, title: tab.name, font: icon.font, text: tab.name.replace(/.*\//, "…/"),
+      onClick: (event: React.MouseEvent) => selectTab(event, tab.tabId),
       onClose: tabs.length > 1 ? (event: React.MouseEvent) => runCommand(event, `confirm tabclose ${i + 1}`) : undefined,
     };
   }) : [];
