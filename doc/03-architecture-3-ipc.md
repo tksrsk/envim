@@ -66,7 +66,7 @@ Emit.send(appEvents.request.themeSet, "dark");
 | lua | Neovim → main |
 
 - **Range:** a `workspace` event belongs to one Neovim workspace. `WorkspaceEmit` puts the id of the workspace before the name. A `global` event belongs to the application.
-- **Id:** events of one tab, grid or MCP server end with its id (`:<id>`), added with `withId`.
+- **Id:** events of one tab or grid end with its id (`:<id>`), added with `withId`.
 - `internal` events are registered like requests, so the renderer could technically call them by name. The types refuse it.
 
 To add an event, add a definition, and a handler named `on<Scope><Domain><Action>`. `tests/event-names.test.cjs` checks the names, and that nothing uses a bare string.
@@ -106,13 +106,6 @@ The arguments and answers are in the definitions.
 | notice | workspace | `acp:status:changed`, `acp:session:updated`, `acp:message:added`, `acp:message:replaced`, `acp:message:cleared`, `acp:file:added` |
 | local | workspace | `acp:prompt-form:requested`, `acp:prompt-form:reply`, `acp:setting:reply` |
 
-### mcp
-
-| Kind | Range | Events |
-|---|---|---|
-| request | workspace | `mcp:resource:read:<id>`, `mcp:resource-template:list:<id>`, `mcp:resource:list:<id>`, `mcp:tool:call:<id>` |
-| notice | workspace | `mcp:tool:changed`, `mcp:resource:changed`, `mcp:app:rendered` |
-
 ### browser
 
 | Kind | Range | Events |
@@ -120,7 +113,7 @@ The arguments and answers are in the definitions.
 | request | global | `browser:tab:open`, `browser:tab:select`, `browser:tab:close`, `browser:tab:move`, `browser:tab:control`, `browser:group:move`, `browser:group:merge`, `browser:bounds:update`, `browser:device:list`, `browser:snapshot:take`, `browser:share:toggle`, `browser:login:reply:<id>`, `browser:certificate:reply:<id>`, `browser:password:list`, `browser:password:fill`, `browser:password:edit`, `browser:password:reply` |
 | notice | global | `browser:surface:revealed`, `browser:password:changed`, `browser:focus:released:<id>`, `browser:element:picked:<id>`, `browser:search:matched:<id>`, `browser:password-menu:requested:<id>` |
 | local | global | `browser:engine:reply` |
-| page | - | `browser:page:call`, `browser:page:replied`, `browser:pick:changed`, `browser:password:submitted`, `browser:password-field:changed`, `browser:password-mark:clicked`, `browser:password:filled` |
+| page | - | `browser:page:call`, `browser:page:replied`, `browser:app:messaged`, `browser:pick:changed`, `browser:password:submitted`, `browser:password-field:changed`, `browser:password-mark:clicked`, `browser:password:filled` |
 
 ### navigation
 
@@ -148,6 +141,12 @@ Sent by the files in `lua/`:
 1. `neovim/renderer/input.tsx` sends `neovim:input:send` of its workspace.
 2. `neovim/main/workspace.ts` passes the input to Neovim.
 3. Neovim answers with redraw events. `neovim/main/rpc.ts` turns them into `neovim:grid:flushed:<id>` and the other notices.
+
+### An MCP app sends a message
+
+1. The app runs in a sandboxed frame of a browser tab. `browser/preload/appframe.ts` passes what it posts to main with `browser:app:messaged`.
+2. `mcp/main/apptab.ts` shares `acp:prompt:send` for the session that called the tool of the app.
+3. The app gets the answer with `browser:page:call`.
 
 ## Design Notes / Caveats
 
@@ -204,8 +203,6 @@ The names before the code was divided by feature, and the ones that replaced the
 | `acp:exited` | `acp:agent:exited` |
 | `acp:terminal:output` | `acp:terminal:received` |
 | `acp:terminal:exit` | `acp:terminal:exited` |
-| `mcp:resource:templates:list:<id>` | `mcp:resource-template:list:<id>` |
-| `mcp:resources:list:<id>` | `mcp:resource:list:<id>` |
 | `app:resize` | `app:window:resized` |
 | `app:setting` | `app:setting:changed` |
 | `app:state` | `app:state:changed` |
@@ -222,9 +219,6 @@ The names before the code was divided by feature, and the ones that replaced the
 | `acp:message:replace` | `acp:message:replaced` |
 | `acp:messages:reset` | `acp:message:cleared` |
 | `acp:file:add` | `acp:file:added` |
-| `mcp:tools:changed` | `mcp:tool:changed` |
-| `mcp:resources:changed` | `mcp:resource:changed` |
-| `mcp:render` | `mcp:app:rendered` |
 | `neovim:cwd` (to the renderer) | `neovim:cwd:changed` |
 | `neovim:ui:highlight:set` | `neovim:highlight:changed` |
 | `neovim:ui:window:position` | `neovim:window:updated` |
@@ -274,4 +268,4 @@ The names before the code was divided by feature, and the ones that replaced the
 | `envim:dialog-change` | `app:dialog:changed` |
 | `envim:menu-layout` | `app:menu:changed` |
 
-`console:log` was removed without a replacement. These names did not change: `browser:tab:move`, `browser:bounds:update`, `browser:share:toggle`, `browser:password:fill`, `browser:password:edit`, `neovim:ui:attach`, `acp:agent:start`, `acp:agent:stop`, `acp:auth:authenticate`, `acp:auth:logout`, `acp:follow:toggle`, `acp:background:cancel`, `acp:prompt:send`, `acp:prompt:cancel`, `acp:quota:refresh`, `acp:session:create`, `acp:session:switch`, `mcp:resource:read:<id>`, `mcp:tool:call:<id>`, `acp:status:changed`, `acp:message:added`. The Lua names did not change either.
+`console:log` was removed without a replacement, and so were the events of MCP apps when these moved to browser tabs. These names did not change: `browser:tab:move`, `browser:bounds:update`, `browser:share:toggle`, `browser:password:fill`, `browser:password:edit`, `neovim:ui:attach`, `acp:agent:start`, `acp:agent:stop`, `acp:auth:authenticate`, `acp:auth:logout`, `acp:follow:toggle`, `acp:background:cancel`, `acp:prompt:send`, `acp:prompt:cancel`, `acp:quota:refresh`, `acp:session:create`, `acp:session:switch`, `acp:status:changed`, `acp:message:added`. The Lua names did not change either.

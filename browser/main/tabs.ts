@@ -358,7 +358,8 @@ class BrowserTabs {
       this.publish();
       return page;
     } catch (error) {
-      if (!page.isDestroyed()) page.close();
+      if (page.isDestroyed()) throw new DOMException("The tab was closed.", "AbortError");
+      page.close();
       throw error;
     }
   }

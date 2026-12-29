@@ -296,6 +296,33 @@ test('v2: a prompt while the agent answers is passed on', async () => {
   assert.deepEqual(load.notified, []);
 });
 
+test('v1: only the current session takes a prompt, loaded or not', async () => {
+  const h = setupPrompt(1);
+  await h.run('acp:agent:start', agent);
+  await h.run('acp:session:create');
+  assert.equal(await h.handlers['acp:prompt:send']('saved', 'hello'), false);
+  await h.run('acp:session:switch', 'saved');
+  assert.equal(h.acp.sessions.new.loaded, true);
+  assert.equal(await h.handlers['acp:prompt:send']('new', 'hello'), false);
+  assert.deepEqual(load.notified, Array(2).fill(h.refusal('the session is no longer available')));
+
+  h.acp.sessions.saved.loaded = false;
+  assert.equal(await h.handlers['acp:prompt:send']('saved', 'hello'), true);
+  assert.deepEqual(h.prompts, [['saved', 'hello']]);
+});
+
+test('v2: every loaded session takes a prompt, and no other', async () => {
+  const h = setupPrompt(2);
+  await h.run('acp:agent:start', agent);
+  await h.run('acp:session:create');
+  assert.equal(await h.handlers['acp:prompt:send']('saved', 'hello'), false);
+  assert.deepEqual(load.notified, [h.refusal('the session is no longer available')]);
+  h.acp.sessions.saved.loaded = true;
+  assert.equal(await h.handlers['acp:prompt:send']('saved', 'hello'), true);
+  assert.equal(h.acp.state.sessionId, 'new');
+  assert.deepEqual(h.prompts, [['saved', 'hello']]);
+});
+
 test('v2: a notified authentication changes the status only when it was waited for', async () => {
   const h = setup(2, { auth: login });
   await h.run('acp:agent:start', agent);
@@ -328,7 +355,6 @@ test('the panel reads every status the same way', async t => {
     'shared/renderer/menu': { MenuComponent: Menu, SubMenuComponent: Menu, TreeMenuItemsComponent: none,
       MenuItemComponent: ({ children, leftSection }) => ui.React.createElement('div', { 'data-item': true }, leftSection, children) },
     'acp/renderer/message': { AgentIconComponent: none, MessageComponent: none, SessionPlanEntriesComponent: none, planProgress: () => ({ entries: [], completed: 0 }) },
-    'mcp/renderer/apps': { McpAppsComponent: none, useMcpApps: () => ({ apps: [] }) },
     'acp/renderer/elicitation': { ElicitationComponent: none },
     'acp/renderer/usage': { UsageButtonComponent: none, UsageDrawerComponent: none, hasUsage: () => false },
     '@agentclientprotocol/sdk/unstable': {},

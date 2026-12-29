@@ -19,7 +19,6 @@ async function setup(t, { protocolVersion = 1, visible = true } = {}) {
     'navigation/renderer/panemode': { usePaneMode: none },
     'shared/renderer/menu': { trackMenu: () => () => {}, MenuComponent: Menu, SubMenuComponent: Menu, TreeMenuItemsComponent: none, MenuItemComponent: none },
     'acp/renderer/message': { AgentIconComponent: none, MessageComponent: none, SessionPlanEntriesComponent: none, planProgress: () => ({ entries: [], completed: 0 }) },
-    'mcp/renderer/apps': { McpAppsComponent: none, useMcpApps: () => ({ apps: [] }) },
     'acp/renderer/elicitation': { ElicitationComponent: none },
     'acp/renderer/usage': { UsageButtonComponent: none, UsageDrawerComponent: none, hasUsage: () => false },
     '@agentclientprotocol/sdk/unstable': {},

@@ -21,7 +21,6 @@ const define = <K extends IEventKind, R extends IEventRange, Id extends boolean 
 export const request = define<"request", "global">();
 export const requestWithId = define<"request", "global", true>();
 export const workspaceRequest = define<"request", "workspace">();
-export const workspaceRequestWithId = define<"request", "workspace", true>();
 export const internal = define<"internal", "global">();
 export const workspaceInternal = define<"internal", "workspace">();
 export const notice = define<"notice", "global">();

@@ -100,7 +100,6 @@ test('the session menu of the agent panel closes on selection and stays pinned b
     'envim/shared/renderer/appcontext': { useApp: () => ({ setting: { acp: { customs: [], mcpServers: [] } }, acp: { visible: true, registry: [] }, updateApp() {} }) },
     'envim/shared/renderer/icons': { uiIcons: {} }, 'envim/shared/renderer/fuzzy': load('shared/renderer/fuzzy.ts'), 'envim/shared/renderer/menu': menu,
     'envim/acp/renderer/message': { AgentIconComponent: none, MessageComponent: none, SessionPlanEntriesComponent: none, planProgress: () => ({ entries: [], completed: 0 }) },
-    'envim/mcp/renderer/apps': { McpAppsComponent: none, useMcpApps: () => ({ apps: [] }) },
     'envim/acp/renderer/elicitation': { ElicitationComponent: none },
     'envim/acp/renderer/usage': { UsageButtonComponent: none, UsageDrawerComponent: none, hasUsage: () => false },
   };

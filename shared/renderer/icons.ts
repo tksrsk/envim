@@ -23,7 +23,6 @@ export const uiIcons = {
   connected: "",
   background: "󰔟",
   plan: "",
-  app: "󱘍",
 } as const;
 
 export const icons = [

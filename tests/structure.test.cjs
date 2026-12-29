@@ -95,7 +95,7 @@ test('no remote debugging port is opened, and every imported package is declared
 });
 
 test('the documents name only files and events that exist', () => {
-  const names = new Set(['app', 'neovim', 'acp', 'mcp', 'browser', 'navigation'].flatMap(scope =>
+  const names = new Set(['app', 'neovim', 'acp', 'browser', 'navigation'].flatMap(scope =>
     Object.values(events('envim/shared/common/events')[`${scope}Events`]).flatMap(kind => Object.values(kind))));
   const documents = fs.readdirSync(path.join(root, 'doc')).map(file => `doc/${file}`);
   assert.deepEqual(documents.filter(file => /key/.test(file)), ['doc/06-keybindings.md']);

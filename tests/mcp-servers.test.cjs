@@ -25,17 +25,20 @@ function setup() {
   }
   const load = project({ mocks: { '@modelcontextprotocol/client': { Client, StreamableHTTPClientTransport: class {
     constructor(url, options) { Object.assign(this, { url: url.href, options }); }
-  } } , 'shared/main/emit': {} }, real: ['crypto'] });
-  const sent = [], handlers = new Map();
-  const emit = { send: (...args) => sent.push(args), on: (name, handler) => handlers.set(name, handler), off: name => handlers.delete(name) };
-  const app = new (load('mcp/main/appservice').McpAppService)({ emit });
-  const registry = new (load('mcp/main/upstream').McpUpstreamRegistry)(app, emit);
-  return { registry, app, clients, sent, handlers, refuse: value => { fail = value; } };
+  } }, 'mcp/main/apptab': {}, 'browser/main/tabs': {}, 'browser/main/tools/scopes': {}, 'shared/main/state': {}, 'shared/main/emit': {} }, real: ['crypto'] });
+  const changed = [];
+  const app = new (load('mcp/main/appservice').McpAppService)({});
+  for (const name of ['onToolsChanged', 'onResourcesChanged']) {
+    const handler = app[name];
+    app[name] = id => { changed.push([name, id]); handler.call(app, id); };
+  }
+  const registry = new (load('mcp/main/upstream').McpUpstreamRegistry)(app);
+  return { registry, app, clients, changed, refuse: value => { fail = value; } };
 }
 const server = (name, headers = []) => ({ type: 'http', name, url: `http://${name}.test/`, headers });
 
 test('servers are connected once, reused, and closed when they are removed', async () => {
-  const { registry, clients, handlers } = setup();
+  const { registry, clients } = setup();
   const one = server('one', [{ name: 'B', value: '2' }, { name: 'A', value: '1' }]);
   const first = await registry.sync([one, { name: 'stdio', command: 'tool' }]);
   assert.equal(first.size, 1);
@@ -47,16 +50,15 @@ test('servers are connected once, reused, and closed when they are removed', asy
   const again = server('one', [{ name: 'A', value: '1' }, { name: 'B', value: '2' }]);
   assert.equal((await registry.sync([again])).get(again).id, id);
   assert.equal(clients.length, 1);
-  assert.deepEqual(await handlers.get(`mcp:tool:call:${id}`)({ name: 'draw' }), ['called', { name: 'draw' }]);
+  assert.deepEqual(await registry.get(id).client.callTool({ name: 'draw' }), ['called', { name: 'draw' }]);
 
   await registry.sync([]);
   assert.equal(clients[0].closed, 1);
-  assert.equal(handlers.size, 0);
   assert.throws(() => registry.get(id), /Unknown MCP upstream/);
 });
 
 test('a server that refuses is left out, and one that stopped answering is connected again', async () => {
-  const { registry, clients, sent, refuse } = setup();
+  const { registry, clients, changed, refuse } = setup();
   const one = server('one');
   refuse(true);
   assert.equal((await registry.sync([one])).size, 0);
@@ -65,11 +67,11 @@ test('a server that refuses is left out, and one that stopped answering is conne
   clients.at(-1).alive = false;
   assert.equal((await registry.sync([one])).get(one).id, id);
   assert.equal(clients.length, 3);
-  assert.deepEqual(sent, [['mcp:tool:changed', id]]);
+  assert.deepEqual(changed, [['onToolsChanged', id]]);
 });
 
 test('only tools with an app resource have one, and the tool list is read again after a change', async () => {
-  const { registry, app, clients, sent } = setup();
+  const { registry, app, clients, changed } = setup();
   const one = server('one');
   const upstream = (await registry.sync([one])).get(one);
   assert.deepEqual(await app.getToolResource(upstream, 'draw'), { uri: 'ui://draw', mimeType: mime, text: '<p>' });
@@ -79,7 +81,7 @@ test('only tools with an app resource have one, and the tool list is read again 
 
   clients[0].handlers['notifications/tools/list_changed']();
   clients[0].handlers['notifications/resources/list_changed']();
-  assert.deepEqual(sent, [['mcp:tool:changed', upstream.id], ['mcp:resource:changed', upstream.id]]);
+  assert.deepEqual(changed, [['onToolsChanged', upstream.id], ['onResourcesChanged', upstream.id]]);
   await app.getToolResource(upstream, 'draw');
   assert.equal(clients[0].listed, 2);
   app.onUpstreamsChanged([]);

@@ -10,7 +10,7 @@ const scopes = Object.fromEntries(Object.entries(definitions).filter(([name]) =>
 const events = Object.entries(scopes).flatMap(([scope, kinds]) => Object.entries(kinds)
   .flatMap(([kind, group]) => Object.entries(group).map(([key, name]) => ({ scope: scope.replace('Events', ''), kind, key, name }))));
 
-// The names the renderer could ask for before the names were changed, with their names now. Ten more could be
+// The names the renderer could ask for before the names were changed, with their names now. Fourteen more could be
 // asked for and no longer can.
 const requests = new Map([
   ['app:click', 'app:pointer:click'], ['app:init', 'app:window:init'], ['app:setting', 'app:setting:save'],
@@ -30,8 +30,7 @@ const requests = new Map([
   ['acp:follow:toggle', 'acp:follow:toggle'], ['acp:background:cancel', 'acp:background:cancel'], ['acp:prompt:send', 'acp:prompt:send'],
   ['acp:prompt:cancel', 'acp:prompt:cancel'], ['acp:quota:refresh', 'acp:quota:refresh'], ['acp:registry', 'acp:registry:list'],
   ['acp:session:create', 'acp:session:create'], ['acp:session:switch', 'acp:session:switch'], ['acp:session:config', 'acp:config:set'],
-  ['acp:session:action', 'acp:session:reply'], ['mcp:resource:read', 'mcp:resource:read'],
-  ['mcp:resource:templates:list', 'mcp:resource-template:list'], ['mcp:resources:list', 'mcp:resource:list'], ['mcp:tool:call', 'mcp:tool:call'],
+  ['acp:session:action', 'acp:session:reply'],
 ]);
 const internals = [
   'app:theme:sync', 'neovim:command:forward', 'neovim:lua:forward', 'neovim:cwd:sync', 'neovim:lua:call', 'neovim:lua:load',
@@ -48,7 +47,7 @@ function invalidName(name) {
   const [scope, domain, action, ...rest] = name.split(':');
   if (rest.length || !action) return 'not three parts';
   if (![scope, domain, action].every(part => /^[a-z]+(-[a-z]+)*$/.test(part))) return 'not lowercase words';
-  if (!['app', 'neovim', 'acp', 'mcp', 'browser', 'navigation'].includes(scope)) return 'unknown scope';
+  if (!['app', 'neovim', 'acp', 'browser', 'navigation'].includes(scope)) return 'unknown scope';
   // One status, one focus, and the bounds of one area.
   if (/s$/.test(domain) && !['status', 'focus', 'bounds'].includes(domain)) return 'plural domain';
 }
@@ -72,7 +71,7 @@ test('every name is scope:domain:action, and its action tells whether it asks or
 });
 
 test('the renderer adds only the host selection copy request', () => {
-  assert.equal(requests.size + internals.length, 63);
+  assert.equal(requests.size + internals.length, 59);
   assert.deepEqual([...requestEvents].sort(), [...requests.values(), 'app:selection:copy'].sort());
   assert.deepEqual(events.filter(({ kind }) => kind === 'internal').map(({ name }) => name).sort(), [...internals].sort());
 });

@@ -28,7 +28,6 @@ If there is no existing type definition for a shared structure in a library, Env
 | IAcpStatus           | `shared/common/types/acp.ts`     | The connection to the agent (ACP): status, current session, authentication, quota                     |
 | IAcpRegistryAgent    | `shared/common/types/acp.ts`     | An agent that can be started, from the registry or the settings                                       |
 | IAcpTerminalOutput   | `shared/common/types/acp.ts`     | The output of a terminal that an agent runs                                                           |
-| IMcpApp              | `shared/common/types/mcp.ts`     | An app that an MCP tool shows in the agent panel                                                      |
 | IBrowserState        | `shared/common/types/browser.ts` | All tab groups and the selected tab                                                                   |
 | IBrowserGroup, IBrowserTab | `shared/common/types/browser.ts` | A tab group with its owner, and a tab: url, title, zoom, loading                                |
 | IBrowserViewport     | `shared/common/types/browser.ts` | The device or size that a tab emulates                                                                |
@@ -46,6 +45,7 @@ Every state has one owner. Only the owner changes it; the others hold copies, wh
 | ACP connection status | `Acp.state` in main | `AcpComponent` | only the changes in `acp/main/status.ts` |
 | Workspaces and the current one | `Connection` in main | `AppStateStore`, `AppProvider` | `Connection`, when it connects and disconnects |
 | Tabs and groups | `BrowserTabs` in main | `AppStateStore`, `AppProvider` | `BrowserTabs`, announced with events |
+| What the tab of an MCP app shows | `McpAppTab.content` in main | the page of the tab | `McpAppService`, after a tool call |
 | Settings, with the wanted Neovim options | `Setting` in main | `AppProvider` | the renderer sends a change, and the result settles it |
 | Options that Neovim really uses | Neovim; main only relays them | `EditorProvider`, which starts from the settings | only the notifications of Neovim |
 | Working directory | `Workspace.cwd` in main | the Neovim tab line of each workspace, `AppProvider` (that of the last active one) | only the notifications of Neovim |

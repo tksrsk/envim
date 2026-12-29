@@ -29,7 +29,7 @@ The code is divided by feature, and a feature may only use the ones after it:
 | `app`        | Starts the application: the window, the settings screen, the title bar, themes and notifications |
 | `neovim`     | Connects to Neovim, and draws its grids, command line, messages and popup menu                   |
 | `acp`        | Runs a coding agent over ACP: sessions, prompts, permissions, usage                              |
-| `mcp`        | Offers MCP servers to the agents, and shows MCP apps                                             |
+| `mcp`        | Offers MCP servers to the agents, and shows MCP apps in browser tabs                             |
 | `browser`    | The built-in browser: tabs, groups, passwords, and the tools with which agents drive it          |
 | `navigation` | Normal mode, the cursor, hints and focus, in the window and in web pages                         |
 | `shared`     | What several features need: the event definitions, settings, types, menus and forms              |

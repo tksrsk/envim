@@ -6,7 +6,7 @@ import { CallToolResultSchema, ResultSchema } from "@modelcontextprotocol/core";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { isInitializeRequest, Server } from "@modelcontextprotocol/server";
 
-import { mcpEvents, neovimEvents } from "envim/shared/common/events";
+import { neovimEvents } from "envim/shared/common/events";
 import { BROWSER_TOOLS_SERVER_NAME } from "envim/browser/main/tools";
 import { browserScopes } from "envim/browser/main/tools/scopes";
 import { McpAppService } from "envim/mcp/main/appservice";
@@ -31,8 +31,8 @@ export class McpGateway {
   public readonly upstreams: McpUpstreamRegistry;
 
   constructor(public readonly workspace: IWorkspaceHandle) {
-    this.app = new McpAppService(this.workspace);
-    this.upstreams = new McpUpstreamRegistry(this.app, this.workspace.emit);
+    this.app = new McpAppService(this.workspace, upstreamId => this.upstreams.get(upstreamId).client);
+    this.upstreams = new McpUpstreamRegistry(this.app);
     this.workspace.emit.share(neovimEvents.internal.luaLoad, "mcp.lua");
   }
 
@@ -124,7 +124,7 @@ export class McpGateway {
   }
 
   private async onHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const endpoint = McpGateway.endpointFrom(req.url);
+    const endpoint = req.url?.match(/^\/((?:browser|mcp\/[^/?]+)\/[^/?]+)/)?.[1];
     const serve = endpoint && this.serverFor(endpoint, req.headers.origin);
 
     if (!endpoint || !serve) {
@@ -151,7 +151,7 @@ export class McpGateway {
   }
 
   private serverFor(endpoint: string, origin?: string): (() => Server) | undefined {
-    const [kind, id] = endpoint.split("/");
+    const [kind, id, scope] = endpoint.split("/");
 
     if (kind === "browser") {
       const tools = browserScopes.tools(id);
@@ -168,13 +168,13 @@ export class McpGateway {
     try {
       const upstream = this.upstreams.get(id);
 
-      return () => this.proxyServer(upstream);
+      return () => this.proxyServer(upstream, scope);
     } catch {
       return undefined;
     }
   }
 
-  private proxyServer(upstream: McpUpstream): Server {
+  private proxyServer(upstream: McpUpstream, scope: string): Server {
     const capabilities = upstream.client.getServerCapabilities() || {};
     const server = new Server({ name: `envim-proxy:${upstream.name}`, version: "1.0.0" }, { capabilities });
 
@@ -183,14 +183,7 @@ export class McpGateway {
       const result = await upstream.client.callTool(request.params);
       const appResult = CallToolResultSchema.safeParse(result);
 
-      if (appResult.success) {
-        this.app.getToolResource(upstream, request.params.name).then(resource => {
-          resource && this.workspace.emit.send(mcpEvents.notice.appRendered, {
-            upstreamId: upstream.id, server: upstream.name, tool: request.params.name,
-            request: request.params, resource, result: appResult.data,
-          });
-        }).catch(() => {});
-      }
+      if (appResult.success) void this.app.show(upstream, scope, request.params, appResult.data);
 
       return result;
     });
@@ -215,20 +208,6 @@ export class McpGateway {
     await server.connect(transport);
 
     return transport;
-  }
-
-  private static endpointFrom(url: string | undefined): string | null {
-    const [, kind, encoded] = (url || "").match(/^\/(mcp|browser)\/([^/?]+)/) || [];
-
-    if (!encoded) {
-      return null;
-    }
-
-    try {
-      return `${kind}/${decodeURIComponent(encoded)}`;
-    } catch {
-      return null;
-    }
   }
 
   private static readBody(req: IncomingMessage): Promise<unknown> {
@@ -270,6 +249,7 @@ export class McpGateway {
   }
 
   dispose(): void {
+    this.app.dispose();
     this.upstreams.sync([]).catch(() => {});
 
     for (const socket of Object.values(this.sockets)) {

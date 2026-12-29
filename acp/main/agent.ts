@@ -242,7 +242,10 @@ export class Acp implements AcpOwner {
       return this.onAcpSessionCreate().then(id => !!id && this.onAcpPromptSend(id, text, files, attachments, skill));
     }
 
-    if (!this.sessions[sessionId] || this.sessions[sessionId].subagent) return this.refusePrompt("the session is no longer available");
+    // v1 follows only the current session, and v2 every loaded one. The answer of any other would be lost.
+    const session = this.sessions[sessionId];
+    const followed = this.adapter.keepsSessionsAttached ? session?.loaded : sessionId === this.state.sessionId;
+    if (!session || session.subagent || !followed) return this.refusePrompt("the session is no longer available");
 
     this.updates.startMessage(sessionId);
 

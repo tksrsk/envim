@@ -12,7 +12,7 @@ Envim is developed with the following major technologies and dependencies:
 - **dockerode**: Manages Docker containers to run Neovim in isolated environments.
 - **ssh2**: Enables remote Neovim operation via SSH connections.
 - **@agentclientprotocol/sdk**: Talks to coding agents over the Agent Client Protocol (ACP), versions 1 and 2.
-- **@modelcontextprotocol/***: Serves the MCP tools of Envim to the agents, relays the configured MCP servers, and shows MCP apps.
+- **@modelcontextprotocol/***: Serves the MCP tools of Envim to the agents, relays the configured MCP servers, and connects MCP apps in browser tabs to them.
 - **playwright-core / @playwright/mcp**: Let the agents drive the built-in browser.
 - **Mantine** (`@mantine/core`): UI components of the renderer.
 - **zod**: Validates the settings and the values of forms.

@@ -52,7 +52,7 @@ export class McpServers {
 
       if (!upstream) return undefined;
 
-      const url = `${gatewayUrl}/mcp/${encodeURIComponent(upstream.id)}`;
+      const url = `${gatewayUrl}/mcp/${upstream.id}/${browserScope}`;
 
       return { type: "http", name: server.name, url, headers: [] };
     };

@@ -43,6 +43,7 @@ export const browserEvents = {
   page: {
     pageCall: page<[id: number, method: keyof IPageApi, args: unknown[]]>("browser:page:call"),
     pageReplied: page<[id: number, ok: boolean, value: unknown]>("browser:page:replied"),
+    appMessaged: page<[message: unknown]>("browser:app:messaged"),
     pickChanged: page<[rects: IPickRects]>("browser:pick:changed"),
     passwordSubmitted: page<[account: Account]>("browser:password:submitted"),
     passwordFieldChanged: page<[visible: boolean]>("browser:password-field:changed"),

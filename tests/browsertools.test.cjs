@@ -425,6 +425,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
           setBackgroundThrottling(enabled) { this.throttling = enabled; },
           beginFrameSubscription() { this.subscribed = true; },
           endFrameSubscription() { this.subscribed = false; },
+          loadURL(url) { return url.endsWith('/late') ? new Promise((_, reject) => { this.failLoad = reject; }) : Promise.resolve(void (this.url = url)); },
           close() { this.emit('destroyed'); },
         });
         guests.push(this.webContents);
@@ -627,6 +628,18 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   assert.deepEqual(groups().map(group => group.tabs), [[7], [8]]);
   guests[1].close();
   assert.deepEqual(groups(), [{ tabs: [7], focus: 7 }]);
+
+  // Closing a tab before it has loaded is told apart from a page that cannot be loaded.
+  const failLoading = close => {
+    const opening = tabs.open('https://example.test/late', false);
+    const guest = guests.at(-1);
+    if (close) { guest.isDestroyed = () => true; guest.close(); }
+    guest.failLoad(new Error('ERR_FAILED'));
+    return opening;
+  };
+  await assert.rejects(failLoading(true), { name: 'AbortError' });
+  await assert.rejects(failLoading(false), { name: 'Error', message: 'ERR_FAILED' });
+  assert.deepEqual(groups(), [{ tabs: [7], focus: 7 }]);
   views[0].webContents = undefined;
   guests[0].emit('blur');
   assert.deepEqual(state.browser.groups, []);
@@ -828,6 +841,60 @@ test('each session gets its own browser scope and the gateway serves its tools',
   assert.equal(scopes.tools(two.id), undefined);
   assert.equal(gateway.serverFor(`browser/${two.id}`), undefined);
   scopes.release('other');
+});
+
+test('the gateway answers a tool call and hands the result over with the scope of its caller', async () => {
+  const { Client, InMemoryTransport } = require('@modelcontextprotocol/client');
+  const shown = [];
+  const results = { draw: { content: [], isError: true }, odd: { content: 'none' } };
+  const upstream = { id: 'up', name: 'Server', client: {
+    getServerCapabilities: () => ({ tools: {} }),
+    callTool: async ({ name }) => { if (!results[name]) throw new Error('no such tool'); return results[name]; },
+  } };
+  const { McpGateway } = loadModule('mcp/main/gateway.ts', {
+    'envim/browser/main/tools': {}, 'envim/browser/main/tools/scopes': {},
+    'envim/mcp/main/upstream': { McpUpstreamRegistry: class { get(id) { if (id !== 'up') throw new Error('Unknown'); return upstream; } } },
+    'envim/mcp/main/appservice': { McpAppService: class { constructor(_, client) { this.client = client; } async show(...args) { shown.push(args); } } },
+  });
+  const gateway = new McpGateway({ id: 'workspace', emit: { share() {} } });
+  assert.equal(gateway.app.client('up'), upstream.client);
+
+  const status = async url => {
+    let answer;
+    await gateway.onHttpRequest({ url, method: 'GET', headers: {} }, { writeHead: code => { answer = code; }, end() {} });
+    return answer;
+  };
+  assert.equal(await status('/mcp/up/scope-1'), 400);
+  assert.equal(await status('/mcp/unknown/scope-1'), 404);
+  assert.equal(await status('/other/up'), 404);
+
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await gateway.serverFor('mcp/up/scope-1')().connect(serverTransport);
+  const client = new Client({ name: 'test', version: '1.0.0' });
+  await client.connect(clientTransport);
+  assert.equal((await client.callTool({ name: 'draw', arguments: { x: 1 } })).isError, true);
+  await assert.rejects(client.callTool({ name: 'missing' }));
+  await client.callTool({ name: 'odd' }).catch(() => {});
+  assert.equal(shown.length, 1);
+  const [from, scope, params, result] = shown[0];
+  assert.equal(from, upstream);
+  assert.equal(scope, 'scope-1');
+  assert.deepEqual([params.name, params.arguments, result.isError], ['draw', { x: 1 }, true]);
+  await client.close();
+});
+
+test('MCP servers get an address of the calling session', async () => {
+  const servers = ['one', 'two', 'gone'].map(name => ({ type: 'http', name, url: `http://${name}.test/`, headers: [] }));
+  const { McpServers } = loadModule('mcp/main/servers.ts', {
+    'envim/shared/main/setting': { Setting: { get: () => ({ acp: { mcpServers: servers.map(server => ({ enabled: true, server })) } }) } },
+    'envim/browser/main/tools': { BROWSER_TOOLS_SERVER_NAME: 'envim-browser' },
+  });
+  const workspace = { id: 'workspace', mcpGateway: {
+    upstreams: { sync: async servers => new Map(servers.slice(0, 2).map((server, i) => [server, { id: `up${i}` }])) },
+    app: { onUpstreamsChanged() {} }, start: async () => 'http://127.0.0.1:2',
+  } };
+  for (const scope of ['s1', 's2']) assert.deepEqual((await McpServers.servers(workspace, undefined, scope)).map(({ url }) => url),
+    [`http://127.0.0.1:2/mcp/up0/${scope}`, `http://127.0.0.1:2/mcp/up1/${scope}`, 'http://gone.test/']);
 });
 
 test('MCP servers pass the browser tools through the gateway only when asked for', async () => {

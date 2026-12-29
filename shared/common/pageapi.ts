@@ -14,4 +14,6 @@ export interface IPageApi {
   fillPassword(account: { user: string; password: string }, force: boolean, submit: boolean): void;
   setPasswordCount(next: number): void;
   watchPasswordFields(): void;
+  showApp(title: string, html: string): void;
+  postApp(message: unknown): void;
 }

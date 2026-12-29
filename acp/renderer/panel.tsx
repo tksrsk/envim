@@ -16,7 +16,6 @@ import { ComposerComponent, ComposerState, SuggestionState, chipProps } from "en
 import { MessageKind, filterMessages, replaceMessage } from "envim/acp/renderer/conversation";
 import { HeaderComponent } from "envim/acp/renderer/header";
 import { MessageComponent, SessionPlanEntriesComponent, planProgress } from "envim/acp/renderer/message";
-import { McpAppsComponent, useMcpApps } from "envim/mcp/renderer/apps";
 import { ElicitationComponent } from "envim/acp/renderer/elicitation";
 import { UsageButtonComponent, UsageDrawerComponent, hasUsage } from "envim/acp/renderer/usage";
 import { usePromptForm } from "envim/acp/renderer/promptform";
@@ -66,8 +65,7 @@ export function AcpComponent() {
   const main = active === textarea.current ? "input" : active === searchInput.current ? "search" : "blur";
 
   const [suggestion, setSuggestion] = React.useState<SuggestionState>({ index: 0, dismissed: false });
-  const [drawer, setDrawer] = React.useState<"background" | "plans" | "apps" | "usage">();
-  const mcpApps = useMcpApps(state.status.sessionId);
+  const [drawer, setDrawer] = React.useState<"background" | "plans" | "usage">();
   React.useEffect(() => { if (drawer === "usage") emit.send(acpEvents.request.quotaRefresh); }, [drawer]);
 
   React.useEffect(() => {
@@ -287,12 +285,11 @@ export function AcpComponent() {
         {state.status.elicitation && (
           <ElicitationComponent key={state.status.elicitation.requestId} request={state.status.elicitation} />
         )}
-        {(stripRunning || backgroundCount > 0 || plan.entries.length > 0 || mcpApps.apps.length > 0 || usage) && (
+        {(stripRunning || backgroundCount > 0 || plan.entries.length > 0 || usage) && (
           <Group gap={4} wrap="nowrap" px={2} className="acp-status-strip">
             {stripRunning && <Loader size="1em" aria-label="Running" />}
             {backgroundCount > 0 && <Button {...stripButtonProps("background", "Background work")} leftSection={<i>{uiIcons.background}</i>}>{backgroundCount}</Button>}
             {plan.entries.length > 0 && <Button {...stripButtonProps("plans", "Plans")} leftSection={<i>{uiIcons.plan}</i>}>{plan.completed}/{plan.entries.length}</Button>}
-            {mcpApps.apps.length > 0 && <Button {...stripButtonProps("apps", "MCP apps")} leftSection={<i>{uiIcons.app}</i>}>{mcpApps.apps.length}</Button>}
             <Box flex={1} />
             {usage && <UsageButtonComponent usage={state.session?.usage} quota={state.status.quota} {...stripButtonProps("usage", "Usage")} />}
           </Group>
@@ -313,11 +310,6 @@ export function AcpComponent() {
         {drawer === "plans" && plan.entries.length > 0 && (
           <Paper withBorder radius="md" p={6} mah="30vh" style={{ overflowY: "auto" }}>
             <SessionPlanEntriesComponent session={state.session!} />
-          </Paper>
-        )}
-        {state.status.sessionId && (
-          <Paper withBorder radius="md" p={6} display={drawer === "apps" && mcpApps.apps.length > 0 ? undefined : "none"}>
-            <Stack gap={2}><McpAppsComponent sessionId={state.status.sessionId} {...mcpApps} /></Stack>
           </Paper>
         )}
 

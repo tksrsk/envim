@@ -2,17 +2,16 @@ import { acpEvents } from "envim/shared/common/events/acp";
 import { appEvents } from "envim/shared/common/events/app";
 import { browserEvents } from "envim/shared/common/events/browser";
 import type { IEvent, IEventRange, IEventReply } from "envim/shared/common/events/define";
-import { mcpEvents } from "envim/shared/common/events/mcp";
 import { navigationEvents } from "envim/shared/common/events/navigation";
 import { neovimEvents } from "envim/shared/common/events/neovim";
 
 export * from "envim/shared/common/events/define";
 export type { IPageHints } from "envim/shared/common/events/navigation";
-export { acpEvents, appEvents, browserEvents, mcpEvents, navigationEvents, neovimEvents };
+export { acpEvents, appEvents, browserEvents, navigationEvents, neovimEvents };
 
 // Everything that the renderer may ask main for.
 export const requestEvents: IEvent<"request", IEventRange, any[], any, boolean>[] =
-  [appEvents, neovimEvents, acpEvents, mcpEvents, browserEvents].flatMap(events => Object.values(events.request));
+  [appEvents, neovimEvents, acpEvents, browserEvents].flatMap(events => Object.values(events.request));
 
 // The events that a form may answer with. A form of a workspace answers with an event of that workspace.
 export type IFormReply<R extends IEventRange = IEventRange> = IEventReply<

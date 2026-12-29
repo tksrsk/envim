@@ -50,7 +50,6 @@ async function setup(t) {
       Emit: { on: (event, handler) => globalHandlers.set(event, handler), off: event => globalHandlers.delete(event), share() {}, send() {} },
       WorkspaceEmit: class { constructor(workspaceId) { this.workspaceId = workspaceId; } send(...args) { sent.push([this.workspaceId, ...args]); } },
     };
-    if (name === 'envim/mcp/renderer/apps') return { McpAppsComponent: () => null, useMcpApps: () => ({ apps: [], activeId: null, setActiveId() {} }) };
     if (!name.startsWith('envim/')) return require(name);
     if (cache.has(name)) return cache.get(name).exports;
     const filename = path.resolve(__dirname, '..', sourceFile(name));
