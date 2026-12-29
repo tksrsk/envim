@@ -8,6 +8,7 @@ type Theme = "dark" | "light";
 
 export const appEvents = {
   request: {
+    selectionCopy: request<[rect: { x: number; y: number; width: number; height: number }], boolean>("app:selection:copy"),
     pointerClick: request<[x: number, y: number, leave?: boolean]>("app:pointer:click"),
     windowInit: request("app:window:init"),
     settingSave: request<[setting: ISetting], Omit<ISetting, "presets">>("app:setting:save"),

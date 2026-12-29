@@ -33,7 +33,7 @@ function realClick(win, x, y) {
   fire('click');
 }
 
-function harness(t, left = 8) {
+function harness(t, left = 8, Snapshot) {
   const dom = new JSDOM('<main></main><div id="page"></div><div class="envim-grid" data-winid="1000"><div class="envim-grid-canvas"><canvas></canvas></div></div><textarea></textarea>');
   const win = dom.window;
   win.overlayState = { hints: [], cursor: null };
@@ -61,7 +61,11 @@ function harness(t, left = 8) {
     if (args[1] === 'sa') return { x: 32, y: 16 };
   };
   const emit = {
-    Emit: { send: async (name, ...args) => { sent.push([name, ...args]); if (name === 'app:pointer:click') realClick(win, ...args); } },
+    Emit: { send: async (name, ...args) => {
+      sent.push([name, ...args]);
+      if (name === 'app:pointer:click') realClick(win, ...args);
+      if (name === 'app:selection:copy') return replies.copy ?? true;
+    } },
     WorkspaceEmit: class { async send(name, ...args) {
       sent.push([name, ...args]);
       if (name === 'neovim:input:send') return replies.normalAction ?? (args[0] === 'q' ? 'normal' : 'editor');
@@ -91,7 +95,7 @@ function harness(t, left = 8) {
   const tab = { id: 1, url: 'https://example.test', loading: false };
   function Pane({ shared, owned }) {
     mode = useBrowserActions({ shared, owned, command, tab, search: '', address: { current: editor }, searchInput: { current: null }, area: { current: area } });
-    return null;
+    return Snapshot ? React.createElement(Snapshot, { mode, area }) : null;
   }
   const root = createRoot(document.querySelector('main'));
   function commandLine(initialMode = 'c') {

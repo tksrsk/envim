@@ -54,7 +54,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
     };
   }, [tab.id, workspaceId]);
 
-  const snapshot = useBrowserBounds(area, tab.id, viewport, tab.zoom);
+  const snapshot = useBrowserBounds(area, tab.id, viewport, tab.zoom, actions.freeze, actions.ready, actions.setAnchor);
 
   function onInputFocus(event: React.FocusEvent<HTMLInputElement>) {
     event.currentTarget.select();
@@ -66,7 +66,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
 
   const zoom = Math.round(tab.zoom * 100);
   const mode = usePaneMode(area);
-  const frameColor = actions.visual ? "violet" : mode;
+  const frameColor = actions.picking ? "violet" : mode;
   return (
     <FocusProvider targets={[address, searchInput]} layer="primary">
       <Stack className="browser-background" data-shared={group.sessionId ? shared ? "current" : "other" : undefined} gap={0} pos="absolute" inset={0}>
@@ -103,7 +103,7 @@ export function BrowserPaneComponent({ group, tab }: { group: IBrowserGroup; tab
             : { borderColor: "transparent" }) }}>
           {viewport && <Box ta="center" pb={8}>{viewport.device ?? "Viewport"} · {viewport.style.width} × {viewport.style.height}</Box>}
           <div ref={area} style={viewport ? { position: "relative", width: viewport.style.width, height: viewport.style.height, maxWidth: "100%", maxHeight: "100%", marginInline: "auto", flexShrink: 1, outline: "1px solid currentColor" } : { position: "relative", flex: 1 }}>
-            {snapshot && <img src={snapshot} style={{ display: "block", width: "100%", height: "100%" }} />}
+            {snapshot && <img key={snapshot.generation} src={snapshot.src} onLoad={snapshot.onLoad} onError={snapshot.onError} style={{ display: "block", width: "100%", height: "100%" }} />}
             <PasswordFieldMenuComponent {...passwords} />
           </div>
         </Stack>

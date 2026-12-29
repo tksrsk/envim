@@ -20,6 +20,29 @@ test('only unidentified characters use the physical fallback', () => {
   }
 });
 
+test('a reversed selection includes both cells', () => {
+  const cell = { x: 4, y: 8, width: 8, height: 16 };
+  assert.deepEqual(motion.selectionRect({ x: 20, y: 40, line: false }, cell, 100, 100),
+    { x: 4, y: 8, width: 24, height: 48 });
+});
+
+test('line selections span the entire window regardless of pane bounds', () => {
+  const cell = { x: 80, y: 72, width: 8, height: 16 };
+  assert.deepEqual(motion.selectionRect({ x: 12, y: 8, line: true }, cell, 100, 80),
+    { x: 0, y: 8, width: 100, height: 72 });
+});
+
+test('repeated edge motions preserve the anchor and perpendicular coordinate', () => {
+  const anchor = Object.freeze({ x: 40, y: 32, line: false });
+  for (const key of ['0', '$', 'H', 'L']) {
+    const cell = { ...anchor, width: 8, height: 16 };
+    const next = { ...cell, ...motion.cursorMotion(key, cell, 92, 64) };
+    assert.equal(next['0$'.includes(key) ? 'y' : 'x'], '0$'.includes(key) ? 32 : 40);
+    const repeat = { ...next, ...motion.cursorMotion(key, next, 92, 64) };
+    assert.deepEqual(motion.selectionRect(anchor, repeat, 100, 80), motion.selectionRect(anchor, next, 100, 80));
+  }
+});
+
 test('normal return requires Ctrl and no other modifiers', () => {
   for (const options of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { metaKey: true }])
     assert.equal(shortcut(options), undefined);
@@ -74,14 +97,50 @@ test('each pane allows exactly its own actions', t => {
   const { panes } = harness(t);
   const allowed = name => Object.keys(panes.panes[name]).filter(action => panes.panes[name][action]).sort().join(' ');
   const expected = {
-    editor: 'move hints click scroll edge search find address close',
+    editor: 'move hints click scroll edge search find address close pick',
     browser: 'move hints click scroll edge escape search find close address zoom history reload pick copy',
     agentTab: 'move hints click escape pick copy',
-    acp: 'move hints click scroll edge escape search find',
-    dom: 'move hints click scroll edge',
-    dialog: 'move hints click scroll edge',
+    acp: 'move hints click scroll edge escape search find pick',
+    dom: 'move hints click scroll edge pick',
+    dialog: 'move hints click scroll edge pick',
   };
   for (const [name, actions] of Object.entries(expected)) assert.equal(allowed(name), actions.split(' ').sort().join(' '), name);
+});
+
+test('toolbar, blank space and an agent-owned page accept both selection keys', t => {
+  const ui = harness(t);
+  ui.render(false, undefined, true);
+  const toolbar = document.body.appendChild(document.createElement('button'));
+  for (const target of [toolbar, null, document.querySelector('#page')]) {
+    document.elementFromPoint = () => target;
+    for (const key of ['v', 'V']) {
+      ui.press(key);
+      assert.equal(window.overlayState.selection.width, key === 'v' ? 8 : window.innerWidth);
+      assert.equal(ui.mode.picking, false);
+      ui.press('Escape');
+      assert.equal(window.overlayState.selection, null);
+    }
+  }
+});
+
+test('first Escape clears the dialog range before Mantine can dismiss the dialog', t => {
+  const ui = harness(t);
+  const slot = document.body.appendChild(document.createElement('div'));
+  slot.setAttribute('role', 'dialog');
+  let closed = 0;
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && event.target.getAttribute('data-mantine-stop-propagation') !== 'true') closed++;
+  }, true);
+  ui.render(false, slot);
+  for (const key of ['v', 'V']) {
+    ui.press(key);
+    assert.equal(window.overlayState.selection.width, key === 'v' ? 8 : window.innerWidth);
+    assert.ok(ui.press('Escape').defaultPrevented);
+    assert.equal(window.overlayState.selection, null);
+    assert.equal(closed, 0);
+  }
+  assert.ok(!ui.press('Escape').defaultPrevented);
+  assert.equal(closed, 1);
 });
 
 test('browser pane sends its commands; unmapped keys are swallowed unless modified', async t => {
@@ -139,7 +198,7 @@ test('an agent tab takes no scroll or edge, and Enter only asks to confirm a pic
   assert.deepEqual(sent, []);
 });
 
-test('v and V select a range of a normal page, y copies it, Y the page, and Escape cancels', t => {
+test('v and V select a range of a normal page, y copies it, Y the page, and Escape cancels', async t => {
   const ui = harness(t, 16);
   const { calls, render, press } = ui;
   render(false);
@@ -152,13 +211,14 @@ test('v and V select a range of a normal page, y copies it, Y the page, and Esca
   assert.deepEqual(window.overlayState.selection, { x: 16, y: 8, width: 16, height: 32 });
   press('k');
   press('y');
-  assert.deepEqual(calls.findLast(([name]) => name === 'capture'), ['capture', { x: 0, y: 0, width: 16, height: 16 }]);
+  await ui.settle();
+  assert.deepEqual(ui.sent.at(-1), ['app:selection:copy', { x: 16, y: 8, width: 16, height: 16 }]);
   assert.ok(!ui.mode.visual);
   assert.equal(window.overlayState.selection, null);
 
   press('V');
   press('j');
-  assert.deepEqual(window.overlayState.selection, { x: 16, y: 8, width: 800, height: 32 });
+  assert.deepEqual(window.overlayState.selection, { x: 0, y: 8, width: window.innerWidth, height: 32 });
   const captures = calls.filter(([name]) => name === 'capture').length;
   press('Y');
   assert.equal(calls.filter(([name]) => name === 'capture').length, captures, 'Y does nothing while a range is selected');
@@ -180,7 +240,9 @@ test('v and V select a range of a normal page, y copies it, Y the page, and Esca
   assert.equal(count(), before);
   press('v');
   press('0');
-  assert.ok(!ui.mode.visual, 'leaving the page ends the range');
+  assert.ok(ui.mode.visual, 'leaving the page keeps the range');
+  assert.equal(window.overlayState.selection.x, 0);
+  press('Escape');
   assert.equal(window.overlayState.selection, null);
 });
 
@@ -393,4 +455,73 @@ test('Neovim grid presses and drags keep keyboard focus through the Normal mouse
   } finally {
     root.unmount();
   }
+});
+
+test('all edge keys preserve the anchor across page, editor and ACP in both modes', t => {
+  const ui = harness(t, 16);
+  ui.render(false);
+  const panel = document.body.appendChild(document.createElement('section'));
+  ui.layers.acp = { panel };
+  const page = document.querySelector('#page');
+  for (const origin of [page, ui.canvas, panel]) {
+    for (const mode of ['v', 'V']) for (const key of ['0', '$', 'H', 'L']) {
+      document.elementFromPoint = () => origin;
+      ui.press('0'); ui.press('H'); ui.press('l'); ui.press('j');
+      ui.press(mode);
+      const anchor = window.overlayState.selection;
+      assert.ok(anchor);
+      document.elementFromPoint = () => origin === page ? ui.canvas : page;
+      ui.press(key);
+      const rect = window.overlayState.selection;
+      assert.ok(rect);
+      assert.ok(rect.x <= anchor.x && rect.y <= anchor.y);
+      assert.ok(rect.x + rect.width >= anchor.x + anchor.width && rect.y + rect.height >= anchor.y + anchor.height);
+      if (key === '0') assert.equal(rect.x, 0);
+      if (key === '$') assert.equal(rect.x + rect.width, window.innerWidth);
+      if (key === 'H') assert.equal(rect.y, 0);
+      if (key === 'L') assert.equal(rect.y + rect.height, window.innerHeight);
+      ui.press('Escape');
+      assert.equal(window.overlayState.selection, null);
+    }
+  }
+});
+
+test('copy waits for the page and captures exactly the cross-pane overlay', async t => {
+  const ui = harness(t, 16);
+  ui.render(false);
+  ui.press('l'); ui.press('v'); ui.press('0');
+  const pending = Promise.withResolvers();
+  ui.mode.ready.current = pending.promise;
+  const rect = window.overlayState.selection;
+  ui.press('y');
+  assert.equal(ui.sent.length, 0);
+  pending.resolve(true);
+  await ui.settle();
+  assert.deepEqual(ui.sent, [['app:selection:copy', rect]]);
+  assert.equal(window.overlayState.selection, null);
+  ui.mode.ready.current = null;
+  ui.replies.copy = false;
+  const errors = t.mock.method(console, 'error', () => {});
+  ui.press('v'); ui.press('y');
+  await ui.settle();
+  assert.equal(ui.sent.length, 2);
+  assert.equal(errors.mock.callCount(), 1);
+  assert.equal(window.overlayState.selection, null);
+  ui.press('v');
+  assert.ok(ui.mode.visual);
+});
+
+test('escape during preparation discards late capture and allows reselection', async t => {
+  const ui = harness(t);
+  ui.render(false);
+  ui.press('v');
+  const pending = Promise.withResolvers();
+  ui.mode.ready.current = pending.promise;
+  ui.press('y'); ui.press('Escape');
+  pending.resolve(true);
+  await ui.settle();
+  assert.equal(ui.sent.length, 0);
+  assert.equal(window.overlayState.selection, null);
+  ui.press('V');
+  assert.ok(ui.mode.visual);
 });

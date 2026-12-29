@@ -79,7 +79,7 @@ The arguments and answers are in the definitions.
 
 | Kind | Range | Events |
 |---|---|---|
-| request | global | `app:pointer:click`, `app:window:init`, `app:setting:save`, `app:preset:reply`, `app:theme:set` |
+| request | global | `app:pointer:click`, `app:selection:copy`, `app:window:init`, `app:setting:save`, `app:preset:reply`, `app:theme:set` |
 | internal | global | `app:theme:sync` |
 | notice | global | `app:window:resized`, `app:setting:changed`, `app:state:changed`, `app:theme:changed`, `app:notification:added`, `app:form:requested` |
 | local | workspace | `app:workspace-form:requested`, `app:debug-filter:reply` |

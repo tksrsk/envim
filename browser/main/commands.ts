@@ -107,11 +107,11 @@ export class BrowserCommands {
       const { send, release } = acquireDebugger(page);
       try {
         const timeout = new Promise<undefined>(resolve => setTimeout(resolve, 1000));
-        const shot = send("Page.captureScreenshot", { format: "jpeg", quality: 90 }) as Promise<{ data: string }>;
+        const shot = send("Page.captureScreenshot", mode === "thumbnail" ? { format: "jpeg", quality: 90 } : { format: "png" }) as Promise<{ data: string }>;
         const result = await Promise.race([shot, timeout]).catch(() => undefined);
         if (result?.data) {
+          if (mode !== "thumbnail") return `data:image/png;base64,${result.data}`;
           const url = `data:image/jpeg;base64,${result.data}`;
-          if (mode !== "thumbnail") return url;
           const image = Electron.nativeImage.createFromDataURL(url);
           const { width, height } = image.getSize();
           const thumbnail = image.resize(width >= height ? { width: thumbnailMaxSize } : { height: thumbnailMaxSize });
@@ -123,7 +123,9 @@ export class BrowserCommands {
     }
     if (page.isDestroyed()) return;
     const image = await page.capturePage();
-    return image.isEmpty() ? undefined : `data:image/jpeg;base64,${image.toJPEG(90).toString("base64")}`;
+    if (image.isEmpty()) return undefined;
+    return mode === "thumbnail" ? `data:image/jpeg;base64,${image.toJPEG(90).toString("base64")}`
+      : `data:image/png;base64,${image.toPNG().toString("base64")}`;
   };
 
   private async capture(tab: Tab, rect: unknown) {

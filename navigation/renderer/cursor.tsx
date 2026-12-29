@@ -21,6 +21,9 @@ export interface PageActions {
 
 function useCursorState() {
   const { grid } = useApp();
+  const [anchor, setAnchor] = React.useState<Point & { line: boolean }>();
+  const [copies, setCopies] = React.useState(0);
+  const ready = React.useRef<Promise<boolean> | null>(null);
   const page = React.useRef<PageActions | null>(null);
   const [position, move] = React.useState<Point>({ x: 8, y: 8 });
   const width = Math.max(1, grid.col2X(1));
@@ -41,7 +44,7 @@ function useCursorState() {
     return { target, browser: browser?.area.contains(target) ? browser : undefined };
   }
 
-  return { cell, move, page, hit };
+  return { cell, move, page, hit, anchor, setAnchor, ready, setCopies, freeze: !!anchor || copies > 0 };
 }
 
 const CursorContext = React.createContext<ReturnType<typeof useCursorState> | null>(null);

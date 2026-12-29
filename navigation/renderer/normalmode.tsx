@@ -1,11 +1,11 @@
 import React from "react";
-import { createPortal } from "react-dom";
-import { browserEvents, navigationEvents, neovimEvents } from "envim/shared/common/events";
+import { createPortal, flushSync } from "react-dom";
+import { appEvents, browserEvents, navigationEvents, neovimEvents } from "envim/shared/common/events";
 import { useApp } from "envim/shared/renderer/appcontext";
 import { useFocus } from "envim/navigation/renderer/focus";
 import { useCursor } from "envim/navigation/renderer/cursor";
 import { keyAction } from "envim/navigation/renderer/keymap";
-import { paneHandler, type Context } from "envim/navigation/renderer/panes";
+import { paneHandler, selectionRect, type Context } from "envim/navigation/renderer/panes";
 import { Emit, WorkspaceEmit } from "envim/shared/renderer/emit";
 import { onDomEvent } from "envim/shared/renderer/domevent";
 
@@ -17,7 +17,7 @@ interface Props {
 export function NormalModeComponent({ input, dialogSlot }: Props) {
   const { layers } = useFocus();
   const { workspaceId, mode } = useApp();
-  const { cell, move, page, hit } = useCursor();
+  const { cell, move, page, hit, anchor, setAnchor, ready, setCopies } = useCursor();
   const [active, setActive] = React.useState(false);
   const held = React.useRef("");
   const closing = React.useRef(false);
@@ -59,14 +59,70 @@ export function NormalModeComponent({ input, dialogSlot }: Props) {
   }, [active, cell, overlay]);
   React.useEffect(() => () => overlay({ cursor: null }), [overlay]);
 
+  const copying = React.useRef<typeof anchor>(undefined);
+  const selection = anchor && selectionRect(anchor, cell, window.innerWidth, window.innerHeight);
+  React.useLayoutEffect(() => {
+    overlay({ selection: selection ?? null });
+  }, [anchor, cell, overlay]);
+  React.useLayoutEffect(() => {
+    if (!anchor) return;
+    const cancel = () => setAnchor(undefined);
+    window.addEventListener("blur", cancel);
+    return () => {
+      copying.current = undefined;
+      window.removeEventListener("blur", cancel);
+      overlay({ selection: null });
+    };
+  }, [anchor, overlay, setAnchor]);
+
+  function select(line: boolean) {
+    setAnchor(anchor?.line === line ? undefined : { x: cell.x, y: cell.y, line });
+  }
+
+  async function copySelection() {
+    if (!selection || copying.current) return;
+    copying.current = anchor;
+    try {
+      const pending = ready.current;
+      if (pending && (!await pending || ready.current !== pending)) return;
+      if (copying.current !== anchor) return;
+      // Keep the painted image alive across an immediate Escape or blur after IPC dispatch.
+      flushSync(() => setCopies(count => count + 1));
+      try {
+        if (!await Emit.send(appEvents.request.selectionCopy, selection)) console.error("Selection image unavailable");
+      } finally {
+        setCopies(count => count - 1);
+      }
+    } catch (error) {
+      console.error("Selection copy failed", error);
+    } finally {
+      if (copying.current === anchor) copying.current = undefined;
+      setAnchor(current => current === anchor ? undefined : current);
+    }
+  }
+
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.altKey) return;
-    if (dialogSlot && (event.key === "Tab" || event.key === "Escape")) return;
+    if (dialogSlot && (event.key === "Tab" || (!anchor && event.key === "Escape"))) return;
     const action = keyAction(event.nativeEvent);
+    if (anchor && action !== "move") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (action === "escape") setAnchor(undefined);
+      else if (action === "pick") {
+        const browser = !dialogSlot && hit().browser;
+        if (browser && browser.shared && event.key === "v") {
+          setAnchor(undefined);
+          browser.pick(false);
+        } else select(event.key === "V");
+      }
+      else if (action === "copy" && event.key === "y") void copySelection();
+      return;
+    }
     const dialog = dialogSlot?.closest<HTMLElement>('[role="dialog"]');
     const target = hit().target;
     const context: Context = {
-      key: event.key, cell, target, layers, page: page.current, dialog, move,
+      key: event.key, select, cell, target, layers, page: page.current, dialog, move,
       neovim: (winid, command) => void new WorkspaceEmit(workspaceId).send(neovimEvents.request.functionCall, "win_execute", [winid, command]),
       editorAction: async (key, winid, tabId) => {
         const editor = layers?.primary?.current;
@@ -105,7 +161,8 @@ export function NormalModeComponent({ input, dialogSlot }: Props) {
   const receiver = (
     <input ref={input} readOnly tabIndex={-1} aria-label="Envim normal mode" className="envim-normal"
       data-autofocus={dialogSlot ? true : undefined}
-      onFocus={() => setActive(true)} onBlur={() => setActive(false)} onKeyDown={onKeyDown}
+      data-mantine-stop-propagation={dialogSlot && anchor ? "true" : undefined}
+      onFocus={() => setActive(true)} onBlur={() => { setActive(false); setAnchor(undefined); }} onKeyDown={onKeyDown}
       style={{ position: "fixed", width: 1, height: 1, opacity: 0, pointerEvents: "none" }} />
   );
   return dialogSlot ? createPortal(receiver, dialogSlot) : receiver;

@@ -22,14 +22,13 @@ interface Options {
 }
 
 export function useBrowserActions({ tab, owned, shared, area, address, searchInput, search, command }: Options) {
-  const { cell, move: moveCursor, page, hit } = useCursor();
+  const { cell, move: moveCursor, page, hit, anchor, setAnchor, ready, freeze } = useCursor();
   const [element, setElement] = React.useState(false);
-  const [anchor, setAnchor] = React.useState<Point & { line: boolean }>();
   const { active, layers } = useFocus();
   const focused = !tab.focused && !!active && active === layers?.normal.current;
   const inside = React.useRef(false);
   const picking = shared && element && focused;
-  const selecting = !owned && !!anchor && focused;
+  const selecting = !!anchor;
 
   React.useLayoutEffect(() => {
     if (!picking) return;
@@ -52,50 +51,17 @@ export function useBrowserActions({ tab, owned, shared, area, address, searchInp
     };
   }
 
-  function selectionRect() {
-    const rect = area.current!.getBoundingClientRect();
-    const corner = cellCorner();
-    const start = anchor ?? corner;
-    const x = anchor?.line ? 0 : Math.max(0, Math.min(start.x, corner.x));
-    const y = Math.max(0, Math.min(start.y, corner.y));
-    return {
-      x, y,
-      width: anchor?.line ? rect.width : Math.min(rect.width, Math.max(start.x, corner.x) + cell.width) - x,
-      height: Math.min(rect.height, Math.max(start.y, corner.y) + cell.height) - y,
-    };
-  }
-
-  function cellCorner() {
-    const rect = area.current!.getBoundingClientRect();
-    return { x: cell.x - rect.left, y: cell.y - rect.top };
-  }
-
-  React.useLayoutEffect(() => {
-    if (!selecting || !area.current) return;
-    const { left, top } = area.current.getBoundingClientRect();
-    const { x, y, width, height } = selectionRect();
-    window.envimIPC.overlay({ selection: { x: left + x, y: top + y, width, height } });
-  }, [selecting, anchor, cell]);
-  React.useLayoutEffect(() => {
-    if (!selecting) return;
-    return () => window.envimIPC.overlay({ selection: null });
-  }, [selecting]);
-
   function stopVisual() {
     setElement(false);
     setAnchor(undefined);
   }
 
-  function pick(line: boolean) {
+  function pick() {
     if (owned) setElement(!picking);
-    else setAnchor(selecting && anchor?.line === line ? undefined : { ...cellCorner(), line });
   }
 
   function copy(full: boolean) {
     if (full && !selecting) void command("capture");
-    if (full || !selecting) return;
-    void command("capture", selectionRect());
-    setAnchor(undefined);
   }
 
   function focusNormal() {
@@ -141,7 +107,6 @@ export function useBrowserActions({ tab, owned, shared, area, address, searchInp
 
   function escape() {
     if (picking) return setElement(false);
-    if (selecting) return setAnchor(undefined);
     if (owned) return;
     void command("send-escape");
     void command(tab.loading ? "stop" : "stop-find");
@@ -164,9 +129,9 @@ export function useBrowserActions({ tab, owned, shared, area, address, searchInp
   React.useLayoutEffect(() => {
     const visible = focused && !!hit().browser;
     if (visible) void command("cursor", cursorPoint());
-    else if (inside.current) stopVisual();
+    else if (inside.current) setElement(false);
     inside.current = visible;
   }, [focused, cell, command]);
 
-  return { visual: picking || selecting, picking, move, click, cursorPoint, focusNormal, onTextKey };
+  return { freeze, ready, setAnchor, visual: picking || selecting, picking, move, click, cursorPoint, focusNormal, onTextKey };
 }

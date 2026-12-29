@@ -8,7 +8,10 @@ import type { Action } from "envim/navigation/renderer/keymap";
 import { cursorMotion } from "envim/navigation/renderer/cursormotion";
 import { dispatchDomEvent } from "envim/shared/renderer/domevent";
 
+export { selectionRect } from "envim/navigation/renderer/cursormotion";
+
 export interface Context {
+  select: (line: boolean) => void;
   key: string;
   cell: { x: number; y: number; width: number; height: number };
   target: Element | null;
@@ -41,6 +44,7 @@ function scrollable({ key, target, dialog }: Context, direction = axis(key)) {
 }
 
 const common = {
+  pick: ({ key, select }: Context) => select(key === "V"),
   move: ({ key, cell, move }: Context) => move(cursorMotion(key, cell, window.innerWidth, window.innerHeight)!),
   hints: () => void dispatchDomEvent(document, navigationEvents.dom.hintRequested),
   click: (context: Context) => {
@@ -82,7 +86,7 @@ const editor = {
     if (winid > 0) neovim(winid, key === "g" ? "normal! gg" : "normal! G");
   },
   escape: null, search: edit, find: edit, close: edit,
-  address: edit, zoom: null, history: null, reload: null, pick: null, copy: null,
+  address: edit, zoom: null, history: null, reload: null, pick: "common", copy: null,
 } satisfies Pane;
 
 const browser = {
@@ -98,7 +102,7 @@ const browser = {
   zoom: ({ key, page }) => void page!.command("zoom", key === "-" ? -0.1 : 0.1),
   history: ({ key, page }) => void page!.command(key === "o" ? "back" : "forward"),
   reload: ({ page }) => void page!.command("reload"),
-  pick: ({ key, page }) => page!.pick(key === "V"),
+  pick: "common",
   copy: ({ key, page }) => page!.copy(key === "Y"),
 } satisfies Pane;
 
@@ -108,7 +112,10 @@ const agentTab = {
   scroll: null, edge: null,
   escape: ({ page }) => page!.escape(),
   search: null, find: null, close: null, address: null, zoom: null, history: null, reload: null,
-  pick: ({ key, page }) => { if (page!.shared && key === "v") page!.pick(false); },
+  pick: context => {
+    if (context.page!.shared && context.key === "v") context.page!.pick(false);
+    else common.pick(context);
+  },
   copy: ({ key, page }) => page!.copy(key === "Y"),
 } satisfies Pane;
 
@@ -128,19 +135,19 @@ const acp = {
   search: ({ layers }) => layers!.acp!.search(),
   find: ({ key, layers }) => layers!.acp!.find(key === "n" ? 1 : -1),
   close: null,
-  address: null, zoom: null, history: null, reload: null, pick: null, copy: null,
+  address: null, zoom: null, history: null, reload: null, pick: "common", copy: null,
 } satisfies Pane;
 
 const dom = {
   move: "common", hints: "common", click: "common", scroll: "common", edge: "common",
   escape: null, search: null, find: null, close: null,
-  address: null, zoom: null, history: null, reload: null, pick: null, copy: null,
+  address: null, zoom: null, history: null, reload: null, pick: "common", copy: null,
 } satisfies Pane;
 
 const dialog = {
   move: "common", hints: "common", click: "common", scroll: "common", edge: "common",
   escape: null, search: null, find: null, close: null,
-  address: null, zoom: null, history: null, reload: null, pick: null, copy: null,
+  address: null, zoom: null, history: null, reload: null, pick: "common", copy: null,
 } satisfies Pane;
 
 export const panes = { editor, browser, agentTab, acp, dom, dialog };

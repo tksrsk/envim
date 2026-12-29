@@ -479,11 +479,12 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     detach() { this.attached = false; },
     async sendCommand() { throw new Error('No compositor frame'); },
   };
-  guests[1].capturePage = async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('fallback') });
+  guests[1].capturePage = async () => ({ isEmpty: () => false, toPNG: () => Buffer.from('fallback'), toJPEG: () => Buffer.from('fallback') });
   const bounds = { x: 0, y: 0, width: 800, height: 600 };
   const snapshot = handlers.get('browser:snapshot:take');
   const fallback = `data:image/jpeg;base64,${Buffer.from('fallback').toString('base64')}`;
-  assert.equal(await snapshot(8, bounds), fallback);
+  const png = fallback.replace('jpeg', 'png');
+  assert.equal(await snapshot(8, bounds), png);
   assert.equal(await snapshot(8, bounds, 'thumbnail'), fallback);
   const cdpImage = Buffer.from('cdp-image').toString('base64');
   const captures = [];
@@ -491,10 +492,10 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
     captures.push([method, options]);
     return { data: cdpImage };
   };
-  assert.equal(await snapshot(8, bounds), `data:image/jpeg;base64,${cdpImage}`);
+  assert.equal(await snapshot(8, bounds), `data:image/png;base64,${cdpImage}`);
   assert.equal(await snapshot(8, bounds, 'thumbnail'), `data:image/jpeg;base64,${Buffer.from('thumbnail').toString('base64')}`);
   assert.deepEqual(captures, [
-    ['Page.captureScreenshot', { format: 'jpeg', quality: 90 }],
+    ['Page.captureScreenshot', { format: 'png' }],
     ['Page.captureScreenshot', { format: 'jpeg', quality: 90 }],
   ]);
 
@@ -599,7 +600,7 @@ test('every browser tab belongs to a group and shared tabs move into the agent g
   group.owner = owner;
 
   assert.equal(guests[1].subscribed, true);
-  assert.equal(await snapshot(8, bounds), fallback);
+  assert.equal(await snapshot(8, bounds), png);
   updateBounds(null);
   assert.equal(guests[1].subscribed, true);
   assert.equal(guests[1].throttling, false);

@@ -48,8 +48,10 @@ test('shared page only starts a pick with lowercase v', t => {
   h.press('l');
   h.press('V');
   assert.equal(h.mode.picking, false);
+  assert.equal(window.overlayState.selection.width, window.innerWidth);
   h.press('v');
   assert.equal(h.mode.picking, true);
+  assert.equal(window.overlayState.selection, null);
 });
 test('owned page cannot be closed through normal q', t => {
   const h = harness(t);
@@ -63,7 +65,7 @@ const engines = [{ name: 'Search', uri: 'https://find.test/?q=${query}', selecte
 
 function setup(t, answer) {
   const app = { workspaceId: 'w1', sessionId: 's1', setting: { searchengines: engines }, updateApp: update => { Object.assign(app, update(app)); return true; } };
-  const actions = { calls: [], visual: false, cursorPoint: () => ({ x: 1, y: 2 }), onTextKey() {} };
+  const actions = { calls: [], visual: false, ready: { current: null }, freeze: false, setAnchor: () => { actions.freeze = false; }, cursorPoint: () => ({ x: 1, y: 2 }), onTextKey() {} };
   for (const name of ['focusNormal', 'move']) actions[name] = (...args) => actions.calls.push([name, ...args]);
   // Menus open on hover; the tests look at their content directly.
   const Menu = ({ label, children }) => [typeof label === 'function' ? label() : label, typeof children === 'function' ? children('') : children];
@@ -141,7 +143,7 @@ test('a page under a menu is replaced by its picture', async t => {
   setup.overlaps = true;
   await ui.act(async () => { document.dispatchEvent(new window.Event('app:menu:changed')); await flush(); });
   assert.equal(ui.container.querySelector('img').src, 'data:image/png;base64,AA');
-  await ui.act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+  await ui.act(async () => { ui.container.querySelector('img').dispatchEvent(new window.Event('load')); await new Promise(resolve => setTimeout(resolve, 60)); });
   assert.deepEqual(ui.named('browser:bounds:update').at(-1), [null, 1]);
   setup.overlaps = false;
   await ui.act(async () => { document.dispatchEvent(new window.Event('app:menu:changed')); await flush(); });
@@ -214,4 +216,108 @@ test('passwords of the page come first and are filled or edited', async t => {
   assert.equal([...ui.container.querySelectorAll('[data-item]')].filter(item => item.textContent.includes('me')).length, 2);
   await ui.receive('browser:password:changed', []);
   assert.equal(item('me'), undefined);
+});
+
+function selectionPane(t, answer) {
+  const h = setup(t, answer);
+  const { ui } = h;
+  const Component = ui.load('browser/renderer/pane').BrowserPaneComponent;
+  const current = tab(1);
+  return { ...h, redraw: () => h.render(ui.React.createElement(Component, { group: { id: 'g', tabs: [current] }, tab: current })) };
+}
+
+test('menu and selection share one picture until both release it', async t => {
+  const { ui, actions, redraw } = selectionPane(t, name => name === 'browser:snapshot:take' ? 'data:image/png;base64,AA' : undefined);
+  await redraw();
+  actions.freeze = true;
+  await redraw();
+  await ui.act(async () => { ui.container.querySelector('img').dispatchEvent(new window.Event('load')); });
+  assert.equal(await actions.ready.current, true);
+  setup.overlaps = true;
+  actions.freeze = false;
+  await redraw();
+  assert.equal(ui.named('browser:snapshot:take').length, 1);
+  assert.ok(ui.container.querySelector('img'));
+  setup.overlaps = false;
+  await ui.act(async () => { document.dispatchEvent(new window.Event('app:menu:changed')); });
+  assert.equal(ui.container.querySelector('img'), null);
+  assert.equal(actions.ready.current, null);
+});
+
+test('snapshot failure cancels selection and the next attempt can start', async t => {
+  const { ui, actions, redraw } = selectionPane(t);
+  await redraw();
+  for (let i = 1; i <= 2; i++) {
+    actions.freeze = true;
+    await redraw();
+    assert.equal(await actions.ready.current, false);
+    assert.equal(actions.freeze, false);
+    await redraw();
+    assert.equal(ui.container.querySelector('img'), null);
+    assert.equal(ui.named('browser:snapshot:take').length, i);
+    assert.ok(ui.named('browser:bounds:update').at(-1)[0]);
+  }
+});
+
+test('host copy holds the browser snapshot until its response even after selection ends', async t => {
+  const React = require('react');
+  const previous = global.ResizeObserver;
+  global.ResizeObserver = class { observe() {} disconnect() {} };
+  t.after(() => { if (previous) global.ResizeObserver = previous; else delete global.ResizeObserver; });
+  let menu = false;
+  const bounds = [];
+  const { useBrowserBounds } = load('browser/renderer/bounds.ts', {
+    'envim/shared/renderer/menu': { menuOverlaps: () => menu },
+    'envim/shared/renderer/emit': { Emit: { send: async (name, rect) => {
+      if (name === 'browser:bounds:update') bounds.push(rect);
+      if (name === 'browser:snapshot:take') return 'data:image/png;base64,AA';
+    } } },
+  });
+  function Snapshot({ mode, area }) {
+    const slot = React.useRef(area);
+    const snapshot = useBrowserBounds(slot, 1, undefined, 1, mode.freeze, mode.ready, mode.setAnchor);
+    return snapshot && React.createElement('img', { src: snapshot.src, onLoad: snapshot.onLoad });
+  }
+  const ui = harness(t, 8, Snapshot);
+  const errors = t.mock.method(console, 'error', () => {});
+  ui.render(false);
+  const image = () => document.querySelector('main img');
+  let requests = 0;
+  for (const exit of ['Escape', 'v', 'blur']) for (const ok of [true, false]) {
+    const response = Promise.withResolvers();
+    ui.replies.copy = response.promise;
+    ui.press('v');
+    await ui.settle();
+    const png = image();
+    assert.ok(png);
+    png.dispatchEvent(new window.Event('load'));
+    assert.equal(await ui.mode.ready.current, true);
+    ui.press('y');
+    await ui.settle();
+    ui.press('y');
+    assert.equal(ui.sent.filter(([name]) => name === 'app:selection:copy').length, ++requests);
+    if (exit === 'blur') ui.flushSync(() => ui.input.current.blur());
+    else ui.press(exit);
+    assert.equal(window.overlayState.selection, null);
+    assert.equal(image(), png);
+    assert.equal(bounds.at(-1), null);
+    if (exit === 'blur') ui.flushSync(() => ui.input.current.focus());
+    menu = exit === 'Escape' && ok;
+    if (menu) document.dispatchEvent(new window.Event('app:menu:changed'));
+    const reselect = exit === 'v' && ok;
+    if (reselect) ui.press('V');
+    response.resolve(ok);
+    await ui.settle();
+    if (menu || reselect) {
+      assert.equal(image(), png);
+      assert.equal(bounds.at(-1), null);
+      if (reselect) ui.press('Escape');
+      menu = false;
+      document.dispatchEvent(new window.Event('app:menu:changed'));
+      await ui.settle();
+    }
+    assert.equal(image(), null);
+    assert.ok(bounds.at(-1));
+  }
+  assert.equal(errors.mock.callCount(), 3);
 });

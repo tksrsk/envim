@@ -33,7 +33,36 @@ export class Bootstrap {
     page.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
   }
 
+  private copySelection = async (event: Electron.IpcMainInvokeEvent, rect: Electron.Rectangle) => {
+    const win = AppWindow.win;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) return false;
+    if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+      rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0) return false;
+
+    try {
+      const zoom = event.sender.getZoomFactor();
+      const [width, height] = win.getContentSize();
+      const x = Math.round(rect.x * zoom);
+      const y = Math.round(rect.y * zoom);
+      const right = Math.round((rect.x + rect.width) * zoom);
+      const bottom = Math.round((rect.y + rect.height) * zoom);
+      // innerWidth/Height round to whole CSS pixels, even at fractional zoom.
+      if (right > width + Math.ceil(zoom / 2) || bottom > height + Math.ceil(zoom / 2)) return false;
+      const bounds = { x, y, width: Math.min(right, width) - x, height: Math.min(bottom, height) - y };
+      if (bounds.width <= 0 || bounds.height <= 0) return false;
+      const image = await event.sender.capturePage(bounds);
+      if (image.isEmpty()) return false;
+      const png = new Blob([new Uint8Array(image.toPNG())], { type: "image/png" });
+      await Electron.clipboard.write([new Electron.ClipboardItem({ "image/png": png })]);
+      return true;
+    } catch (error) {
+      console.error("Selection capture failed", error);
+      return false;
+    }
+  };
+
   private onReady = () => {
+    Electron.ipcMain.handle(appEvents.request.selectionCopy, this.copySelection);
     this.create();
   }
 

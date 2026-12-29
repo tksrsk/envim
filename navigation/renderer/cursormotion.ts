@@ -16,3 +16,13 @@ export function cursorMotion(key: string, { x, y, width, height }: Cell, right: 
     default: return undefined;
   }
 }
+
+export function selectionRect(start: { x: number; y: number; line: boolean }, cell: Cell, width: number, height: number) {
+  const x = start.line ? 0 : Math.min(start.x, cell.x);
+  const y = Math.min(start.y, cell.y);
+  return {
+    x, y,
+    width: start.line ? width : Math.min(width, Math.max(start.x, cell.x) + cell.width) - x,
+    height: Math.min(height, Math.max(start.y, cell.y) + cell.height) - y,
+  };
+}

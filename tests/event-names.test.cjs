@@ -71,9 +71,9 @@ test('every name is scope:domain:action, and its action tells whether it asks or
   assert.deepEqual(names.filter((name, index) => names.indexOf(name) !== index), [], 'no name is defined twice');
 });
 
-test('the renderer can ask for no more than before', () => {
+test('the renderer adds only the host selection copy request', () => {
   assert.equal(requests.size + internals.length, 63);
-  assert.deepEqual([...requestEvents].sort(), [...requests.values()].sort());
+  assert.deepEqual([...requestEvents].sort(), [...requests.values(), 'app:selection:copy'].sort());
   assert.deepEqual(events.filter(({ kind }) => kind === 'internal').map(({ name }) => name).sort(), [...internals].sort());
 });
 
