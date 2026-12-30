@@ -666,33 +666,19 @@ test('AC4.2.1 the breadcrumb goes back, names the subagent, and shows the reason
   assert.match(ui.container.textContent, /Out of tokens/);
 });
 
-test('AC1.1.1 the nested message of a subagent keeps its look: Cancel work, Cancelled, Failed, children and icon', async t => {
-  const { ui, view, h, settle } = await setup(t);
-  const show = (state, extra) => ui.render(h(view.SubagentMessageComponent, { session: of('c', state, { subagent: { description: 'Does things', capabilities: { cancel: {} } }, ...extra }), open: true, icon: h('i', { id: 'icon' }, 'I') },
-    h('p', { id: 'child' }, 'child conversation')));
-  await show(running);
-  assert.ok(ui.container.querySelector('#icon') === null, 'a running subagent has a spinner instead of the icon');
-  assert.match(ui.container.textContent, /Does things/);
-  assert.ok(ui.container.querySelector('#child'));
-  const cancel = [...ui.container.querySelectorAll('button')].find(button => button.textContent === 'Cancel work');
-  await ui.click(cancel);
-  await settle();
-  assert.deepEqual(ui.named('w1:acp:prompt:cancel'), [['c']]);
-  await show(idle('cancelled'));
-  assert.match(ui.container.textContent, /Cancelled/);
-  assert.ok(ui.container.querySelector('#icon'));
-  assert.equal([...ui.container.querySelectorAll('button')].some(button => button.textContent === 'Cancel work'), false);
-  await show(idle('error'));
-  assert.match(ui.container.textContent, /Failed/);
-  await show(waiting);
-  assert.ok([...ui.container.querySelectorAll('button')].some(button => button.textContent === 'Cancel work'));
-  await show(idle('end_turn'));
-  assert.doesNotMatch(ui.container.textContent, /Cancelled|Failed/);
-});
-
-test('AC1.1.1 AC5.1.4 the nested message of a subagent that cannot be cancelled has no Cancel work', async t => {
+test('a subagent in the conversation of its parent is one line with its state and its name, which opens it', async t => {
   const { ui, view, h } = await setup(t);
-  await ui.render(h(view.SubagentMessageComponent, { session: session('c', running), open: true, icon: null }, null));
-  assert.equal([...ui.container.querySelectorAll('button')].some(button => button.textContent === 'Cancel work'), false);
+  const opened = [];
+  const show = (state, extra) => ui.render(h(view.SubagentMessageComponent, { session: of('c', state, { subagent: { description: 'Does things', capabilities: { cancel: {} } }, ...extra }), onOpen: id => opened.push(id) }));
+  for (const [state, name] of [[running, 'RUN'], [waiting, 'WAIT'], [idle('error'), 'FAIL'], [idle('cancelled'), 'DONE_STOPPED'], [idle('end_turn'), 'DONE']]) {
+    await show(state);
+    assert.equal(ui.container.querySelectorAll('button').length, 1, 'there is no Cancel here');
+    assert.equal(ui.container.querySelector('.subagent-icon').dataset.state, name);
+    assert.doesNotMatch(ui.container.textContent, /Does things/);
+  }
+  const line = ui.container.querySelector('button');
+  assert.match(line.getAttribute('aria-label'), /^DONE .*, Done$/);
+  await ui.click(line);
+  assert.deepEqual(opened, ['c']);
 });
 

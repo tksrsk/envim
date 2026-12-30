@@ -75,6 +75,24 @@ test('a message between sessions names both, by id when the name is not known', 
   assert.equal(text(), 'Unknown sender → Unknown recipient');
 });
 
+test('a message between the conversation and its own subagent is left to the conversation of the subagent', async t => {
+  const { show, all, text } = await setup(t);
+  const message = (senderSessionId, recipientSessionId, value) => ({ sessionUpdate: 'session_message', messageId: value, senderSessionId, recipientSessionId, content: [{ type: 'text', text: value }] });
+  const started = { sessionUpdate: 'subagent_update', sessionId: 'child' };
+  const child = { id: 'child', name: 'Worker', plan: [], subagent: { sessionId: 'child', parentId: 's', state: { state: 'running' } } };
+  const sessions = new Map([['child', child]]);
+  const updates = [message('s', 'child', 'before'), started, message('s', 'child', 'order'), message('child', 's', 'report'), message(undefined, 'child', 'no sender'),
+    message('s', 'other', 'elsewhere'), message('child', 'other', 'between others')];
+  await show(updates, sessions);
+  assert.deepEqual(all('[data-kind="session_message"]').map(item => item.textContent.match(/elsewhere|between others|before|order|report|no sender/)[0]), ['elsewhere', 'between others']);
+  // The subagent is gone from the sessions: what it was told does not come back.
+  await show(updates, new Map());
+  assert.doesNotMatch(text(), /before|order|report|no sender/);
+  // In the conversation of the subagent the parent is not its subagent, so the order is shown.
+  await show(message('parent', 's', 'order'), new Map([['s', { ...child, id: 's' }]]));
+  assert.match(text(), /parent → Worker\s*order/);
+});
+
 test('a notice shows its title, its text and when the quota resets', async t => {
   const { show, text } = await setup(t);
   await show({ sessionUpdate: 'notice', severity: 'warning', title: 'Limit', description: 'Slow down', _meta: { resetsAt: new Date(Date.now() + 3600e3).toISOString() } });

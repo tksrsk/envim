@@ -353,12 +353,23 @@ interface MessageProps {
   messages: AcpSDK.SessionNotification[];
   sessionId: string;
   sessions?: ReadonlyMap<string, IAcpSession>;
+  onOpen?: (childSessionId: string) => void;
 }
 
-export const MessageComponent = React.memo(({ messages, sessionId, sessions }: MessageProps) => {
+export const MessageComponent = React.memo(({ messages, sessionId, sessions, onOpen }: MessageProps) => {
   type Entry = { message: AcpSDK.SessionNotification; index: number; subagent?: IAcpSession };
   type Group = { entries: Entry[]; toolCount: number; subagentCount: number; failedCount: number; groupable: boolean };
   const groups: Group[] = [];
+  // Taken from the conversation, not from the sessions: a subagent that is gone must not bring its messages back.
+  const children = new Set(messages.flatMap(({ sessionId: id, update }) => id === sessionId && update.sessionUpdate === "subagent_update" ? [update.sessionId] : []));
+
+  // What the conversation and its own subagent tell each other is read in the conversation of the subagent.
+  function isWithSubagent(update: AcpSDK.SessionUpdate) {
+    if (update.sessionUpdate !== "session_message") return false;
+    const { senderSessionId: sender, recipientSessionId: recipient } = update;
+    const own = (id?: string | null) => !id || id === sessionId;
+    return (!!sender && children.has(sender) && own(recipient)) || (!!recipient && children.has(recipient) && own(sender));
+  }
 
   function hasPendingRequest(update: AcpSDK.SessionUpdate) {
     return (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
@@ -381,7 +392,7 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
 
     const update = message.update;
     const subagent = update.sessionUpdate === "subagent_update" ? sessions?.get(update.sessionId) : undefined;
-    if (update.sessionUpdate === "subagent_update" && !subagent?.subagent) return;
+    if ((update.sessionUpdate === "subagent_update" && !subagent?.subagent) || isWithSubagent(update)) return;
     const entry = { message, index, subagent };
     const last = groups.at(-1);
     const finishedTool = (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
@@ -404,16 +415,11 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
     }
   });
 
-  function renderMessage({ message, index, subagent }: Entry, grouped = false) {
+  function renderMessage({ message, index, subagent }: Entry) {
     return (
       <Stack key={index} gap={0} px={2} py={4} className="animate fade-in acp-message" data-kind={message.update.sessionUpdate}>
         {subagent
-          ? (
-            <SubagentMessageComponent session={subagent} open={!grouped} icon={<AgentIconComponent />}>
-              <SessionPlansComponent session={subagent} />
-              <MessageComponent messages={messages} sessionId={subagent.id} sessions={sessions} />
-            </SubagentMessageComponent>
-          )
+          ? <SubagentMessageComponent session={subagent} onOpen={onOpen} />
           : <MessageMemoComponent message={message} sessions={sessions} />}
       </Stack>
     );
@@ -434,7 +440,7 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
       <Stack key={group.entries[0].index} gap={0} px={2} className="acp-message">
         <CollapseComponent label={outcome ? `${counts} · ${outcome}` : counts}
           icon={<Box component="i" c={group.failedCount ? "red" : undefined}>{kindIcons.other}</Box>}>
-          {group.entries.map(entry => renderMessage(entry, true))}
+          {group.entries.map(entry => renderMessage(entry))}
         </CollapseComponent>
       </Stack>
     );

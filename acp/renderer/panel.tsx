@@ -15,7 +15,7 @@ import { uiIcons } from "envim/shared/renderer/icons";
 import { ComposerComponent, ComposerState, SuggestionState, chipProps } from "envim/acp/renderer/composer";
 import { MessageKind, filterMessages, replaceMessage } from "envim/acp/renderer/conversation";
 import { HeaderComponent } from "envim/acp/renderer/header";
-import { MessageComponent, SessionPlanEntriesComponent, planProgress } from "envim/acp/renderer/message";
+import { MessageComponent, SessionPlanEntriesComponent, SessionPlansComponent, planProgress } from "envim/acp/renderer/message";
 import { ElicitationComponent } from "envim/acp/renderer/elicitation";
 import { UsageButtonComponent, UsageDrawerComponent, hasUsage } from "envim/acp/renderer/usage";
 import { usePromptForm } from "envim/acp/renderer/promptform";
@@ -281,7 +281,9 @@ export function AcpComponent() {
             <>
               {viewed && <SubagentBreadcrumb name={viewed.name} reason={toSubagentRow(viewed, undefined).reason} onBack={back} />}
               <Stack gap={0} p={6} style={{ flex: "1 1 auto", overflow: "auto" }} onScroll={onContainerScroll}>
-                <MessageComponent messages={state.messages} sessionId={viewingId ?? state.status.sessionId} sessions={sessionsById} />
+                {viewed?.subagent?.description && <Text size="xs" c="dimmed">{viewed.subagent.description}</Text>}
+                {viewed && <SessionPlansComponent session={viewed} />}
+                <MessageComponent messages={state.messages} sessionId={viewingId ?? state.status.sessionId} sessions={sessionsById} onOpen={openChild} />
                 {!viewingId && state.session?.queued?.map(entry => (
                   <Paper key={entry.id} className="acp-user-prompt" p="7px 9px" radius={4} bg="var(--mantine-color-cyan-light)" style={{ opacity: .5 }}>
                     <Text size="xs" c="dimmed"><i>{uiIcons.pending}</i> Queued</Text>

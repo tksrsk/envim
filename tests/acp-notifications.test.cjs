@@ -165,7 +165,7 @@ test('renders both plan formats and streams messages in the child transcript', a
     plans: [{ type: 'markdown', planId: 'new', content: '**New plan**' }] };
   const child = { id: 'child', name: 'Worker', commands: [], configOptions: [], plan: [],
     plans: [{ type: 'markdown', planId: 'new', content: 'Child tasks' }],
-    subagent: { sessionId: 'child', parentId: 'active', state: { state: 'running' } } };
+    subagent: { description: 'Handles a task', sessionId: 'child', parentId: 'active', state: { state: 'running' } } };
   const reviewer = { ...child, id: 'reviewer', name: 'Reviewer', plans: [],
     subagent: { sessionId: 'reviewer', parentId: 'active', state: { state: 'idle', stopReason: 'end_turn' } } };
   await ui.receive('acp:session:updated', 'active', [session, child, reviewer]);
@@ -177,38 +177,37 @@ test('renders both plan formats and streams messages in the child transcript', a
   assert.doesNotMatch(ui.container.textContent, /Old checklist/);
   await React.act(async () => plans.click());
   assert.match(ui.container.textContent, /Old checklist/);
-  const worker = [...ui.container.querySelectorAll('.envim-collapse')].find(row => row.querySelector('button')?.textContent.includes('Worker'));
-  assert.ok(worker.querySelector('button .mantine-Loader-root'));
-  assert.match(worker.textContent, /Child tasks/);
+  const line = name => [...ui.container.querySelectorAll('.acp-message .subagent-main')].find(button => button.textContent.includes(name));
+  assert.ok(line('Worker').querySelector('.mantine-Loader-root'));
+  assert.doesNotMatch(ui.container.textContent, /Child tasks|Handles a task/);
   assert.equal(ui.container.querySelector('strong').textContent, 'New plan');
   await ui.message({ sessionUpdate: 'session_message_chunk', messageId: 'same', content: { type: 'text', text: '**Hello' } }, 'child');
   await ui.message({ sessionUpdate: 'session_message', messageId: 'same', senderSessionId: 'active', recipientSessionId: 'child' }, 'child');
   await ui.message({ sessionUpdate: 'session_message_chunk', messageId: 'same', content: { type: 'text', text: ' world**' } }, 'child');
   await ui.message({ sessionUpdate: 'session_message', messageId: 'same', content: [{ type: 'text', text: 'Parent transcript' }] });
-  const messages = [...ui.container.querySelectorAll('[data-kind="session_message"]')];
-  assert.equal(messages.length, 2);
-  const childMessage = messages.find(message => message.textContent.includes('Parent → Worker'));
-  assert.equal(childMessage.querySelector('strong').textContent, 'Hello world');
-  assert.match(messages.find(message => message !== childMessage).textContent, /Parent transcript/);
-  assert.ok(worker.querySelector('.envim-collapse').compareDocumentPosition(childMessage) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  const messages = () => [...ui.container.querySelectorAll('[data-kind="session_message"]')];
+  assert.equal(messages().length, 1);
+  assert.match(messages()[0].textContent, /Parent transcript/);
+  await React.act(async () => line('Worker').click());
+  // The shared state of this test does not draw the panel again by itself.
+  await ui.receive('acp:session:updated', 'active', [session, child, reviewer]);
+  assert.equal(messages().length, 1);
+  assert.match(messages()[0].textContent, /Parent → Worker/);
+  assert.equal(messages()[0].querySelector('strong').textContent, 'Hello world');
+  assert.match(ui.container.textContent, /Handles a task/);
+  assert.match(ui.container.textContent, /Child tasks/);
+  await React.act(async () => ui.container.querySelector('[aria-label="Back to parent conversation"]').click());
   await ui.receive('acp:session:updated', 'active', [session, {
     ...child, subagent: { ...child.subagent, state: { state: 'idle', stopReason: 'cancelled' } }
   }, reviewer]);
   const history = [...ui.container.querySelectorAll('button')].find(button => button.textContent.includes('1 tool call, 2 subagents'));
   assert.equal(history.getAttribute('aria-expanded'), 'false');
-  assert.doesNotMatch(ui.container.textContent, /Hello world/);
+  assert.ok(history.compareDocumentPosition(messages()[0]) & window.Node.DOCUMENT_POSITION_FOLLOWING);
   await React.act(async () => history.click());
-  const finishedWorker = [...ui.container.querySelectorAll('button')].find(button => button.textContent.includes('Worker'));
-  assert.match(finishedWorker.textContent, /Cancelled/);
   assert.match(ui.container.textContent, /Lookup/);
-  assert.match(ui.container.textContent, /Reviewer/);
-  const parentMessage = messages.find(message => message !== childMessage);
-  assert.ok(history.compareDocumentPosition(parentMessage) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.equal(finishedWorker.querySelector('.mantine-Loader-root'), null);
-  assert.equal(finishedWorker.getAttribute('aria-expanded'), 'false');
+  assert.ok(line('Reviewer'));
+  assert.equal(line('Worker').querySelector('.subagent-icon').dataset.state, 'DONE_STOPPED');
   assert.doesNotMatch(ui.container.textContent, /Hello world/);
-  await React.act(async () => finishedWorker.click());
-  assert.match(ui.container.textContent, /Hello world/);
 });
 
 test('an unreported subagent status does not split a group of completed tool runs', async t => {

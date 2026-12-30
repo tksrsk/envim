@@ -305,7 +305,7 @@ async function setup(t, { visible = true, active = true, viewingId, registry = [
     'navigation/renderer/panemode': { usePaneMode: none },
     'shared/renderer/menu': { trackMenu: () => () => {}, MenuComponent: Menu, SubMenuComponent: Menu, TreeMenuItemsComponent: none, MenuItemComponent: none },
     'acp/renderer/message': {
-      AgentIconComponent: none, SessionPlanEntriesComponent: none, planProgress: () => ({ entries: [], completed: 0 }),
+      AgentIconComponent: none, SessionPlanEntriesComponent: none, SessionPlansComponent: none, planProgress: () => ({ entries: [], completed: 0 }),
       MessageComponent: React.memo(props => { renders.push(props); return React.createElement('div', { 'data-conversation': props.sessionId }, `conversation ${props.sessionId}`); }),
     },
     'acp/renderer/elicitation': { ElicitationComponent: none, requestElicitation() {} },

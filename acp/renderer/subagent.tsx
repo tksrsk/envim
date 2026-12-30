@@ -1,23 +1,22 @@
 import React from "react";
-import { Box, Button, Group, Loader, Stack, Text, UnstyledButton, ActionIcon } from "@mantine/core";
+import { Box, Button, Group, Loader, Text, UnstyledButton, ActionIcon } from "@mantine/core";
 import type * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
 import { acpEvents } from "envim/shared/common/events";
 import type { IAcpSession } from "envim/shared/common/types/acp";
 
-import { CollapseComponent } from "envim/shared/renderer/collapse";
 import { uiIcons } from "envim/shared/renderer/icons";
 import { useWorkspace } from "envim/shared/renderer/workspace";
 
 import { requestElicitation } from "envim/acp/renderer/elicitation";
-import { countSubagents, sortSubagents, subagentStatus, type SubagentState } from "envim/acp/renderer/status";
+import { countSubagents, sortSubagents, type SubagentState } from "envim/acp/renderer/status";
 import {
   BUSY_TIMEOUT, STATE_VIEW, ariaLabel, pendingRequests, shouldResetBusy, sameSubagentRow, stripProgress, toSubagentRow,
   type ISubagentRow, type SubagentBusy,
 } from "envim/acp/renderer/subagentrow";
 
 // The rows, the button of the strip and the breadcrumb of the subagents, and the subagent inside a conversation.
-// This file must not import message.tsx: that one imports this one and hands over the children and the icon.
+// This file must not import message.tsx: that one imports this one.
 
 function IconComponent({ state }: { state: SubagentState }) {
   const { spinner, glyph, color } = STATE_VIEW[state];
@@ -160,35 +159,14 @@ export function SubagentBreadcrumb({ name, reason, onBack }: { name: string; rea
   );
 }
 
-interface IMessageProps {
-  session: IAcpSession;
-  open: boolean;
-  icon?: React.ReactNode;
-  children?: React.ReactNode;
-}
-
-/** A subagent inside the conversation of its parent. `children` are its plans and its own conversation. */
-export function SubagentMessageComponent({ session, open, icon, children }: IMessageProps) {
-  const { emit } = useWorkspace();
-  const child = session.subagent!;
-  const state = subagentStatus(session);
-  const active = state === "RUN" || state === "WAIT";
-  const outcome = state === "DONE_STOPPED" ? "Cancelled" : state === "FAIL" ? "Failed" : undefined;
-  const color = state === "WAIT" ? "yellow" : state === "FAIL" ? "red" : state === "DONE_STOPPED" ? "gray" : undefined;
+/** A subagent inside the conversation of its parent: one line that opens its own conversation. */
+export function SubagentMessageComponent({ session, onOpen }: { session: IAcpSession; onOpen?: (childSessionId: string) => void }) {
+  const row = toSubagentRow(session, undefined);
 
   return (
-    <CollapseComponent label={session.name} badge={outcome} open={open}
-      icon={state === "RUN" ? <Loader size="1em" /> : <Box component="span" c={color}>{icon}</Box>}
-    >
-      <Stack gap={4} pl="xs">
-        {child.description && <Text size="xs">{child.description}</Text>}
-        {child.capabilities?.cancel && active && (
-          <Button size="compact-xs" variant="subtle" color="red" onClick={() => emit.send(acpEvents.request.promptCancel, session.id)}>
-            Cancel work
-          </Button>
-        )}
-        {children}
-      </Stack>
-    </CollapseComponent>
+    <UnstyledButton className="subagent-main" fz="inherit" aria-label={ariaLabel(row)} onClick={() => onOpen?.(row.id)}>
+      <IconComponent state={row.state} />
+      <span className="subagent-name">{row.name}</span>
+    </UnstyledButton>
   );
 }
