@@ -243,6 +243,79 @@ for (const version of [1, 2]) {
   });
 }
 
+for (const version of [1, 2]) {
+  const ask = async (h, sessionId = 'new') => {
+    const signal = new AbortController().signal;
+    const answer = h.acp.interactions.onRequestPermission({ sessionId, toolCall: { toolCallId: 't1', title: 'Run ls' },
+      options: [{ optionId: 'once', kind: 'allow_once', name: 'Allow' }] }, signal);
+    await flush();
+    return { answer, requestId: Object.keys(h.acp.permission).at(-1) };
+  };
+
+  test(`v${version}: E1 a permission reply says whether a pending request was answered`, async () => {
+    const h = setupPrompt(version);
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:session:create');
+    const { answer, requestId } = await ask(h);
+    assert.equal(h.handlers['acp:permission:reply']('perm_unknown', 'once'), false);
+    assert.equal(h.handlers['acp:permission:reply'](requestId, 'once'), true);
+    assert.deepEqual(await answer, { outcome: { outcome: 'selected', optionId: 'once' } });
+    assert.equal(h.handlers['acp:permission:reply'](requestId, 'once'), false);
+  });
+
+  test(`v${version}: E1 an empty option answers a pending permission as cancelled, and still gives true`, async () => {
+    const h = setupPrompt(version);
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:session:create');
+    const { answer, requestId } = await ask(h);
+    assert.equal(h.handlers['acp:permission:reply'](requestId, ''), true);
+    assert.deepEqual(await answer, { outcome: { outcome: 'cancelled' } });
+  });
+
+  test(`v${version}: E1 an elicitation reply says whether a pending question was answered, and not without an action`, async () => {
+    const h = setupPrompt(version);
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:session:create');
+    const answer = h.acp.interactions.onCreateElicitation({ mode: 'form', sessionId: 'new', message: 'Which?', requestedSchema: { type: 'object', properties: {} } }, new AbortController().signal);
+    await flush();
+    const [requestId] = Object.keys(h.acp.interactions.elicitation);
+    assert.equal(h.handlers['acp:elicitation:reply']('elicit_unknown', 'accept'), false);
+    assert.equal(h.handlers['acp:elicitation:reply'](requestId), false);
+    assert.equal(Object.keys(h.acp.interactions.elicitation).length, 1);
+    assert.equal(h.handlers['acp:elicitation:reply'](requestId, 'decline'), true);
+    assert.deepEqual(await answer, { action: 'decline' });
+    assert.equal(h.handlers['acp:elicitation:reply'](requestId, 'decline'), false);
+  });
+
+  test(`v${version}: E1 a prompt cancel says whether a cancel was requested`, async () => {
+    const h = setupPrompt(version);
+    const cancel = id => h.handlers['acp:prompt:cancel'](id);
+    assert.equal(cancel('new'), false, 'no adapter');
+    await h.run('acp:agent:start', agent);
+    await h.run('acp:session:create');
+    assert.equal(cancel('new'), true, 'the current session');
+    assert.equal(cancel('other'), false, 'not the current session and not a child');
+
+    h.acp.sessions.child = { id: 'child', name: 'Child', plan: [], subagent: { sessionId: 'child', parentId: 'new', capabilities: { cancel: {} } } };
+    h.acp.sessions.mute = { id: 'mute', name: 'Mute', plan: [], subagent: { sessionId: 'mute', parentId: 'new' } };
+    assert.equal(cancel('child'), true, 'a child that can be cancelled');
+    assert.equal(cancel('mute'), false, 'a child without the capability');
+    h.acp.adapter.attachmentMode = () => 'load';
+    assert.equal(cancel('child'), false, 'while the session is attached');
+  });
+}
+
+test('E1 a reply that nobody reads still works: cancelPendingRequests answers every pending request', async () => {
+  const h = setupPrompt(1);
+  await h.run('acp:agent:start', agent);
+  await h.run('acp:session:create');
+  const signal = new AbortController().signal;
+  const answer = h.acp.interactions.onRequestPermission({ sessionId: 'new', toolCall: { toolCallId: 't1' }, options: [] }, signal);
+  await flush();
+  h.acp.interactions.cancelPendingRequests();
+  assert.deepEqual(await answer, { outcome: { outcome: 'cancelled' } });
+});
+
 test('the sender of a prompt is told whether the agent got it', async () => {
   const h = setupPrompt(1);
   const prompt = async sessionId => {

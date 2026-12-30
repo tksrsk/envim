@@ -24,6 +24,7 @@ export const appEvents = {
     stateChanged: notice<[state: IAppState]>("app:state:changed"),
     themeChanged: notice<[theme: Theme]>("app:theme:changed"),
     notificationAdded: notice<[workspaceId: string, notification: INotification]>("app:notification:added"),
+    notificationResolved: notice<[workspaceId: string, sessionId: string, childSessionId: string]>("app:notification:resolved"),
     formRequested: notice<[form: IFormRequest<"global">]>("app:form:requested"),
   },
   local: {

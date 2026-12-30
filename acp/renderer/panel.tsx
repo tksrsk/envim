@@ -1,5 +1,5 @@
 import React from "react";
-import { Box, Button, Group, Loader, Paper, Stack, Text, TextInput } from "@mantine/core";
+import { Box, Button, Group, Loader, Paper, Stack, Text, TextInput, VisuallyHidden } from "@mantine/core";
 import * as AcpSDK from "@agentclientprotocol/sdk/unstable";
 
 import { acpEvents, appEvents } from "envim/shared/common/events";
@@ -21,7 +21,10 @@ import { UsageButtonComponent, UsageDrawerComponent, hasUsage } from "envim/acp/
 import { usePromptForm } from "envim/acp/renderer/promptform";
 import { SearchState, useSearch } from "envim/acp/renderer/search";
 import { SettingItem, SettingKey, authForm, changeSettingItem } from "envim/acp/renderer/settingform";
-import { initialStatus, isAuthenticating, isBusy, isConnected, isConnecting, isDisconnected, isRunning } from "envim/acp/renderer/status";
+import { allSubagentsDone, initialStatus, isAuthenticating, isBusy, isConnected, isConnecting, isDisconnected, isRunning } from "envim/acp/renderer/status";
+import { SubagentBreadcrumb, SubagentList, SubagentStripButton } from "envim/acp/renderer/subagent";
+import { toSubagentRow } from "envim/acp/renderer/subagentrow";
+import { useSubagentViewing } from "envim/acp/renderer/viewing";
 
 interface State extends ComposerState, SearchState {
   status: IAcpStatus;
@@ -65,8 +68,28 @@ export function AcpComponent() {
   const main = active === textarea.current ? "input" : active === searchInput.current ? "search" : "blur";
 
   const [suggestion, setSuggestion] = React.useState<SuggestionState>({ index: 0, dismissed: false });
-  const [drawer, setDrawer] = React.useState<"background" | "plans" | "usage">();
+  const [drawer, setDrawer] = React.useState<"background" | "plans" | "usage" | "subagents">();
   React.useEffect(() => { if (drawer === "usage") emit.send(acpEvents.request.quotaRefresh); }, [drawer]);
+
+  const { subagents, viewingId, openChild, back, announcement, onKeyDown, messageCleared } = useSubagentViewing({
+    rootId: state.status.sessionId, sessions: state.sessions, panel, scroll,
+    // Going back from a subagent closes the list of the subagents when all of them are done.
+    onBack: subagents => setDrawer(drawer => drawer === "subagents" && allSubagentsDone(subagents) ? undefined : drawer),
+  });
+  const subagentsDone = allSubagentsDone(subagents);
+  const wasDone = React.useRef(subagentsDone);
+
+  // The list closes when the last subagent is gone, and when all of them became done while no subagent is viewed.
+  React.useEffect(() => {
+    const finished = subagentsDone && !wasDone.current;
+    wasDone.current = subagentsDone;
+    setDrawer(drawer => drawer === "subagents" && (!subagents.length || (finished && !viewingId)) ? undefined : drawer);
+  }, [subagentsDone, subagents.length, viewingId]);
+
+  // A search belongs to the conversation that it was made in.
+  React.useEffect(() => {
+    setState(state => state.search.highlight ? { ...state, search: { ...state.search, highlight: false } } : state);
+  }, [viewingId]);
 
   React.useEffect(() => {
     emit.on(acpEvents.notice.fileAdded, onAcpFileAdded);
@@ -89,11 +112,11 @@ export function AcpComponent() {
   }, []);
 
   React.useEffect(() => {
-    state.messages.length && !state.scroll && scrollToBottom();
+    state.messages.length && !state.scroll && !viewingId && scrollToBottom();
   }, [state.messages]);
 
   React.useEffect(() => {
-    if (!visible) return;
+    if (!visible || viewingId) return;
 
     isDisconnected(state.status) || scrollToBottom();
   }, [visible]);
@@ -128,6 +151,7 @@ export function AcpComponent() {
   function onAcpMessageCleared(sessionIds: string[]) {
     const ids = new Set(sessionIds);
     setState(state => ({ ...state, messages: state.messages.filter(message => !ids.has(message.sessionId)) }));
+    messageCleared(sessionIds);
   }
 
   function onAcpSessionUpdated(sessionId: string | undefined, sessions: IAcpSession[]) {
@@ -190,7 +214,7 @@ export function AcpComponent() {
       panel: panel.current, messages: () => scroll.current?.parentElement,
       search: onSearchInput,
       find: (step: 1 | -1) => { if (state.search.query) onSearch(state.search.active + step); },
-      clearSearch: () => { if (state.search.highlight) clearSearch(); },
+      clearSearch: () => { if (state.search.highlight) clearSearch(); else if (viewingId) back(); },
     };
     layers.acp = current;
     return () => { if (layers.acp === current) layers.acp = undefined; };
@@ -221,6 +245,7 @@ export function AcpComponent() {
   }
 
   const sessionsById = React.useMemo(() => new Map(state.sessions.map(session => [session.id, session])), [state.sessions]);
+  const viewed = viewingId ? sessionsById.get(viewingId) : undefined;
 
   function stripButtonProps(name: NonNullable<typeof drawer>, title: string) {
     return {
@@ -240,7 +265,7 @@ export function AcpComponent() {
 
         <HeaderComponent status={state.status} session={state.session} sessions={state.sessions} onAgentStart={onAcpAgentStart} onSearch={onSearchInput} />
 
-        <MessagesFrameComponent pane={panel} disabled={!visible || !workspaceActive} search={main === "search"}>
+        <MessagesFrameComponent pane={panel} disabled={!visible || !workspaceActive} search={main === "search"} onKeyDown={onKeyDown}>
           {isAuthenticating(state.status) ? (
             <Stack align="center" justify="center" gap={4} p="md" style={{ flex: 1 }}>
               <Text size="xs">Authentication in progress</Text>
@@ -254,9 +279,10 @@ export function AcpComponent() {
             </Stack>
           ) : state.status.sessionId ? (
             <>
+              {viewed && <SubagentBreadcrumb name={viewed.name} reason={toSubagentRow(viewed, undefined).reason} onBack={back} />}
               <Stack gap={0} p={6} style={{ flex: "1 1 auto", overflow: "auto" }} onScroll={onContainerScroll}>
-                <MessageComponent messages={state.messages} sessionId={state.status.sessionId} sessions={sessionsById} />
-                {state.session?.queued?.map(entry => (
+                <MessageComponent messages={state.messages} sessionId={viewingId ?? state.status.sessionId} sessions={sessionsById} />
+                {!viewingId && state.session?.queued?.map(entry => (
                   <Paper key={entry.id} className="acp-user-prompt" p="7px 9px" radius={4} bg="var(--mantine-color-cyan-light)" style={{ opacity: .5 }}>
                     <Text size="xs" c="dimmed"><i>{uiIcons.pending}</i> Queued</Text>
                     <Text inherit style={{ whiteSpace: "pre-wrap" }}>{entry.text}</Text>
@@ -285,11 +311,12 @@ export function AcpComponent() {
         {state.status.elicitation && (
           <ElicitationComponent key={state.status.elicitation.requestId} request={state.status.elicitation} />
         )}
-        {(stripRunning || backgroundCount > 0 || plan.entries.length > 0 || usage) && (
+        {(stripRunning || backgroundCount > 0 || plan.entries.length > 0 || subagents.length > 0 || usage) && (
           <Group gap={4} wrap="nowrap" px={2} className="acp-status-strip">
             {stripRunning && <Loader size="1em" aria-label="Running" />}
             {backgroundCount > 0 && <Button {...stripButtonProps("background", "Background work")} leftSection={<i>{uiIcons.background}</i>}>{backgroundCount}</Button>}
             {plan.entries.length > 0 && <Button {...stripButtonProps("plans", "Plans")} leftSection={<i>{uiIcons.plan}</i>}>{plan.completed}/{plan.entries.length}</Button>}
+            <SubagentStripButton sessions={subagents} {...stripButtonProps("subagents", "Subagents")} />
             <Box flex={1} />
             {usage && <UsageButtonComponent usage={state.session?.usage} quota={state.status.quota} {...stripButtonProps("usage", "Usage")} />}
           </Group>
@@ -313,27 +340,36 @@ export function AcpComponent() {
           </Paper>
         )}
 
+        {drawer === "subagents" && subagents.length > 0 && (
+          <Paper withBorder radius="md" p={6} mah="30vh" style={{ overflowY: "auto" }}>
+            <SubagentList sessions={subagents} messages={state.messages} viewingId={viewingId} onOpen={openChild} />
+          </Paper>
+        )}
+
         {isConnected(state.status) && (
           <ComposerComponent status={state.status} session={state.session} state={state} setState={setComposer}
             suggestion={suggestion} setSuggestion={setSuggestion} textarea={textarea} focused={main === "input"}
             onLeave={() => layers?.normal.current?.focus()} onCancel={onAcpPromptCancel} />
         )}
 
+        <VisuallyHidden role="status" aria-live="polite" aria-atomic="true">{announcement}</VisuallyHidden>
+
       </Stack>
     </FocusProvider>
   );
 }
 
-function MessagesFrameComponent({ pane, disabled, search, children }: {
+function MessagesFrameComponent({ pane, disabled, search, onKeyDown, children }: {
   pane: React.RefObject<HTMLDivElement | null>;
   disabled: boolean;
   search: boolean;
+  onKeyDown: (e: React.KeyboardEvent) => void;
   children: React.ReactNode;
 }) {
   const mode = usePaneMode(pane, disabled);
 
   return (
-    <Paper withBorder radius="md" className="acp-messages" data-mode={search ? "orange" : mode ?? "default"} style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
+    <Paper withBorder radius="md" className="acp-messages" data-mode={search ? "orange" : mode ?? "default"} onKeyDown={onKeyDown} style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
       {children}
     </Paper>
   );

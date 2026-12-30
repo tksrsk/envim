@@ -16,8 +16,11 @@ import { useWorkspace } from "envim/shared/renderer/workspace";
 
 import { CollapseComponent } from "envim/shared/renderer/collapse";
 import { ElicitationComponent } from "envim/acp/renderer/elicitation";
-import { childWork } from "envim/acp/renderer/status";
+import { childWork, planProgress } from "envim/acp/renderer/status";
+import { SubagentMessageComponent } from "envim/acp/renderer/subagent";
 import { quotaResetLabel } from "envim/acp/renderer/usage";
+
+export { planProgress };
 
 const kindIcons: Record<string, string> = {
   read: "\u{F0219}",
@@ -320,11 +323,6 @@ function renderPlanEntries(entries: AcpSDK.PlanEntry[]) {
   ));
 }
 
-export function planProgress(session: IAcpSession) {
-  const entries = [...session.plan, ...(session.plans ?? []).flatMap(plan => plan.type === "items" ? plan.entries : [])];
-  return { entries, completed: entries.filter(entry => ["completed", "failed"].includes(entry.status)).length };
-}
-
 export function SessionPlanEntriesComponent({ session }: { session: IAcpSession }) {
   return (
     <>
@@ -347,30 +345,6 @@ export function SessionPlansComponent({ session }: { session: IAcpSession }) {
   return (
     <CollapseComponent label="Plans" icon={<i>{uiIcons.plan}</i>} badge={entries.length ? `${completed} / ${entries.length}` : undefined} open>
       <SessionPlanEntriesComponent session={session} />
-    </CollapseComponent>
-  );
-}
-
-function SubagentMessageComponent({ session, messages, sessions, open }: Pick<MessageProps, "messages" | "sessions"> & { session: IAcpSession; open: boolean }) {
-  const { emit } = useWorkspace();
-  const child = session.subagent!;
-  const work = childWork(session);
-  const outcome = work === "cancelled" ? "Cancelled" : work === "failed" ? "Failed" : undefined;
-  const color = work === "waiting" ? "yellow" : work === "failed" ? "red" : work === "cancelled" ? "gray" : undefined;
-  return (
-    <CollapseComponent label={session.name} badge={outcome} open={open}
-      icon={work === "running" ? <Loader size="1em" /> : <Box component="span" c={color}><AgentIconComponent /></Box>}
-    >
-      <Stack gap={4} pl="xs">
-        {child.description && <Text size="xs">{child.description}</Text>}
-        {child.capabilities?.cancel && (work === "running" || work === "waiting") && (
-          <Button size="compact-xs" variant="subtle" color="red" onClick={() => emit.send(acpEvents.request.promptCancel, session.id)}>
-            Cancel work
-          </Button>
-        )}
-        <SessionPlansComponent session={session} />
-        <MessageComponent messages={messages} sessionId={session.id} sessions={sessions} />
-      </Stack>
     </CollapseComponent>
   );
 }
@@ -434,7 +408,12 @@ export const MessageComponent = React.memo(({ messages, sessionId, sessions }: M
     return (
       <Stack key={index} gap={0} px={2} py={4} className="animate fade-in acp-message" data-kind={message.update.sessionUpdate}>
         {subagent
-          ? <SubagentMessageComponent session={subagent} messages={messages} sessions={sessions} open={!grouped} />
+          ? (
+            <SubagentMessageComponent session={subagent} open={!grouped} icon={<AgentIconComponent />}>
+              <SessionPlansComponent session={subagent} />
+              <MessageComponent messages={messages} sessionId={subagent.id} sessions={sessions} />
+            </SubagentMessageComponent>
+          )
           : <MessageMemoComponent message={message} sessions={sessions} />}
       </Stack>
     );

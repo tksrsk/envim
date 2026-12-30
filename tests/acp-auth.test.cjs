@@ -980,7 +980,7 @@ test('permission requests and finished turns announce attention on the root sess
   h.handlers['acp:prompt:send']('root', 'Hello');
   await flush();
   assert.deepEqual(attention(), [
-    { source: 'agent', sessionId: 'root', name: 'Root', kind: 'waiting', detail: 'Edit file' },
+    { source: 'agent', sessionId: 'root', name: 'Root', kind: 'waiting', detail: 'Edit file', childSessionId: 'child', childName: 'Child', childRequest: 'permission' },
     { source: 'agent', sessionId: 'root', name: 'Root', kind: 'done', detail: 'max_tokens' },
   ]);
 

@@ -332,10 +332,12 @@ export class Acp implements AcpOwner {
     } });
   }
 
-  private onAcpPromptCancel = (sessionId: string) => {
+  private onAcpPromptCancel = (sessionId: string): boolean => {
     const child = this.sessions[sessionId]?.subagent;
-    if (child ? !child.capabilities?.cancel || this.adapter?.attachmentMode?.(this.rootSessionId(sessionId)) : sessionId !== this.state.sessionId) return;
-    this.adapter?.cancelPrompt(sessionId);
+    if (child ? !child.capabilities?.cancel || this.adapter?.attachmentMode?.(this.rootSessionId(sessionId)) : sessionId !== this.state.sessionId) return false;
+    if (!this.adapter) return false;
+    this.adapter.cancelPrompt(sessionId);
+    return true;
   };
 
   private onAcpStdoutReceived = (data: string) => {
@@ -343,11 +345,20 @@ export class Acp implements AcpOwner {
     this.stdoutPush?.(data);
   };
 
-  notify(kind: INotification["kind"], detail: string, sessionId?: string) {
+  notify(kind: INotification["kind"], detail: string, sessionId?: string, request?: INotification["childRequest"]) {
     const root = sessionId ? this.sessions[this.rootSessionId(sessionId)] : undefined;
     if (sessionId && !root) return;
 
-    Emit.send(appEvents.notice.notificationAdded, this.workspace.id, { source: "agent", sessionId: root?.id, name: root?.name ?? this.state.agent?.name ?? "Agent", kind, detail } satisfies INotification);
+    const child = request && sessionId && this.sessions[sessionId]?.subagent ? this.sessions[sessionId] : undefined;
+    const childInfo = child && { childSessionId: child.id, childName: child.name || "Agent", childRequest: request };
+    Emit.send(appEvents.notice.notificationAdded, this.workspace.id, { source: "agent", sessionId: root?.id, name: root?.name ?? this.state.agent?.name ?? "Agent", kind, detail, ...childInfo } satisfies INotification);
+  }
+
+  // The request of a subagent is answered: its notification can go. The parent may be removed already, then its id is the one that is left.
+  notifyResolved(sessionId: string) {
+    if (!this.sessions[sessionId]?.subagent) return;
+
+    Emit.send(appEvents.notice.notificationResolved, this.workspace.id, this.rootSessionId(sessionId) || sessionId, sessionId);
   }
 
   notifySessionUpdate(): void {

@@ -15,13 +15,16 @@ export const acpEvents = {
     agentStop: workspaceRequest("acp:agent:stop"),
     authAuthenticate: workspaceRequest<[methodId: string, action?: string, env?: { [key: string]: string }]>("acp:auth:authenticate"),
     authLogout: workspaceRequest("acp:auth:logout"),
-    elicitationReply: workspaceRequest<ElicitationReply>("acp:elicitation:reply"),
-    permissionReply: workspaceRequest<[requestId: string, optionId: string]>("acp:permission:reply"),
+    // Answers whether a pending question was answered.
+    elicitationReply: workspaceRequest<ElicitationReply, boolean>("acp:elicitation:reply"),
+    // Answers whether a pending request was answered.
+    permissionReply: workspaceRequest<[requestId: string, optionId: string], boolean>("acp:permission:reply"),
     followToggle: workspaceRequest("acp:follow:toggle"),
     backgroundCancel: workspaceRequest<[sessionId: string, type: "tool_call" | "terminal", id: string]>("acp:background:cancel"),
     // Answers whether the agent got the message.
     promptSend: workspaceRequest<[sessionId: string, text: string, files?: string[], attachments?: AcpSDK.ContentBlock[], skill?: string], boolean>("acp:prompt:send"),
-    promptCancel: workspaceRequest<[sessionId: string]>("acp:prompt:cancel"),
+    // Answers whether a cancel was requested.
+    promptCancel: workspaceRequest<[sessionId: string], boolean>("acp:prompt:cancel"),
     quotaRefresh: workspaceRequest("acp:quota:refresh"),
     registryList: workspaceRequest<[], IAcpRegistryAgent[]>("acp:registry:list"),
     sessionCreate: workspaceRequest("acp:session:create"),
@@ -47,6 +50,8 @@ export const acpEvents = {
     // The element is the text that describes a picked element of a page to the agent.
     promptFormRequested: workspaceLocal<[sessionId: string, element: string]>("acp:prompt-form:requested"),
     promptFormReply: workspaceLocal<[sessionId: string, element: string, action?: string, values?: { message: string }]>("acp:prompt-form:reply"),
+    // Asks the panel to show the conversation of a subagent. The parent is the session that the subagent belongs to.
+    subagentView: workspaceLocal<[childSessionId: string, parentSessionId: string]>("acp:subagent:view"),
     settingReply: workspaceLocal<[key: SettingKey, index: number | undefined, action?: string, item?: ISetting["acp"][SettingKey][number]]>("acp:setting:reply"),
   },
 };

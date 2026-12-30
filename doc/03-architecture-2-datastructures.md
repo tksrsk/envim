@@ -56,6 +56,12 @@ Every state has one owner. Only the owner changes it; the others hold copies, wh
 
 **ACP status.** `acp/main/status.ts` decides the next status from the current one and what happened. The adapters of both protocol versions only report what happened. In the renderer, only `acp/renderer/status.ts` compares the status and the activity.
 
+**Subagents.** `acp/renderer/status.ts` also decides the state of a subagent (`subagentStatus`), counts them and orders them. `acp/renderer/subagentrow.ts` turns a session and its pending request into the value of one row, without React, and `acp/renderer/subagent.tsx` draws the rows, the button of the strip and the breadcrumb. The button shows only how many subagents are finished out of all, where failed and stopped ones count as finished; the rows tell the state of each. A row is drawn again only when what it shows changes, not when its session is replaced by an equal one. `acp/renderer/subagent.tsx` does not import `acp/renderer/message.tsx`, which hands it the conversation and the icon of a subagent as children. A form of `IFormRequest` can carry `onReplied`, which gets what the reply of the form answered.
+
+**Viewed subagent.** `AcpState.viewingId` in `shared/renderer/appcontext.tsx` is the subagent whose conversation the panel shows. Only `AcpComponent` of the workspace that is shown writes it, through `useSubagentViewing` in `acp/renderer/viewing.ts`. The decision is made by `reconcile` in `acp/renderer/viewinglogic.ts`, which has no React: it applies a pending `acp:subagent:view`, and clears an id that is not under the current session any more. `acp/renderer/viewinglogic.ts` also tells which subagents changed to waiting or to failed, for the hidden status region of the panel.
+
+**Notifications of subagents.** `INotification` has three optional fields for a request of a subagent: `childSessionId`, `childName` and `childRequest`. Its `sessionId` and `name` stay those of the parent. `app/renderer/notificationlogic.ts` has no React: it gives the key of a notification, its sentence, the newest three notifications of subagents with the number of the others, whether the user looks at what a notification is about, and the removal by `app:notification:resolved`. `app/renderer/notification.tsx` draws the list.
+
 ## Saved Connections
 
 `envim.json` holds the current settings and the presets. A connection there differs from the one in memory in two fields:

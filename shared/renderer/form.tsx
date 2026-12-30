@@ -12,7 +12,7 @@ import { IFormRequest, IFormValues, ISchema } from "envim/shared/common/schema";
 type AnyMethod = (event: IEvent, ...args: any[]) => unknown;
 type Entries = [string, unknown][];
 
-interface FormProps extends Omit<IFormRequest, "id" | "reply"> {
+interface FormProps extends Omit<IFormRequest, "id" | "reply" | "onReplied"> {
   opened: boolean;
   onReply: (action?: string, values?: unknown) => void;
 }
@@ -40,10 +40,15 @@ export function FormHostComponent({ active, event = appEvents.local.workspaceFor
   }, [emit, event]);
 
   function onFormReply(action?: string, values?: unknown) {
-    const { event, via, args = [] } = current.request.reply;
+    const { request } = current;
+    const { event, via, args = [] } = request.reply;
+    const result = emit[via](event, ...args, action, values);
 
-    emit[via](event, ...args, action, values);
     setQueue(queue => queue.slice(1));
+    if (request.onReplied) {
+      const { onReplied } = request;
+      void Promise.resolve(result).then(result => onReplied(result, action), () => onReplied(undefined, action));
+    }
   }
 
   return current ? <FormModalComponent key={current.key} {...current.request} opened={active} onReply={onFormReply} /> : null;

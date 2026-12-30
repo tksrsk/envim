@@ -13,11 +13,11 @@ export class AcpInteractions {
 
   constructor(private readonly owner: AcpOwner) {}
 
-  onAcpElicitationReply = (requestId: string, action?: AcpSDK.CreateElicitationResponse["action"], content?: AcpSDK.ElicitationAcceptAction["content"]): void => {
+  onAcpElicitationReply = (requestId: string, action?: AcpSDK.CreateElicitationResponse["action"], content?: AcpSDK.ElicitationAcceptAction["content"]): boolean => {
     const elicitation = this.elicitation[requestId];
 
     if (!elicitation || !action) {
-      return;
+      return false;
     }
 
     const response = { action, ...(content && { content }) } as AcpSDK.CreateElicitationResponse;
@@ -48,11 +48,14 @@ export class AcpInteractions {
     if (response.action === "accept" && params.mode === "url") {
       Emit.share(browserEvents.request.tabOpen, params.url);
     }
+
+    this.notifyResolved("sessionId" in params ? params.sessionId : undefined);
+    return true;
   }
 
-  onAcpPermissionReply = (requestId: string, optionId: string): void => {
+  onAcpPermissionReply = (requestId: string, optionId: string): boolean => {
     const pending = this.permission[requestId];
-    if (!pending) return;
+    if (!pending) return false;
 
     pending.resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } });
     delete this.permission[requestId];
@@ -64,6 +67,20 @@ export class AcpInteractions {
       delete tool.update._meta!.permissionRequest;
       this.owner.processToolUpdate(tool.sessionId, tool.update);
     }
+
+    this.notifyResolved(pending.sessionId);
+    return true;
+  }
+
+  // Whether the session still waits for the answer to a permission or to a question.
+  unresolved(sessionId: string): boolean {
+    return Object.values(this.permission).some(pending => pending.sessionId === sessionId) ||
+      Object.values(this.elicitation).some(({ request: { params } }) => "sessionId" in params && params.sessionId === sessionId);
+  }
+
+  // The notification of a subagent goes when the last of its requests is answered.
+  private notifyResolved(sessionId?: string) {
+    if (sessionId && !this.unresolved(sessionId)) this.owner.notifyResolved(sessionId);
   }
 
   async onRequestPermission(params: AcpSDK.RequestPermissionRequest, signal: AbortSignal): Promise<AcpSDK.RequestPermissionResponse> {
@@ -72,7 +89,7 @@ export class AcpInteractions {
     params.toolCall._meta = params.toolCall._meta || {};
     params.toolCall._meta.permissionRequest = { requestId, options: params.options };
     this.owner.processToolUpdate(params.sessionId, params.toolCall);
-    this.owner.notify("waiting", params.toolCall.title ?? "", params.sessionId);
+    this.owner.notify("waiting", params.toolCall.title ?? "", params.sessionId, "permission");
 
     return new Promise(resolve => {
       const cancel = () => this.onAcpPermissionReply(requestId, "");
@@ -107,7 +124,7 @@ export class AcpInteractions {
       };
 
       this.owner.processToolUpdate(params.sessionId, { ...toolCall, _meta: { ...toolCall._meta, elicitationRequest: request } });
-      this.owner.notify("waiting", params.message, params.sessionId);
+      this.owner.notify("waiting", params.message, params.sessionId, "input");
     } else {
       this.owner.setState({ ...this.owner.state, elicitation: request });
     }

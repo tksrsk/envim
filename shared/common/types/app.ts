@@ -6,6 +6,10 @@ export interface INotification {
   name: string;
   kind: "waiting" | "done" | "info" | "error";
   detail: string;
+  // Only for a request of a subagent. `sessionId` and `name` stay those of its parent.
+  childSessionId?: string;
+  childName?: string;
+  childRequest?: "permission" | "input";
 }
 
 export interface IAppState {

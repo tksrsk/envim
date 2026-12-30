@@ -33,6 +33,8 @@ export interface IFormRequest<R extends IEventRange = IEventRange> {
   values?: unknown;
   actions: IFormAction[];
   reply: IFormReply<R>;
+  // Gets what the reply answered, and the action, once the answer is there. The form does not wait for it.
+  onReplied?: (result: unknown, action?: string) => void;
 }
 
 export const schema = {

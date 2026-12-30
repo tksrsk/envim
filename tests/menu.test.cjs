@@ -101,10 +101,11 @@ test('the session menu of the agent panel closes on selection and stays pinned b
     'envim/shared/renderer/icons': { uiIcons: {} }, 'envim/shared/renderer/fuzzy': load('shared/renderer/fuzzy.ts'), 'envim/shared/renderer/menu': menu,
     'envim/acp/renderer/message': { AgentIconComponent: none, MessageComponent: none, SessionPlanEntriesComponent: none, planProgress: () => ({ entries: [], completed: 0 }) },
     'envim/acp/renderer/elicitation': { ElicitationComponent: none },
+    'envim/acp/renderer/subagent': { SubagentBreadcrumb: none, SubagentList: none, SubagentStripButton: none },
     'envim/acp/renderer/usage': { UsageButtonComponent: none, UsageDrawerComponent: none, hasUsage: () => false },
   };
   // The parts of the panel use the same replacements, and each other.
-  for (const name of ['status.ts', 'conversation.ts', 'search.ts', 'promptform.ts', 'settingform.ts', 'sessionmenu.tsx', 'header.tsx', 'composer.tsx']) {
+  for (const name of ['status.ts', 'conversation.ts', 'search.ts', 'promptform.ts', 'settingform.ts', 'sessionmenu.tsx', 'header.tsx', 'composer.tsx', 'subagentrow.ts', 'viewinglogic.ts', 'viewing.ts']) {
     imports[`envim/acp/renderer/${name.replace(/\.tsx?$/, '')}`] = load(`acp/renderer/${name}`, imports);
   }
   const { AcpComponent } = load('acp/renderer/panel.tsx', imports);

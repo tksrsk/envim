@@ -81,10 +81,12 @@ The arguments and answers are in the definitions.
 |---|---|---|
 | request | global | `app:pointer:click`, `app:selection:copy`, `app:window:init`, `app:setting:save`, `app:preset:reply`, `app:theme:set` |
 | internal | global | `app:theme:sync` |
-| notice | global | `app:window:resized`, `app:setting:changed`, `app:state:changed`, `app:theme:changed`, `app:notification:added`, `app:form:requested` |
+| notice | global | `app:window:resized`, `app:setting:changed`, `app:state:changed`, `app:theme:changed`, `app:notification:added`, `app:notification:resolved`, `app:form:requested` |
 | local | workspace | `app:workspace-form:requested`, `app:debug-filter:reply` |
 | local | global | `app:bookmark:reply`, `app:ipc:traced` |
 | dom | - | `app:dialog:changed`, `app:menu:changed` |
+
+`app:notification:added` carries the notification of an agent, of Neovim or of the application. When the request comes from a subagent, `sessionId` and `name` are those of its parent, and `childSessionId`, `childName` and `childRequest` (`permission` or `input`) tell which subagent asks and for what. `app:notification:resolved` carries the workspace id, the id of the parent and the id of the subagent. Main sends it once no permission and no question of that subagent is pending, also when the parent is gone already. The renderer removes the notification of that workspace and subagent and ignores the id of the parent.
 
 ### neovim
 
@@ -104,7 +106,11 @@ The arguments and answers are in the definitions.
 | request | workspace | `acp:agent:start`, `acp:agent:stop`, `acp:auth:authenticate`, `acp:auth:logout`, `acp:elicitation:reply`, `acp:permission:reply`, `acp:follow:toggle`, `acp:background:cancel`, `acp:prompt:send`, `acp:prompt:cancel`, `acp:quota:refresh`, `acp:registry:list`, `acp:session:create`, `acp:session:switch`, `acp:session:reply`, `acp:config:set` |
 | internal | workspace | `acp:stdout:received`, `acp:agent:exited`, `acp:terminal:received`, `acp:terminal:exited` |
 | notice | workspace | `acp:status:changed`, `acp:session:updated`, `acp:message:added`, `acp:message:replaced`, `acp:message:cleared`, `acp:file:added` |
-| local | workspace | `acp:prompt-form:requested`, `acp:prompt-form:reply`, `acp:setting:reply` |
+| local | workspace | `acp:prompt-form:requested`, `acp:prompt-form:reply`, `acp:subagent:view`, `acp:setting:reply` |
+
+The requests `acp:permission:reply`, `acp:elicitation:reply` and `acp:prompt:cancel` answer a boolean, like `acp:prompt:send`. `true` means that main answered a pending request or asked the agent to cancel. `false` means that nothing was found to answer or to cancel. The rows of the subagents use it to tell why an action did not work.
+
+`acp:subagent:view` carries the id of a subagent and the id of its parent. It asks the panel of the workspace to show the conversation of the subagent. The panel keeps the request for ten seconds until the parent is the current session, and applies it only when the subagent is in the sessions and below the parent. It never leaves the renderer.
 
 ### browser
 

@@ -64,7 +64,8 @@ test('every name is scope:domain:action, and its action tells whether it asks or
     const action = name.split(':')[2];
     if (kind === 'request') assert.ok(!past(action), name);
     if (kind === 'notice') assert.ok(past(action), name);
-    if (kind === 'local') assert.ok(past(action) || action === 'reply', name);
+    // A local event is a report, a reply, or the request to show something (`acp:subagent:view`).
+    if (kind === 'local') assert.ok(past(action) || ['reply', 'view'].includes(action), name);
   }
   const names = events.map(({ name }) => name);
   assert.deepEqual(names.filter((name, index) => names.indexOf(name) !== index), [], 'no name is defined twice');

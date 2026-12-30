@@ -608,3 +608,88 @@ $envim-shadow: rgba(0, 0, 0, 0.2) 0 0 2px 2px;
   background: currentColor;
   mask: center / contain no-repeat;
 }
+
+// Subagent rows. They look like the other lists of the app: the hover and the selected row of the completion menu.
+.subagent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.subagent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 4px;
+  padding: 1px 4px;
+  font-size: var(--mantine-font-size-xs);
+  border-radius: var(--mantine-radius-sm);
+
+  &:hover {
+    background: var(--mantine-color-default-hover);
+  }
+
+  &[data-selected] {
+    background: var(--mantine-primary-color-light);
+    box-shadow: inset 2px 0 0 var(--mantine-primary-color-filled);
+  }
+
+  > .subagent-reason, > .subagent-ask, > .subagent-error {
+    grid-column: 1 / -1;
+    padding-left: calc(1em + 6px);
+  }
+
+  > .subagent-reason {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  > .subagent-ask {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  > .subagent-error:empty {
+    display: none;
+  }
+
+  > .subagent-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+.subagent-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+
+  .subagent-name {
+    flex: 0 1 auto;
+  }
+
+  .subagent-plan {
+    flex-shrink: 0;
+    color: var(--mantine-color-dimmed);
+  }
+}
+
+.subagent-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.subagent-breadcrumb {
+  min-width: 0;
+}

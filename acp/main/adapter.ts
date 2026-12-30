@@ -114,7 +114,9 @@ export interface AcpOwner {
   changeStatus(change: AcpStatusChange): void;
   // Runs an operation of the adapter, reports its error and drops its result once the agent is gone.
   perform<T>(operation: (adapter: AcpAdapter) => Promise<T>): Promise<T | undefined>;
-  notify(kind: INotification["kind"], detail: string, sessionId?: string): void;
+  notify(kind: INotification["kind"], detail: string, sessionId?: string, request?: INotification["childRequest"]): void;
+  // The permissions and questions of a subagent are all answered.
+  notifyResolved(sessionId: string): void;
   notifySessionUpdate(): void;
   refreshQuota(): Promise<void>;
   rootSessionId(sessionId: string): string;

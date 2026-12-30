@@ -9,6 +9,8 @@ import { Emit } from "envim/shared/renderer/emit";
 interface AcpState {
   visible: boolean;
   registry?: IAcpRegistryAgent[];
+  // The subagent whose conversation the panel shows. Only the panel of the workspace that is shown writes it.
+  viewingId?: string;
 }
 
 interface ScreenState {
